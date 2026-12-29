@@ -8,12 +8,4 @@ enum UsageVendor: string
 {
     case Claude = 'claude';
     case Gpt = 'gpt';
-
-    public function label(): string
-    {
-        return match ($this) {
-            self::Claude => 'Claude',
-            self::Gpt => 'GPT',
-        };
-    }
 }

@@ -121,7 +121,7 @@ final readonly class LocalChangeReview
         );
     }
 
-    // Queues the next round without waiting, so the snapshot outlives this call: RemoveKeptSnapshot removes it once the round is judged, DiscardQueuedRoundHandler when the caller's transaction rolls the round back, and this call when the round cannot be queued.
+    // Queues the next round without waiting, so the snapshot outlives this call: RemoveKeptSnapshot removes it once the round is judged, DiscardQueuedRoundHandler when the caller's transaction rolls the round back or the round ended with its replaced head, and this call when the round cannot be queued.
     private function start(LocalGitForge $forge, ReviewChangeInput $input, Change $change): QueuedRound
     {
         $request = $this->requestFor($forge, $input, $change);
@@ -144,7 +144,7 @@ final readonly class LocalChangeReview
     {
         $panel = $this->panelFor($forge, $input, $change);
         $identity = $this->identityOf($input, $change, $panel);
-        $round = new RequestedRound($input->change, $input->round, new ChangeSource($this->absolute($input->repository), $input->base), $input->labels ?? new Labels());
+        $round = new RequestedRound($input->change, $input->round, new ChangeSource($this->absolute($input->repository), $input->base), $input->labels ?? new Labels(), $input->publishedTextLeftOut);
 
         return static fn (string $snapshot): ChangeReviewRequest => new ChangeReviewRequest($input->project, $snapshot, $input->task, $change->diff->patch, $round, $identity, $panel);
     }

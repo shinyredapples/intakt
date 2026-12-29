@@ -4,7 +4,9 @@ Intakt's agents run on AI models you pay for. This page explains the kinds of ac
 
 ## Kinds of accounts
 
-You can give Intakt any mix of these, per AI company, and it treats them as one pool. To see the accounts you gave it, each once with its state and the roles it serves (Developer or reviewer), open **Team** in the dashboard's menu, or run `php bin/console intakt:team`. The command also shows, for each company, which account the last model call started on (with the time of that call) and why each other account was left out (at a ceiling, or paused, and until when). When no account had room, it says so and names the earliest time one gets room again. *(Planned.)* It will also show, for each company, the last time a call had to move off an account (at a limit, a refused key or a passing error) and which account took it over.
+You can give Intakt any mix of these, per AI company, and it treats them as one pool. To see each account once with its state and the roles it serves (Developer or reviewer), open **Team** in the dashboard's menu, or run `php bin/console intakt:team`.
+
+The command also shows, for each company, which account the last model call or build started on, when, and why each other account was left out (at a ceiling, or paused, and until when). When no account had room, it names the earliest time one gets room again. A last line shows the newest recorded call or build that moved off an account at its limit, and which account took over.
 
 | Kind | How you pay | What Intakt watches |
 |---|---|---|
@@ -57,7 +59,9 @@ flowchart TD
 
   Reviewer calls already do this: each call is ranked among the accounts of the reviewer's own company and goes to the account with room that refills soonest, never to one at its ceiling while another has room, and to a paid one only after every subscription with room. An account read in the last 30 minutes goes before one with an older reading or none, even if that one refills sooner.
 
-  Reviews are the exception: a reviewer stays with its company, its paid accounts too, and only when all of them are out does a substitute take its place (the usual one is owed a catch-up review).
+  A build's start picks among your Claude accounts in the same order; with none left, it fails ([how a build signs in](running-one-task.md#how-a-build-signs-in)).
+
+  Reviews are the exception: a reviewer stays with its company, its paid accounts too. Only when all are out, and no rejection already stands, does a substitute take its place (a catch-up review is then owed).
 
   When a router model's pinned provider is limited, a free fallback of the same model at another router provider comes first and owes no catch-up. Otherwise the substitute, another model at any company, is the first with room in the order you listed for that reviewer's tier.
 
@@ -65,32 +69,34 @@ flowchart TD
 
 ## Every account works at once
 
-This part is planned, not built yet ([details](../design/05-architecture/06-budget-and-model-planner.md#a-limit-never-loses-work)). Every account you add is used, at the same time, unless you leave an account or a model out. Intakt doesn't use one account until it is empty and only then the next: a job can run on each account at once, so a second subscription never sits idle while the first is nearly full.
+Only moves at a limit are built ([details](../design/05-architecture/06-budget-and-model-planner.md#a-limit-never-loses-work)). Every account you add is used, at the same time, unless you leave an account or a model out. Intakt doesn't use one account until it is empty and only then the next: a job can run on each account at once, so a second subscription never sits idle while the first is nearly full.
 
-- **Room that is about to refill is used first.** An account whose allowance refills in an hour is used before one that refills in four days, because room left unused at a refill is lost. Paid usage still comes only after the subscriptions with room have been used.
+- **Room that is about to refill is used first.** An account whose allowance refills in an hour is used before one that refills in four days, because room left unused at a refill is lost. Paid usage still comes after every subscription with room.
 - **How many jobs run follows the room.** More room across your accounts means more jobs, up to what the machine's memory, the checks and the reviews can take. Developers beyond what the machine runs comfortably get a low share of its processors: they mostly use processor time that the reviews and the other Developers leave free, and when the machine is fully busy they get only a small share, so they slow the others down only a little.
-- **At a limit, nothing is lost.** If a job reaches an account's limit, it stops at a safe point. Its work is saved on its branch, its conversation is kept, and a short note says what is done and what is left. Another account picks it up right away from that note; it doesn't wait for the first account to refill. A build can move to another company's account, and the change of model is written on the task.
+- **At a limit, nothing is lost.** If a job reaches an account's limit, it stops at a safe point. Its work is saved on its branch, its conversation is kept, and a short note says what is done and what is left. Another account picks it up right away; it doesn't wait for the first to refill. Builds do this between one company's accounts. Planned: a build can move to another company's, and the task names the new model.
 - **Reviews stay with their company.** A review that is cut off by a limit before the first piece of the answer arrives goes on at once on the next account of the same company, without waiting for the first one to refill (this part is built). If none has room, the stand-in rules above apply. A half-written answer cannot be picked up again, so a review whose answer breaks off while it is being written is asked once more, from the start, without streaming the answer. If that answer breaks off too, the review ends blocked, with the reason on the review and a note of what the answer held before it broke off, to help find out why. When a limit or a temporary error is what broke the answer off, the review ends blocked at once, without the second try. Both tries count toward the costs.
 
 You add, order and remove accounts in the dashboard's [admin area](a-tour-of-the-dashboard.md#steering-budgets-and-pauses). Billing stays with the AI company: Intakt keeps only whether an account bills past its plan, its own cap below the company's limit if you set one, and a link to the company's billing page. Planned: the board shows what paid accounts spent this day and this week, next to how much of your subscriptions is used.
 
 ## The former shadow mode
 
-Intakt used to have a **shadow mode**, for trying it alongside your process without writing anything to the forge. It is gone: a project is either live (the default) or a reviewer for the loop (below). Change a project's `mode: shadow` and remove any `shadow_ceilings` list under `budget`: Intakt no longer knows them and won't start while they are there ([details](../reference/user-manual.md#project-mode)).
+Intakt's **shadow mode**, for trying it without writing anything to the forge, is gone: a project is either live (the default) or a reviewer for the loop (below). Change a project's `mode: shadow` and remove any `shadow_ceilings` list under `budget`: Intakt won't start while they are there ([details](../reference/user-manual.md#project-mode)).
 
-## Reviewer for the loop: Intakt's review takes a reviewer's place
+## Reviewer for the loop: Intakt replaces the loop's reviewers
 
-If a build loop already builds and merges a project, you can set the project to **reviewer-for-loop mode** (`mode: reviewer-for-loop`). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's Claude reviewer, and its verdicts count.
+If a build loop already builds and merges a project, you can set it to **reviewer-for-loop mode** (`mode: reviewer-for-loop`). Intakt then reviews each new head of the loop's pull requests with all its Code reviewers, in place of the loop's own, and its verdicts count. For example, since 2026-12-09 Intakt is the whole review panel of the build loop that develops it.
 
-Its verdict on each reviewed head is a check mark named `intakt/review` on that commit (passed for approve, failed for changes, an error when it could not review) and one pull request comment listing the findings to fix, ending with a verdict block the loop reads. A head out of review cycles gets an error and a one-line comment, each posted once even on a retry.
+Each reviewed head gets a check mark named `intakt/review` (passed for approve, failed for changes, an error when it could not review) and one pull request comment with the findings to fix and a verdict block the loop reads.
+
+An error has one comment, even on a retry, when no reviewer could judge or the head is too large or out of review cycles.
 
 The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, and a retry after a half-failed post reuses the posted comment.
 
 Intakt records whether its findings leave you an owner P1 or P2, even under an approval (not an owner P3), and shows waiting on you while open; a posted withdrawal clears it, unless older releases posted it. A command fills older reviews.
 
-It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt needs your approval or answer ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes it, Intakt puts it back and posts one restoration comment saying so (a failed comment is not retried, and a later pass may finish the repair without one).
+It also keeps one `status:` label on the pull request: `status:in-review`, or `status:waiting-on-you` only when Intakt needs your approval or answer ([details](steering-intakt.md#the-status-label-of-a-reviewed-pull-request)). If someone changes it, Intakt puts it back and posts one restoration comment (a failed comment is not retried, and a later pass may finish the repair without one).
 
-It never merges, pushes, or approves anything, and sets no label other than `status:`; the loop keeps doing that as before. To go back, switch the loop to its own Claude reviewer again ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+It never merges, pushes, or approves anything, and sets no label other than `status:`; the loop keeps doing that. To go back, switch the loop to its own reviewers again ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 The pull requests Intakt opened itself are handed over to it: the loop leaves them, and Intakt's review of them counts in any mode. Intakt posts the same check mark and comment on them. When Intakt approves one that changes a protected file (a check, CI settings, agent instructions), it does not approve it on its own: the check mark stays waiting, and a second comment says the change waits for you and lists every protected file (a very long list goes on in further comments). Merging these pull requests through Intakt is planned ([details](../reference/user-manual.md#pull-requests-handed-to-intakt)).
 

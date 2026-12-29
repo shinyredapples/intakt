@@ -48,6 +48,7 @@ final readonly class ProjectStatuses
         private LedgerHandedOverTasks $handOvers,
         private LedgerMainChecks $mainChecks,
         private LedgerPullRequestChecks $pullRequestChecks,
+        private OverdueGreenHeads $overdueGreenHeads,
         #[Autowire(param: WatcherServices::PROJECTS)]
         private array $watched,
     ) {
@@ -57,7 +58,7 @@ final readonly class ProjectStatuses
     /**
      * @return list<array<string, mixed>>
      */
-    public function now(): array
+    public function now(DateTimeImmutable $now): array
     {
         $events = $this->ledger->readInOrder();
         $board = $this->reviewPages->boardOf($events);
@@ -71,6 +72,7 @@ final readonly class ProjectStatuses
             'last_outcomes' => $this->lastOutcomes($board),
             'main_checks' => $this->mainChecks->in($events),
             'pull_request_checks' => $this->pullRequestChecks->in($events),
+            'overdue_green_heads' => $this->overdueGreenHeads->in($now, $board),
         ];
 
         return array_map(fn (string $name): array => [
@@ -83,6 +85,7 @@ final readonly class ProjectStatuses
             'last_outcomes' => $sections['last_outcomes'][$name] ?? [],
             'main_checks' => $sections['main_checks'][$name] ?? [],
             'pull_request_checks' => $sections['pull_request_checks'][$name] ?? [],
+            'overdue_green_heads' => $sections['overdue_green_heads'][$name] ?? [],
         ], $this->projectNames($sections));
     }
 

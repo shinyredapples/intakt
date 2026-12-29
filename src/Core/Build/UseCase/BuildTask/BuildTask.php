@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Closure;
+use Intakt\Core\Ai\Contract\AccountLogins;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
+use Intakt\Core\Ai\Contract\EveryKeyRejected;
+use Intakt\Core\Ai\Contract\NoAccountEnabled;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -66,6 +70,9 @@ final readonly class BuildTask
         private PushRemoteCheck $remoteCheck,
         private LockFactory $locks,
         private EarlierBuildJobs $earlierJobs,
+        private FileBuildRemainder $remainders,
+        private AccountLogins $logins,
+        private ContinuedBuildJob $continued,
     ) {
     }
 
@@ -117,7 +124,13 @@ final readonly class BuildTask
             return new BuildTaskOutcome(BuildStep::Task, $task, null);
         }
 
-        return $this->runSteps($request, $run, $task);
+        $marker = TaskRunMarker::placedFor($run, $this->locks);
+
+        try {
+            return $this->runSteps($request, $run, $task);
+        } finally {
+            $marker->lift();
+        }
     }
 
     // Under a lock of the task from the issue read until its row is recorded, because the task page takes the run whose task row comes last in the ledger as the run started last, so a run that started earlier must not record its task row after a later one; taken without waiting, so a stalled holder never blocks the next run, and a run that cannot take it records its failed task row outside the lock and runs no other step, which is right even when the holder records its task row afterwards, because the page then shows the holder, the run that goes on.
@@ -174,9 +187,9 @@ final readonly class BuildTask
                 BuildStep::Mirror => $this->updateMirror($request),
                 BuildStep::Clone => $this->makeClone($request),
                 BuildStep::BuildJob => $this->runBuildJob($request, $run, $task),
-                BuildStep::HandBackCheck => $this->handBacks->check($request, $this->bundleIn($results)),
+                BuildStep::HandBackCheck => $this->handBacks->check($request, $this->builtIn($results)),
                 BuildStep::PrePushCheck => $this->prePushCheck($request, $task, $results),
-                BuildStep::Push => $this->push($request, $results),
+                BuildStep::Push => $this->push($request, $task, $results),
                 BuildStep::PullRequest => $this->pullRequest($request, $results),
             };
 
@@ -194,7 +207,7 @@ final readonly class BuildTask
             $this->record($run, $ended);
 
             if (null !== $ended->failure) {
-                return new BuildTaskOutcome($step, $ended->failure, $task, $run->holdAfter($result));
+                return new BuildTaskOutcome($step, $ended->failure, $task, $run->holdAfter($result), $run->pullRequestHeadAfter($result));
             }
         }
 
@@ -233,15 +246,15 @@ final readonly class BuildTask
         }
 
         try {
-            $outcome = $this->builds->run($this->jobOf($request, $run, $task));
-        } catch (BuildRoutingNotConfigured|TierResolutionFailure|DeveloperNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
+            $outcome = $this->continued->outcomeOf($request, $run, $this->jobOf($request, $run, $task));
+        } catch (BuildRoutingNotConfigured|EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled|TierResolutionFailure|DeveloperNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
             return $failure->getMessage();
         } catch (BuildJobEndFailed $failure) {
             return EndedStep::of(BuildStep::BuildJob, $failure->getMessage(), $failure->stopCause);
         }
 
         if ($outcome->question instanceof BuildQuestion) {
-            return $outcome;
+            return AskedQuestion::checkedForTheLogin($outcome->question, $outcome);
         }
 
         // The outcome itself, because a rework that left the head unchanged is held on its text; endOf() records only its verdict, stop cause and usage.
@@ -252,15 +265,6 @@ final readonly class BuildTask
         $notCleared = $this->unpark($run);
 
         return null === $notCleared ? $outcome : EndedStep::ofBuildJob($notCleared, $outcome);
-    }
-
-    /**
-     * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null> $results
-     */
-    private function bundleIn(array $results): string
-    {
-        // Never null, because the checks run only after a build job that built, and such a job always hands back a bundle.
-        return $this->builtIn($results)->bundle ?? throw new LogicException('the checks run only after a build job that handed back a bundle');
     }
 
     /**
@@ -285,7 +289,7 @@ final readonly class BuildTask
             return $failure;
         }
 
-        $checked = $this->prePushChecks->resultOf($request, $this->bundleIn($results), TaskKind::fromLabels(new Labels(...$task->labels)));
+        $checked = $this->prePushChecks->resultOf($request, $this->builtIn($results), TaskKind::fromLabels(new Labels(...$task->labels)));
 
         return $checked->thenFailedBy(fn (): ?string => $this->textChecks->failureOf($request, $task->body, $this->bodyOf($this->textIn($results))));
     }
@@ -318,11 +322,15 @@ final readonly class BuildTask
     /**
      * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null> $results
      */
-    private function push(BuildTaskRequest $request, array $results): PushedBranch|EndedStep|string
+    private function push(BuildTaskRequest $request, ListedIssue $task, array $results): PushedBranch|EndedStep|string
     {
         $change = $this->changeOf($results);
 
-        return $change instanceof AcceptedChange ? $this->pushes->outcomeOf($request, $change) : $change;
+        if (!$change instanceof AcceptedChange) {
+            return $change;
+        }
+
+        return $this->remainders->filed($request->project, $task, $this->builtIn($results)->remainder) ?? $this->pushes->outcomeOf($request, $change);
     }
 
     // With the branch the push step returned, because the pull request belongs to exactly the head this run pushed.
@@ -407,15 +415,17 @@ final readonly class BuildTask
         return [] === $missing ? null : BuildQuestion::forMissingBugParts($missing);
     }
 
-    // The earlier jobs read just before this one starts, so the per-task total counts every job the ledger holds for the task by then.
+    // The earlier jobs read just before this one starts, so the per-task total counts every job the ledger holds for the task by then; the login of one Claude Code account, because the job runs only that CLI and may hold no other credential (docs/design/05-architecture/14-threat-model.md).
     private function jobOf(BuildTaskRequest $request, BuildRun $run, ListedIssue $task): BuildJob
     {
         // No paths and no setback, because a build has no file forecast and the rework, the only earlier round it knows, goes into the brief.
         $labels = new Labels(...$task->labels);
         $choice = $this->routing->tierFor($request->project, BuildFacts::fromLabels($labels, new Paths()));
+        // Before the login is picked, because the failure must name the tier's provider, not a missing account.
+        $this->builds->refuseAnotherProvider($request->project, $choice->tier);
         $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), $run->rework, TaskKind::fromLabels($labels));
 
-        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run));
+        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run), $this->logins->claudeCode());
     }
 
     // Cleared once a later build job built, because the question an earlier one asked no longer says where the task stands.

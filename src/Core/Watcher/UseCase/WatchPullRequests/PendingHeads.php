@@ -48,6 +48,34 @@ final readonly class PendingHeads
         $this->entities->flush();
     }
 
+    // One query for the whole project, because the listing's transaction holds the write lock and a head with a row needs no other read; a row of another commit counts too.
+    /**
+     * @param list<OpenChange> $open
+     *
+     * @return list<OpenChange>
+     */
+    public function withoutRow(string $project, array $open): array
+    {
+        $changes = $this->entities->createQuery(sprintf('SELECT p.change FROM %s p WHERE p.project = :project', PendingHead::class))
+            ->setParameter('project', $project)
+            ->getSingleColumnResult();
+
+        return array_values(array_filter($open, static fn (OpenChange $head): bool => !in_array($head->id->value, $changes, true)));
+    }
+
+    // Due at once and only when no row exists, so a wait or a back-off the row holds is never reset; true when the row was stored.
+    public function restoreMissing(string $project, OpenChange $open): bool
+    {
+        if ($this->stored($project, $open) instanceof PendingHead) {
+            return false;
+        }
+
+        $this->entities->persist(new PendingHead($project, $open, $this->clock->now()));
+        $this->entities->flush();
+
+        return true;
+    }
+
     /**
      * @return list<OpenChange>
      */

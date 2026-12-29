@@ -87,6 +87,20 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
         $this->cycles->startWithCyclesLeft($this->issuedAs($admitted), $start, $this->clock->now());
     }
 
+    public function startWaitForMain(AdmittedReviewHead $admitted): void
+    {
+        $waiting = $this->issuedAs($admitted);
+
+        $this->heads->startWaitForMain($waiting->head, $waiting->number);
+    }
+
+    public function endWaitForMain(AdmittedReviewHead $admitted): void
+    {
+        $waited = $this->issuedAs($admitted);
+
+        $this->heads->endWaitForMain($waited->head, $waited->number);
+    }
+
     #[NoDiscard]
     public function handedOver(string $project, ChangeId $change, CommitId $head): bool
     {
@@ -105,8 +119,10 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
         $chosen = $this->lookOf($this->admission->take($looked, $now, $freeSlots), $looked);
         $rest = $this->without($looked, $chosen);
         $backups = $this->lookOf($this->admission->take($rest, $now, count($rest)), $looked);
+        $admitted = $this->chooseUnderTheLaneLock(new ReviewLaneChoice($chosen, $backups, $this->pendingOf($rest)), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
+        $this->endWaitsForMain($looked, $admitted);
 
-        return $this->chooseUnderTheLaneLock(new ReviewLaneChoice($chosen, $backups, $this->pendingOf($rest)), $now->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SECONDS)));
+        return $admitted;
     }
 
     /**
@@ -189,6 +205,22 @@ final readonly class AdmitToReviewLane implements ReviewLaneAdmission
             return $this->cycles->chooseWithCyclesLeft($choice, $this->clock->now(), $later);
         } finally {
             $lock->release();
+        }
+    }
+
+    // Of every head this turn looked at and did not admit, because nobody asks main for such a head, so it waits for CI or for a reviewer again; an admitted one is decided by its boot.
+    /**
+     * @param list<LookedHead>   $looked
+     * @param list<AdmittedHead> $admitted
+     */
+    private function endWaitsForMain(array $looked, array $admitted): void
+    {
+        $heads = array_map(static fn (AdmittedHead $head): ReviewLaneHead => $head->head, $admitted);
+
+        foreach ($looked as $candidate) {
+            if (!in_array($candidate->head, $heads, true)) {
+                $this->heads->endWaitForMain($candidate->head, $candidate->number);
+            }
         }
     }
 

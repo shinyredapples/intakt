@@ -1,6 +1,6 @@
 # 6. Trends and Status
 
-*Chapter 6 of 9 in [the Intakt user guide](README.md).*
+*Chapter 6 of 11 in [the Intakt user guide](README.md).*
 
 ## A week later
 
@@ -61,21 +61,21 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now** in the menu. The board's status line sums it up, such as "Quiet · nobody working".
+Open **Now**. Its status line reads like "Quiet · nobody working". **Check times** list recent `check` durations. One over 17 minutes on main, or a pull request's last two measured commits, files or updates one issue. It names the slowest test files and says whether the gates' own tests ran, if known.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page of the chosen project or all projects; the counts and Working now include every page. A live update returns to the first page, keeping **Show more** where another page exists. The board also updates after a new commit or your approval.
+Above a wide board, click a map piece to jump to its column. A phone shows one column: tap its name, or swipe. **Show more** opens the next page; the counts and Working now include every page. A live update returns to the first page and keeps **Show more**. The board also updates after a new commit, your approval or a measured check.
 
-Working now shows a build until its newest try fails, finishes or stops to ask you a question. An ended build's project stays in the project filter.
+Working now shows a build until its newest try fails, finishes or asks you a question. An ended build's project stays in the filter.
 
 1. Click the status line.
-2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
-3. Click a lane to open the review it is working on.
+2. The **Status** page lists every reviewer at work, with its role, change, project and round, except one that started an hour ago or more.
+3. Click a lane to open its review.
 
-When nobody works, it says "No reviewer is working right now: reviewers appear here while they review a change".
+When nobody works, it says so.
 
-"Waits for its head" is a pending fetch, not a failure. "Does not boot" stays until main boots again.
+"Waits for its head" is no failure. "Does not boot" stays until main boots; Intakt retries one silent timeout.
 ## When the Status page says new work is paused
 
 When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Another folder inside the mirrors folder is not measured.
@@ -90,27 +90,29 @@ When the free space cannot be read, the page shows a red "Free disk space unknow
 
 ## Projects: every project at a glance
 
-Open **Projects** in the menu: every project you configured or that has had a review gets one card.
+Open **Projects** in the menu: every configured or reviewed project gets one card.
 
-1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
-2. Check the middle of the card: what the project has used so far (cost and tokens), how many of its reviews are running and checked, and, under Failing, how many of its pull requests keep failing and are still retried. A pull request can fail before any review of it starts.
-3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
-4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed to the Maintainer is not counted there.
-5. Click the project's name to see all of its reviews. Point at a long name to read it whole.
-6. Click **Open project page** for the project's own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
+1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, with the reason.
+2. The middle shows cost and tokens so far, how many reviews are running and checked, and, under Failing, how many pull requests keep failing and are retried. One can fail before any review.
+3. On the right, see changes in review and how the last three decided ones ended. Click one to open its review. **Green, verdict overdue** lists pull requests green for 20 minutes without the verdict Intakt owes them, and why.
+4. An orange count means reviews wait on you. Click it for the board's **Waiting on you** column. A pull request handed to the Maintainer is not counted there.
+5. Click the project's name for all its reviews. Point at a long name to read it whole.
+6. Click **Open project page**: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
-   A branch lacking main loses the slot.
+   One pull request lands at a time: Intakt merges main in and waits up to 20 minutes for CI. Green, it lands, unless edited, commented on, protected, sent back or refused by a newer review. An eligible, unmoved branch is deleted.
 
-   The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
+   The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. No weekly use is read yet, so not today.
 
-   The Waiting on you count is on the card only. **Projects** in the breadcrumb goes back. Nothing can be changed from here. A name with a `.` or `..` segment, such as `team/../alpha`, has no **Open project page** link, as browsers drop such segments from addresses; its card still links to its reviews.
+   Only the card has the Waiting on you count. **Projects** in the breadcrumb goes back. Nothing can be changed here. A name with a `.` or `..` segment, such as `team/../alpha`, has no **Open project page** link; its card still links to its reviews.
 
-The cards and the project page update as reviews and pull requests change. If the live connection is down, reload.
+Both pages update as reviews and pull requests change. Without live updates, reload.
 
 ## Status for scripts
 
-Scripts can read the same: `/status` on the dashboard (<http://localhost:7781/status> on the demo), or `php bin/console intakt:status --format=json` inside the container.
+Scripts read the same: `/status` on the dashboard (<http://localhost:7781/status> on the demo), or `php bin/console intakt:status --format=json` inside the container.
 
-It lists the reviews in progress, each change's last outcome, the jobs waiting in each queue and the seconds CI's `check` job took, newest first, to compare with CI's time limit: `main_checks` for main's last ten runs, `pull_request_checks` for each open pull request's last five. It reads only Intakt's database and holds no secret. Fields: [status.schema.json](status.schema.json).
+It lists running reviews, last outcomes, waiting jobs and CI `check` seconds, to compare with CI's time limit (`main_checks`: main's last ten runs; `pull_request_checks`: each open pull request's last five).
+
+`overdue_green_heads` lists every project's [**Green, verdict overdue**](#projects-every-project-at-a-glance) pull requests and why, card or not. No secrets. Fields: [status.schema.json](status.schema.json).
 
 Next: [Keys, providers and costs](07-keys-providers-and-costs.md)

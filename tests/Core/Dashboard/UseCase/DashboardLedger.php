@@ -14,6 +14,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Core\Maintainer\Contract\HeldBy;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Tests\Support\EventsReadAfter;
@@ -37,6 +38,9 @@ final class DashboardLedger implements Ledger
 
     /** @var (Closure(self): void)|null */
     private ?Closure $beforeTheNextReadOfKinds = null;
+
+    /** @var (Closure(self): void)|null */
+    private ?Closure $afterTheNextReadOfKinds = null;
 
     public function failNextAppend(): void
     {
@@ -91,6 +95,15 @@ final class DashboardLedger implements Ledger
         $this->beforeTheNextReadOfKinds = $step;
     }
 
+    // Forces a row in once the next read of several kinds has taken its rows, so a test sees a reader that must read again to show it.
+    /**
+     * @param Closure(self): void $step
+     */
+    public function afterTheNextReadOfKinds(Closure $step): void
+    {
+        $this->afterTheNextReadOfKinds = $step;
+    }
+
     public function readsOfKind(LedgerEventKind $kind): int
     {
         return $this->readsOfKind[$kind->value] ?? 0;
@@ -134,7 +147,14 @@ final class DashboardLedger implements Ledger
             $this->readsOfKind[$kind->value] = $this->readsOfKind($kind) + 1;
         }
 
-        return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+        $taken = new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true))));
+
+        if ($this->afterTheNextReadOfKinds instanceof Closure) {
+            [$step, $this->afterTheNextReadOfKinds] = [$this->afterTheNextReadOfKinds, null];
+            $step($this);
+        }
+
+        return $taken;
     }
 
     public function readOfKindsFrom(Uuid $first, Subjects $subjects, LedgerEventKind ...$kinds): RecordedEvents
@@ -195,6 +215,12 @@ final class DashboardLedger implements Ledger
     public function startRecordedRoundOf(string $change, string $round, int $number): void
     {
         $this->add(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha', 'reviewers' => 2, 'change' => $change, 'number' => $number, 'repository' => '/repos/alpha', 'base' => 'main', 'task' => 'Add the thing.']);
+    }
+
+    // With a source as well as the reason, so a test can also start the next round from this row.
+    public function startRoundWithPublishedTextLeftOutOf(string $change, string $round, int $number): void
+    {
+        $this->add(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha', 'reviewers' => 2, 'change' => $change, 'number' => $number, 'repository' => '/repos/alpha', 'base' => 'main', 'task' => 'Add the thing.', 'published_text_left_out' => 'unconfirmed_trust']);
     }
 
     public function startReplayedRoundOf(string $change, string $round, float|string $factor): void
@@ -471,6 +497,40 @@ final class DashboardLedger implements Ledger
         $this->recordHandOver(['project' => $project, 'task' => (string) $task, 'cause' => 'review_cycles'], 'task-hand-over-1', $at);
     }
 
+    // With markup in the finding, because a model writes it and a page must show it as text.
+    public function stallBlocker(string $since): void
+    {
+        $this->add(LedgerEventKind::BlockerStalled, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871', 'head' => 'a', 'finding' => 'P2: The guard <b>lets</b> all in', 'finding_id' => 'F1', 'green_at' => '2026-10-28T11:00:00+00:00', 'since' => $since]);
+    }
+
+    public function stallBlockerHeldBy(HeldBy $hold): void
+    {
+        $this->add(LedgerEventKind::BlockerStalled, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871', 'head' => 'a', 'held_by' => $hold->value, 'green_at' => '2026-10-28T11:00:00+00:00', 'since' => '2026-10-28T11:30:00+00:00']);
+    }
+
+    public function endBlockerStall(): void
+    {
+        $this->add(LedgerEventKind::BlockerStallEnded, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871']);
+    }
+
+    public function fileAdvisoryBlocker(string $project, int $issue, DateTimeImmutable $at): void
+    {
+        $this->add(LedgerEventKind::AdvisoryBlockerFiled, ['project' => $project, 'main' => 'm', 'failed_at' => $at->format(DATE_ATOM), 'advisories' => ['PKSA-aaaa'], 'issue' => $issue], $at);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    public function recordAdvisoryBlocker(array $fields): void
+    {
+        $this->add(LedgerEventKind::AdvisoryBlockerFiled, $fields);
+    }
+
+    public function closeAdvisoryBlocker(string $project, int $issue): void
+    {
+        $this->add(LedgerEventKind::AdvisoryBlockerClosed, ['project' => $project, 'issue' => $issue]);
+    }
+
     public function keepHeadPending(string $project, string $change, string $head): void
     {
         $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => '2026-10-28T12:01:00+00:00']);
@@ -539,6 +599,16 @@ final class DashboardLedger implements Ledger
     public function computeFailedMain(string $project, string $main, string $reason): void
     {
         $this->add(LedgerEventKind::BootResultComputed, ['project' => $project, 'main' => $main, 'tool_fingerprint' => 'tools-1', 'state' => 'failed', 'reason' => $reason]);
+    }
+
+    public function refuseMainsDownload(string $project, string $main): void
+    {
+        $this->add(LedgerEventKind::BootResultComputed, ['project' => $project, 'main' => $main, 'tool_fingerprint' => 'tools-1', 'state' => 'failed', 'reason' => 'HTTP/2 429', 'download_refused' => true]);
+    }
+
+    public function timeOutMainOnce(string $project, string $main): void
+    {
+        $this->add(LedgerEventKind::BootResultComputed, ['project' => $project, 'main' => $main, 'tool_fingerprint' => 'tools-1', 'state' => 'failed', 'reason' => 'no answer within 30 seconds: the server log is empty', 'first_timeout' => true]);
     }
 
     public function computeMain(string $project, string $main, string $state): void

@@ -1,6 +1,6 @@
 # 8. When something goes wrong
 
-*Chapter 8 of 9 in [the Intakt user guide](README.md).*
+*Chapter 8 of 11 in [the Intakt user guide](README.md).*
 
 ## A review that will not finish
 
@@ -8,24 +8,24 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## First steps
 
-1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start.
+1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works without the dashboard.
 2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready), the server metrics (figures can be read), the Mercure hub (live updates work), the workers (reviews and builds move), the forge (the GitHub App works) and, with job containers, one `job mount` line per folder Docker must see at the same path.
 3. Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. Cleared only `GITHUB_APP_ID`? Empty all three App settings to run without an App.
-4. Open **You** in the menu. Anything only you can decide shows up there, oldest first. If it says **Nothing needs you**, see the cases below.
+4. Open **You**. What only you can decide is there, oldest first. Stalled fixes for main and security issues Intakt filed come and go without reloading. On **Nothing needs you**, see below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
 ## Why a task did not end in a merge
 
 - **What you see:** a task has no pull request, or an unmerged one.
-- **Why:** each such outcome records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget` or `protected_paths` (owner). A failed clone, a mirror failure or a refused push records none.
+- **Why:** each one records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget`, `split_tier`, `blocker_merge` or `protected_paths` (owner). A failed clone, mirror failure or refused push records none.
 - **What to do:** a task `intakt:build:rework` handed over gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_handed_over`, `task_needs_person`, `owner_asked` or `review_cycles_handed_over`.
 
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
 - **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a stray key is not printed.
-- **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
+- **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then restart Intakt.
 
 ## The setup wizard says no provider has a key
 
@@ -37,19 +37,20 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** "The provider refused the key", or "The key has the form of no listed provider".
 - **Why:** the provider said no, or the text is not a whole key of a provider Intakt knows.
-- **What to do:** copy the whole key again from the provider's page; check it is still valid.
+- **What to do:** copy the whole key again from the provider's page; check it is valid.
 
 ## A reviewer reads Blocked
 
-- **What you see:** **Blocked** beside a reviewer, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
-- **Why:** every account of that provider cools down after a rate limit or failed calls, and the tier has no substitute.
+- **What you see:** **Blocked**, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
+- **Why:** every account of that provider is limited or failing, with no substitute set.
 - **What to do:** wait, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). The demo instead fails at once: "The AI provider is busy", exit 1.
+- **"Database stayed locked":** all three tries failed; start another round.
 
 ## A reviewer reads Failed
 
-- **What you see:** **Failed** with a plain reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
-- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
+- **What you see:** **Failed** with a reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
+- **Why:** no usable verdict, even after one more try; a timed-out review job fails at once, even offline. It never approves.
+- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check the network and the provider. On Claude Code, read why in [the log](../reference/user-manual.md#the-log). Then start another round.
 
 ## A finished reviewer reads Running
 
@@ -100,34 +101,40 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **What you see:** reviews stall, or Projects shows a red broken count beside **Health**.
 - **Why:** a part of Intakt is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**. The broken count on Projects comes from Intakt's last background check (opening Health does not update it), so it can be a minute old; before the first check it shows none.
+  1. Open **Projects**, then **Health**. The broken count on Projects is from the last background check (opening Health does not update it), up to a minute old; before the first check it shows none.
   2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
-  3. Fix it as the row says; the row turns back once the part answers. While a project is watched, the page refreshes itself about once a minute; with none watched, Health is fresh on each load.
+  3. Fix it as the row says; the row turns back once the part answers. With a project watched, the page refreshes about once a minute; without, Health is fresh on each load.
   4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
 
 ## The dashboard is slow
 
 - **What you see:** pages take seconds to load.
-- **Why:** the server is busy, GitHub answers slowly (about once a minute the board checks the GitHub App connection, waiting up to 15 seconds), or the review or watcher history is long.
+- **Why:** the server is busy, GitHub answers slowly (each minute the board checks the GitHub App connection, waiting up to 15 seconds), or review or watcher history is long.
 - **What to do:** look at the server figures under the board. In the container, `php bin/console intakt:server:status` shows them; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
-## A check before a push stops with one error line
+## A check stops with one error line
 
-- **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
-- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
-- **What to do:** for the first, remove the named file from the mirror and run the command again. For the second, fix the named reason (a full disk, say) and run it again.
+- **What you see:** `intakt:check:run`, `intakt:check:main` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
+- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run` and `intakt:check:main`, the ledger could not record a job event.
+- **What to do:** for the first, remove the named file from the mirror; for the second, fix the named reason (a full disk, say). Then run the command again.
+
+## A pull request's head does not boot
+
+- **What you see:** a missing or withdrawn review; `intakt:lanes:handed-over` lists head and reason. `reviewer-for-loop` projects and pull requests handed to Intakt show `intakt/review` `error` and one comment with any non-secret reason.
+- **Why:** only main started. Empty-log timeouts retry once, refused or cut-off downloads three times. While main itself retries, heads wait; builds continue.
+- **What to do:** push a fix; after refused downloads, `intakt:review:retry <change>` (earlier requests stay).
 
 ## Main does not boot: "Operation not permitted"
 
-- **What you see:** the boot gate says main does not boot; its log shows `exec: ... Operation not permitted`.
+- **What you see:** the boot gate's log shows `exec: ... Operation not permitted`.
 - **Why:** the review image was built before Intakt removed file capabilities, or a program on its `PATH` carries one.
-- **What to do:** rebuild it with `intakt:job:build-image --kind=review` and run the boot again ([details](../reference/user-manual.md#job-images)).
+- **What to do:** rebuild it with `intakt:job:build-image --kind=review` and boot main again ([details](../reference/user-manual.md#job-images)).
 
 ## A step stops because the disk is low
 
 - **What you see:** a mirror update or a build clone stops with "holds new work", naming the folder, the free space and the floor. While the disk of the mirrors folder or of a project's mirror is low, the Status page (`/lanes`) says "New work is paused" too.
-- **Why:** that disk is below `disk.min_free_bytes` or `disk.min_free_inodes`. Intakt starts no new work there, so nothing fails half-way. A watched pull request held this way waits, not counted as failing.
-- **What to do:** free space on that disk, then run the step again. Of Intakt's own folders, remove only build folders no build still uses.
+- **Why:** that disk is below `disk.min_free_bytes` or `disk.min_free_inodes`. Intakt starts no new work there, so nothing fails half-way. A watched pull request waits, not failing.
+- **What to do:** free space there, then run the step again. Of Intakt's own folders, remove only build folders no build still uses; the next check clears killed checks' folders.
 
 ## Docker says the container is unhealthy
 
@@ -137,13 +144,13 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## The dashboard says "Open the dashboard on localhost"
 
-On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](../reference/user-manual.md#behind-a-reverse-proxy)).
+On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](10-running-behind-a-reverse-proxy.md)).
 
 1. On the machine that runs Intakt, open `http://localhost:7781`.
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.
 3. Keep that terminal open and open `http://localhost:7781` on the device.
 
-With another published port, say 8080, use it in all three places: `http://localhost:8080` and `ssh -L 8080:localhost:8080 you@your-server`.
+With another published port, replace `7781` everywhere.
 
 ## The page waits for live updates
 
@@ -153,19 +160,19 @@ With another published port, say 8080, use it in all three places: `http://local
 
 ## The demo run did not play
 
-`/demo` already says when the run cannot play: in place of **Play the demo run** it shows the reason, such as "No demo recording is installed" or "The demo run is in the ledger", and what to do.
+When the run cannot play, `/demo` shows the reason in place of **Play the demo run**, such as "No demo recording is installed" or "The demo run is in the ledger", and what to do.
 
-After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play." with a reason.
+After **Play the demo run**, "The demo run is starting" shows above the title, then "The demo run did not play."
 
-- **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
-- **Why:** the reason says it. The model call reason means a review in your ledger (another project's, or of another recording you played) already uses a model call id of this recording, so the review list has no run of it.
+- **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another review in the ledger already used a model call of the demo recording." or one below.
+- **Why:** the reason says it. The model call reason: a review in your ledger (another project's, or of another recording you played) already uses a model call id of this recording, so the review list has no run of it.
 - **What to do:** fix what the reason names.
   - **Another Play or a removal is running:** once it ends, reload and press Play again.
   - **An earlier Play has already played the run:** follow it in the review list.
-  - **Another review used a model call, and it was an earlier demo run of another recording:** run `intakt:demo:remove`, then press Play, which recreates the project.
-  - **Another review used a model call, and it is another project's review that must stay:** install a recording made with other model calls. The log names the call.
+  - **The model call was used by an earlier demo run of another recording:** run `intakt:demo:remove`, then press Play.
+  - **The model call was used by another project's review that must stay:** install a recording made with other model calls. The log names the call.
   - **You removed the demo project with `intakt:demo:remove`:** press Play; it recreates the project.
-  - **The page still shows the completed run after a removal:** reload it; a page opened after the refusal does not show it.
+  - **The page still shows the completed run after a removal:** reload it.
 
 ## A page says "The form token is missing or wrong"
 
@@ -179,7 +186,7 @@ More cases, and the exact wording of every reason, are in the [complete referenc
 
 `bin/install-check` runs, in a temporary folder, every command of the README's install block as written, including its `git clone` (of the repository you name). Then it plays the demo run in a browser and checks every dashboard page. When the clone has `bin/journey-check`, it removes the played run and, if that worked, walks the journeys. A `cd` carries to the next README line. Its commands never see your checkout, your keys or a GitHub token.
 
-When you have set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, it also runs one review with that key: it writes the key to the clone's `.env.local` and starts the container again, as the README's key path does.
+With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set, it also runs one review with that key: it writes the key to the clone's `.env.local` and starts the container again, as the README's key path does.
 
 ```
 bin/install-check                     # the GitHub repository's default branch

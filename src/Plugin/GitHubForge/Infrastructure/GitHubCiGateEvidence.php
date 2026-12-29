@@ -39,10 +39,16 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     #[Override]
     public function failedGatesOnBranch(string $project, ForgeBranch $branch): array
     {
+        // No failure rather than a failed read, because a project off GitHub has no runs there and its main is asked about on a schedule.
+        if (null === $this->repositories->nameOf($project)) {
+            return [];
+        }
+
         $repository = $this->repositories->addressOf($project);
 
         return $this->evidenceOf(
-            $this->gatesOfFailedRuns($repository, $this->ci->runsOnBranch($repository, $branch, self::BRANCH_EVENTS)),
+            $repository,
+            $this->ci->runsOnBranch($repository, $branch, self::BRANCH_EVENTS),
             fn (array $run, string $gate, DateTimeImmutable $failedAt): FailedCiGate => new FailedCiGate($gate, $branch->head, $this->ci->originOf($run, null), $failedAt),
         );
     }
@@ -53,7 +59,8 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         $repository = $this->repositories->addressOf($project);
 
         return $this->evidenceOf(
-            $this->gatesOfFailedRuns($repository, $this->gateRunsOfChange($repository, $change, $head)),
+            $repository,
+            $this->gateRunsOfChange($repository, $change, $head),
             fn (array $run, string $gate, DateTimeImmutable $failedAt): FailedCiGate => new FailedCiGate($gate, $head, $this->ci->originOf($run, $change), $failedAt, $this->bases->testedBaseOf($repository, $run, $change)),
         );
     }
@@ -100,28 +107,16 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     }
 
     /**
-     * @param list<array<mixed>> $runs
-     *
-     * @return iterable<array<mixed>, array<string, DateTimeImmutable>>
-     */
-    private function gatesOfFailedRuns(RepositoryAddress $repository, array $runs): iterable
-    {
-        foreach ($this->ci->newestFailed($runs) as $run) {
-            yield $run => $this->failedGatesOfRun($repository, $run);
-        }
-    }
-
-    /**
-     * @param iterable<array<mixed>, array<string, DateTimeImmutable>>       $gatesByRun
+     * @param list<array<mixed>>                                             $runs
      * @param Closure(array<mixed>, string, DateTimeImmutable): FailedCiGate $failure
      *
      * @return list<FailedCiGate>
      */
-    private function evidenceOf(iterable $gatesByRun, Closure $failure): array
+    private function evidenceOf(RepositoryAddress $repository, array $runs, Closure $failure): array
     {
         $evidence = [];
-        foreach ($gatesByRun as $run => $gates) {
-            foreach ($gates as $gate => $failedAt) {
+        foreach ($this->ci->newestFailed($runs) as $run) {
+            foreach ($this->failedGatesOfRun($repository, $run) as $gate => $failedAt) {
                 $evidence[] = $failure($run, $gate, $failedAt);
             }
         }

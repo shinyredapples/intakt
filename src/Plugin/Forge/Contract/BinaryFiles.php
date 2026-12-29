@@ -25,6 +25,8 @@ final readonly class BinaryFiles
 
     private const string REPLACEMENT = "\u{FFFD}";
 
+    private const string ESCAPE_START = self::REPLACEMENT.'{';
+
     private const string MODE = '/^(?:index [0-9a-f]+\.\.[0-9a-f]+ |(?:new file|deleted file|old|new) mode )([0-7]+)$/m';
 
     // A plain file only, because an executable file or a link is run or followed by its mode alone.
@@ -63,20 +65,31 @@ final readonly class BinaryFiles
         return str_contains($bytes, "\0");
     }
 
-    // A replacement character of the text itself is escaped too, so an escape always stands for exactly one set of bytes.
     public function escaped(string $text): string
     {
-        if (mb_check_encoding($text, 'UTF-8')) {
-            return $text;
+        return mb_check_encoding($text, 'UTF-8') ? $text : $this->escapedInAFileThatIsNotText($text);
+    }
+
+    // For a line that is text itself too, because one byte elsewhere in its file has the whole file shown escaped. A replacement character of the text itself is escaped, so an escape always stands for exactly one set of bytes.
+    public function escapedInAFileThatIsNotText(string $line): string
+    {
+        if (mb_check_encoding($line, 'UTF-8') && !str_contains($line, self::REPLACEMENT)) {
+            return $line;
         }
 
         return (string) preg_replace_callback(
             self::CHARACTER_OR_BYTE,
             static fn (array $match): string => '' !== ($match['character'] ?? '') && self::REPLACEMENT !== $match['character']
                 ? $match['character']
-                : sprintf('%s{%s}', self::REPLACEMENT, strtoupper(bin2hex($match[0]))),
-            $text,
+                : self::ESCAPE_START.strtoupper(bin2hex($match[0])).'}',
+            $line,
         );
+    }
+
+    // Here beside what writes the escapes, because a reader with its own copy of their form would miss them once it changes.
+    public function holdsAnEscape(string $text): bool
+    {
+        return str_contains($text, self::ESCAPE_START);
     }
 
     /**

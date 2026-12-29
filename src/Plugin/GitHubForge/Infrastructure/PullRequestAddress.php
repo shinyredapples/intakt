@@ -8,6 +8,7 @@ use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Domain\OtherProjectLinks;
 use Uri\Rfc3986\Uri;
 
 final readonly class PullRequestAddress
@@ -65,6 +66,11 @@ final readonly class PullRequestAddress
     public function isIn(RepositoryAddress $repository): bool
     {
         return 0 === strcasecmp($this->owner, $repository->owner()) && 0 === strcasecmp($this->repository, $repository->name());
+    }
+
+    public function otherProjectLinks(): OtherProjectLinks
+    {
+        return new OtherProjectLinks($this->owner.'/'.$this->repository);
     }
 
     public function repositoryPath(): string

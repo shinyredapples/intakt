@@ -20,6 +20,9 @@ final readonly class LandingSlots
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
 
+    // Null when the round was stored with another ready time, because only the release before replaces a head without its round, and that round did not send it.
+    private const string ROUND_OF_THE_HAND_OVER = 'CASE WHEN h.sent_by_round_ready_at = h.ready_at THEN h.sent_by_round END AS sent_by_round';
+
     public function __construct(
         private Connection $connection,
     ) {
@@ -44,7 +47,7 @@ final readonly class LandingSlots
         });
     }
 
-    // Redelivery must keep the original position. A replacement gets its own ready time.
+    // Redelivery must keep the original position and the round that sent the head first. A replacement gets its own ready time and round.
     public function queue(ReadyHead $ready): void
     {
         $queued = $this->connection->fetchOne('SELECT head FROM landing_head WHERE project = ? AND change_id = ?', [$ready->project, $ready->change]);
@@ -54,9 +57,9 @@ final readonly class LandingSlots
 
         if (false !== $queued) {
             $this->connection->executeStatement(
-                'UPDATE landing_head SET head = ?, ready_at = ? WHERE project = ? AND change_id = ?',
-                [$ready->head, $ready->readyAt, $ready->project, $ready->change],
-                [Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING],
+                'UPDATE landing_head SET head = ?, ready_at = ?, sent_by_round = ?, sent_by_round_ready_at = ? WHERE project = ? AND change_id = ?',
+                [$ready->head, $ready->readyAt, $ready->sentByRound, $ready->sentByRoundReadyAt, $ready->project, $ready->change],
+                [Types::STRING, self::UTC_INSTANT, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING],
             );
 
             return;
@@ -64,8 +67,8 @@ final readonly class LandingSlots
 
         $this->connection->insert(
             'landing_head',
-            ['project' => $ready->project, 'change_id' => $ready->change, 'head' => $ready->head, 'ready_at' => $ready->readyAt],
-            ['project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'ready_at' => self::UTC_INSTANT],
+            ['project' => $ready->project, 'change_id' => $ready->change, 'head' => $ready->head, 'ready_at' => $ready->readyAt, 'sent_by_round' => $ready->sentByRound, 'sent_by_round_ready_at' => $ready->sentByRoundReadyAt],
+            ['project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'ready_at' => self::UTC_INSTANT, 'sent_by_round' => Types::STRING, 'sent_by_round_ready_at' => self::UTC_INSTANT],
         );
     }
 
@@ -88,7 +91,7 @@ final readonly class LandingSlots
     public function take(ReadyHead $ready, DateTimeImmutable $at): ?int
     {
         $taken = $this->connection->executeStatement(
-            'UPDATE landing_slot SET change_id = ?, head = ?, taken_at = ?, job_started_at = NULL, turn = turn + 1 WHERE project = ? AND change_id IS NULL',
+            'UPDATE landing_slot SET change_id = ?, head = ?, taken_at = ?, job_started_at = NULL, merged = NULL, turn = turn + 1 WHERE project = ? AND change_id IS NULL',
             [$ready->change, $ready->head, $at, $ready->project],
             [Types::STRING, Types::STRING, self::UTC_INSTANT, Types::STRING],
         );
@@ -100,7 +103,7 @@ final readonly class LandingSlots
     public function freeTurn(string $project, int $turn): bool
     {
         return 1 === $this->connection->executeStatement(
-            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL',
+            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL, merged = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL',
             [$project, $turn],
             [Types::STRING, Types::INTEGER],
         );
@@ -110,7 +113,7 @@ final readonly class LandingSlots
     public function free(string $project, string $change, ?string $head = null): bool
     {
         return 1 === $this->connection->executeStatement(
-            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL WHERE project = ? AND change_id = ? AND head = COALESCE(?, head)',
+            'UPDATE landing_slot SET change_id = NULL, head = NULL, taken_at = NULL, job_started_at = NULL, merged = NULL WHERE project = ? AND change_id = ? AND head = COALESCE(?, head)',
             [$project, $change, $head],
         );
     }
@@ -126,7 +129,14 @@ final readonly class LandingSlots
     // Null once the head was replaced or released, because only the head that was handed has this ready time.
     public function readyAtOf(string $project, string $change, string $head): ?DateTimeImmutable
     {
-        return $this->instant($this->connection->fetchOne('SELECT ready_at FROM landing_head WHERE project = ? AND change_id = ? AND head = ?', [$project, $change, $head]));
+        $readyAt = $this->connection->fetchOne('SELECT ready_at FROM landing_head WHERE project = ? AND change_id = ? AND head = ?', [$project, $change, $head]);
+
+        return false === $readyAt ? null : $this->instant($readyAt);
+    }
+
+    public function sentByRoundOf(string $project, string $change, string $head): ?string
+    {
+        return $this->optionalText($this->connection->fetchOne('SELECT '.self::ROUND_OF_THE_HAND_OVER.' FROM landing_head h WHERE h.project = ? AND h.change_id = ? AND h.head = ?', [$project, $change, $head]));
     }
 
     public function forget(string $project, string $change, ?string $head = null): bool
@@ -163,9 +173,49 @@ final readonly class LandingSlots
         );
     }
 
+    // Only once per turn, so a redelivered job cannot record a second merge; the start mark stays, because the same job goes on to publish it and its death must still free the slot. The shown time and the content are cleared here and nowhere else, because they count only beside this turn's merge.
+    public function keepPreparedMerge(string $project, int $turn, string $merged): bool
+    {
+        return 1 === $this->connection->executeStatement(
+            'UPDATE landing_slot SET merged = ?, merged_turn = turn, merged_main = NULL, merge_shown_at = NULL, content_before_push = NULL WHERE project = ? AND turn = ? AND change_id IS NOT NULL AND (merged_turn IS NULL OR merged_turn <> turn)',
+            [$merged, $project, $turn],
+            [Types::STRING, Types::STRING, Types::INTEGER],
+        );
+    }
+
+    // In the transaction of keepPreparedMerge, so a merge is never kept without the main it holds.
+    public function keepMergedMain(string $project, int $turn, string $main): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE landing_slot SET merged_main = ? WHERE project = ? AND turn = ? AND merged IS NOT NULL',
+            [$main, $project, $turn],
+            [Types::STRING, Types::STRING, Types::INTEGER],
+        );
+    }
+
+    // Only the first one of the turn, because a job delivered again before its push could otherwise store an edit.
+    public function keepContentBeforePush(string $project, int $turn, string $content): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE landing_slot SET content_before_push = ? WHERE project = ? AND turn = ? AND merged IS NOT NULL AND content_before_push IS NULL',
+            [$content, $project, $turn],
+            [Types::STRING, Types::STRING, Types::INTEGER],
+        );
+    }
+
+    // Only the first time, because a later one would take an edit for the push.
+    public function keepMergeShownAt(string $project, int $turn, DateTimeImmutable $at): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE landing_slot SET merge_shown_at = ? WHERE project = ? AND turn = ? AND merged IS NOT NULL AND merge_shown_at IS NULL',
+            [$at, $project, $turn],
+            [self::UTC_INSTANT, Types::STRING, Types::INTEGER],
+        );
+    }
+
     public function holderOf(string $project): ?LandingSlot
     {
-        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE project = ? AND change_id IS NOT NULL'.$this->currentRead(), [$project])));
+        return array_first($this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn, merged, merged_turn, merge_shown_at, content_before_push, merged_main FROM landing_slot WHERE project = ? AND change_id IS NOT NULL'.$this->currentRead(), [$project])));
     }
 
     /**
@@ -173,7 +223,7 @@ final readonly class LandingSlots
      */
     public function held(): array
     {
-        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
+        return $this->slotsOf($this->connection->fetchAllAssociative('SELECT project, change_id, head, taken_at, job_started_at, turn, merged, merged_turn, merge_shown_at, content_before_push, merged_main FROM landing_slot WHERE change_id IS NOT NULL ORDER BY project'));
     }
 
     // One snapshot keeps a promotion from showing the same head both waiting and landing, or losing its ready time.
@@ -183,7 +233,7 @@ final readonly class LandingSlots
     public function boardOf(string $project): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
+            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, s.merged, s.merged_turn, s.merge_shown_at, s.content_before_push, s.merged_main, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at, '.self::ROUND_OF_THE_HAND_OVER.' FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
             [$project],
         );
         $first = array_first($rows);
@@ -206,7 +256,7 @@ final readonly class LandingSlots
     public function waiting(string $project): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT h.project, h.change_id, h.head, h.ready_at FROM landing_head h LEFT JOIN landing_slot s ON s.project = h.project AND s.change_id = h.change_id WHERE h.project = ? AND s.project IS NULL ORDER BY h.ready_at, h.change_id'.$this->currentRead(),
+            'SELECT h.project, h.change_id, h.head, h.ready_at, '.self::ROUND_OF_THE_HAND_OVER.' FROM landing_head h LEFT JOIN landing_slot s ON s.project = h.project AND s.change_id = h.change_id WHERE h.project = ? AND s.project IS NULL ORDER BY h.ready_at, h.change_id'.$this->currentRead(),
             [$project],
         );
 
@@ -219,7 +269,7 @@ final readonly class LandingSlots
      */
     private function readyHeadOf(array $row, string $prefix = ''): ReadyHead
     {
-        return new ReadyHead($this->text($row['project']), $this->text($row[$prefix.'change_id']), $this->text($row[$prefix.'head']), $this->instant($row['ready_at']) ?? new DateTimeImmutable('@0'));
+        return new ReadyHead($this->text($row['project']), $this->text($row[$prefix.'change_id']), $this->text($row[$prefix.'head']), $this->instant($row['ready_at']) ?? new DateTimeImmutable('@0'), $this->optionalText($row['sent_by_round']));
     }
 
     // Lock reads because InnoDB's listing snapshot can predate our slot lock.
@@ -242,7 +292,17 @@ final readonly class LandingSlots
             $this->instant($row['taken_at']),
             $this->instant($row['job_started_at']),
             is_numeric($row['turn']) ? (int) $row['turn'] : 0,
+            $this->optionalText($row['merged']),
+            is_numeric($row['merged_turn']) ? (int) $row['merged_turn'] : null,
+            $this->instant($row['merge_shown_at']),
+            $this->optionalText($row['content_before_push']),
+            $this->optionalText($row['merged_main']),
         ), $rows);
+    }
+
+    private function optionalText(mixed $value): ?string
+    {
+        return is_string($value) ? $value : null;
     }
 
     // An empty write, because SQLite must take its write lock before the first read.

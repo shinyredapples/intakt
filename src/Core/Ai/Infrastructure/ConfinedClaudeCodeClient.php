@@ -6,6 +6,7 @@ namespace Intakt\Core\Ai\Infrastructure;
 
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
+use Intakt\Core\Platform\Contract\Redactor;
 use Override;
 use Symfony\AI\Platform\Exception\InvalidArgumentException;
 use Symfony\AI\Platform\Model;
@@ -36,6 +37,7 @@ final readonly class ConfinedClaudeCodeClient implements ModelClientInterface
 
     public function __construct(
         private ModelClientInterface $inner,
+        private Redactor $redactor,
     ) {
     }
 
@@ -51,17 +53,17 @@ final readonly class ConfinedClaudeCodeClient implements ModelClientInterface
         $session = $options[AgentSession::OPTION] ?? null;
 
         if (!$session instanceof AgentSession) {
-            return new FinishedProcessResult($this->inner->request($model, $payload, $this->confined($options)));
+            return new FinishedProcessResult($this->inner->request($model, $payload, $this->confined($options)), $this->redactor);
         }
 
         // Kept only for a step that stores its session, because only such a step can ever resume it.
         $confined = array_diff_key($this->confined($options), [self::NO_PERSISTENCE => true]);
 
         if ($session->resumes()) {
-            return new FinishedProcessResult($this->inner->request($model, $this->continued($payload), [...$confined, 'resume' => $session->resumedId]));
+            return new FinishedProcessResult($this->inner->request($model, $this->continued($payload), [...$confined, 'resume' => $session->resumedId]), $this->redactor);
         }
 
-        return new FinishedProcessResult($this->inner->request($model, $payload, [...$confined, 'session_id' => $this->recordedSessionOf($session)]));
+        return new FinishedProcessResult($this->inner->request($model, $payload, [...$confined, 'session_id' => $this->recordedSessionOf($session)]), $this->redactor);
     }
 
     /**

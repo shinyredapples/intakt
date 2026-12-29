@@ -98,6 +98,17 @@ final class RecoverReviewCyclesHandOverTest extends KernelTestCase
         self::assertSame('Review cycles used up (4 of 4); handed over to the Maintainer', $this->github->writes[1][1]['description'] ?? null);
     }
 
+    // A head that shows the size answer shows no cycle answer, so a pass that still took the cycle hand-over for the newest would write over the size answer.
+    public function testAHeadWhoseNewestHandOverIsForItsSizeIsLeftAlone(): void
+    {
+        $this->claimCycles(4, 4);
+        $this->record(LedgerEventKind::HeadSplitRequested, ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'characters' => 216370, 'limit' => 200000]);
+
+        $this->passAndDeliver();
+
+        self::assertSame(['comments' => 0, 'statuses' => 0, 'queued' => 0], $this->counts());
+    }
+
     public function testAPublicationCutOffAfterItsCommentGetsOnlyTheMissingStatusOnTheNextPass(): void
     {
         $this->claimCycles(4, 4);

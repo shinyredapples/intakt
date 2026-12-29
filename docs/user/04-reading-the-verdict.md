@@ -1,6 +1,6 @@
 # 4. Reading the verdict
 
-*Chapter 4 of 9 in [the Intakt user guide](README.md).*
+*Chapter 4 of 11 in [the Intakt user guide](README.md).*
 
 ## The owl has spoken
 
@@ -20,25 +20,25 @@ The owl's call is one of three outcomes:
 
 - **Approve:** the panel's rule is met.
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
-- **Blocked:** no approval could be counted, for example because a reviewer failed or the round is a replay.
+- **Blocked:** a reviewer failed, the round is a replay, or counted approvals fell short of quorum. A comment says why only when no reviewer gave a verdict.
 
-Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer.
+Plain code decides the outcome from the votes and the list, never from a reviewer's wording.
 
-When the reviewers agree, the Code reviewers' verdict step needs no model call: every reviewer approves, or every reviewer raises the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
+When the reviewers agree, the Code reviewers' verdict step needs no model call: all approve, or all raise the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
 So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When the quote check keeps none, no model call runs.
 
 ## No verdict on a merged pull request
 
-A pull request merged or closed before its verdict is posted gets no comment or `intakt/review` status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+A pull request merged or closed before its verdict is posted gets no comment or status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## When posting fails
 
-Intakt posts a refused verdict again by itself, after 5, 15 and 45 minutes, then hourly, until it is posted or the head is replaced. A restarted review resumes likewise ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+Intakt reposts a refused verdict after 5, 15 and 45 minutes, then hourly, until posted or the head is replaced. A restarted review resumes likewise ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
-## Out of review cycles
+## Handed to the Maintainer
 
-A loop change then shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer" and one comment per limit, earlier hand-overs too (older ones need your confirmed limit) ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+A loop change then shows the `intakt/review` error starting "Review cycles used up (4 of 4)" or "Change over the review size limit (216370 of 200000 characters)", and a comment saying the same ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 
@@ -49,10 +49,10 @@ On the main view, each row is one thing to change. It sits in its urgency's grou
 The **Full record** lists the same findings as cards. Read a card from left to right:
 
 1. **The urgency.** P1 must be fixed, P2 should be, P3 is a small remark.
-2. **The id,** such as F1. It names this problem for the rest of the review.
-3. **The text.** What is wrong, and often how to fix it.
+2. **The id,** such as F1. It names the problem for the whole review.
+3. **The text.** What is wrong, often with a fix.
 4. **The place,** a file and a line, such as `src/discount.js:3`.
-5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once. Each other id is listed once.
+5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once.
 6. **The owl's call,** in plain words: **Fix now**.
 
 Start with the P1 cards.
@@ -61,13 +61,13 @@ Start with the P1 cards.
 
 Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code looks for the names it quotes between backticks in the change. A finding whose quotes are all missing is dropped.
 
-A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
+A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
 
 A finding that only says a PHP name, a file or a test is missing skips that check: if the head surely holds it, the card reads **Refuted by the head's code** and it no longer counts.
 
 ## What the owl may drop, and what it may not
 
-The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
+The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 stays listed whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
@@ -87,15 +87,17 @@ In the second pass, each reviewer sees only what changed since the commit it las
 
 Missing work your Decisions move to a named later issue stays a follow-up on every commit until the change adds it or drops or changes that number. A decision inside a code example moves nothing. A bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
 
-From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks.
+From round two, a new P1 or P2 drops to P3, unless marked a regression or naming a requirement it breaks.
 
 From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
-A change gets three reviewed commits, five while a tagged finding is open. When a commit at that budget is sent back, a tagged P1 a test proved goes to the Maintainer; any other send-back is recorded as fit to merge, yet still sent back (planned: merged with one follow-up).
+A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged, proven P1 goes to the Maintainer. Otherwise Intakt merges it automatically, or sends it back if it can't. Approving it settles findings only you can. Once landed, **Reviews** lists it; that review's open findings become one follow-up, unless your project then names another repository ([details](../reference/user-manual.md#reviewing-a-branch)).
+
+To stop it, comment `changes <sha>`; any unread comment or edit also does.
 
 ## The rest of the page
 
-The **Full record** link at the bottom of the main view opens the rest of the page:
+The **Full record** link at the bottom opens the rest of the page:
 
 - **Timeline** lists every round. The newest checked round starts open; older ones fold to one line.
 - **Reviewers** in each round shows each reviewer's model, outcome and number of findings, and how an approval was proved.

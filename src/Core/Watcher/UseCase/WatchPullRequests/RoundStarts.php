@@ -8,6 +8,8 @@ use Closure;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\StartRefused;
+use Intakt\Core\Job\Contract\ReviewProxy;
+use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
@@ -43,6 +45,7 @@ final readonly class RoundStarts
         private ReviewLaneQueue $reviewLane,
         private ClosedPullRequestStop $closed,
         private ReviewSlots $slots,
+        private ReviewProxy $proxy,
         private ?Closure $take = null,
         private ?Closure $withCyclesLeft = null,
     ) {
@@ -54,7 +57,7 @@ final readonly class RoundStarts
         $take = $admitted instanceof AdmittedReviewHead ? fn (): bool => $this->lane->takeAdmitted($admitted) : null;
         $withCyclesLeft = $admitted instanceof AdmittedReviewHead ? fn (Closure $start) => $this->lane->startWithCyclesLeft($admitted, $start) : null;
 
-        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->closed, $this->slots, $take, $withCyclesLeft);
+        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->closed, $this->slots, $this->proxy, $take, $withCyclesLeft);
     }
 
     // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
@@ -66,16 +69,21 @@ final readonly class RoundStarts
 
         try {
             $start = $this->startAfterTheRead($project, $decision, $task);
-        } catch (PullRequestClosed) {
+        } catch (PullRequestClosed|ReviewProxyUnavailable) {
             return;
         }
 
-        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
+        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own, and only the round knows whether its panel needs the proxy image. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
         try {
             $this->inAFreeSlot(fn () => $this->withCyclesLeft(fn () => $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change))
                 ->readingAgainAt($decision->readAgainAt)
                 ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $start))));
+        } catch (ReviewProxyUnavailable $refusal) {
+            // Again, because the rollback of the start took the build that the round's own check queued.
+            $this->proxy->queueBuildAfter($refusal);
+
+            return;
         } catch (StartRefused|StaleReviewAdmission|PullRequestClosed|NoFreeReviewSlot) {
             return;
         }
@@ -93,10 +101,39 @@ final readonly class RoundStarts
         }
     }
 
+    public function canWaitForAdmission(WatchedProject $project, OpenChange $change): bool
+    {
+        return $this->rounds->canWaitForAdmission($project->name, $change);
+    }
+
+    public function startsAfresh(WatchedProject $project, OpenChange $change): bool
+    {
+        return $this->rounds->startsAfresh($project->name, $change);
+    }
+
+    // On every admitted head and not only on one that waited, because main may have booted since the last look, which ends the wait (issue #6133); by the admission and not by the commit, so a boot that ended late never decides for a newer entry or a later look. A head the lane did not admit was not booted, and the lane ended its wait when it left it out.
+    public function noteWaitForMain(HeadDecision $decision, ?AdmittedReviewHead $admitted): void
+    {
+        if (!$admitted instanceof AdmittedReviewHead) {
+            return;
+        }
+
+        $decision->waitsForMain() ? $this->lane->startWaitForMain($admitted) : $this->lane->endWaitForMain($admitted);
+    }
+
     // Every round of the project still owing its line, so a line whose append failed is written by a later tick even when no head is due.
     public function recordQueued(string $project): void
     {
         foreach ($this->rounds->notYetRecorded($project) as $round) {
+            $this->rounds->recordOnce($round, $this->ledger->roundQueued(...));
+        }
+    }
+
+    public function recordQueuedAt(WatchedProject $project, OpenChange $change): void
+    {
+        $round = $this->rounds->roundAt($project->name, $change);
+
+        if (true === $round?->owesQueuedLine()) {
             $this->rounds->recordOnce($round, $this->ledger->roundQueued(...));
         }
     }
@@ -121,6 +158,9 @@ final readonly class RoundStarts
         if (!$this->take instanceof Closure || $this->rounds->hasStartedAt($project->name, $decision->change)) {
             return false;
         }
+
+        // Before the reads, because a head that waits for the image needs none; the panel is known only once the change is read, so a project where some panel needs no image goes on to the round's own check.
+        $this->proxy->requireReadyForEveryPanelOf($project->name);
 
         new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
 

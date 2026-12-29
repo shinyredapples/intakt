@@ -4,13 +4,13 @@ The dashboard and the logs use a handful of words for the loop's machinery: lane
 
 ## Lanes and slots: the workbenches
 
-Think of a workshop with workbenches. Each bench does one job at a time.
+Think of a workshop: each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
-- The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
-- The **landing step** lets approved work through one at a time per project. *(Planned:)* It merges into main; today it checks work holds main.
+- The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits.
+- The **landing step** lets approved work through one at a time per project, marked [blockers](the-journey-of-a-task.md#when-things-go-wrong) first, then the oldest. It merges main in, waits up to 20 minutes for CI, then moves main to exactly that version.
 
-The benches work **independently**: while one task is reviewed, the next is being built. They hand work on like an assembly line.
+The benches work **independently**: one task is reviewed while another is built.
 
 ```mermaid
 flowchart LR
@@ -31,13 +31,13 @@ How many build slots run at the same time depends on the budget (below): when th
 
 Developers on one machine share its processors. What keeps them apart today is each build job's own limit: 2 processors and 4 GiB of memory, from which the Developer's check sizes itself (one gate at a time, the tests gate included). Intakt also works out a ceiling for the checks a Developer runs at a time when more slots share the machine: the machine's processors divided by the number of slots, rounded down to a whole number (11 processors and 3 slots give 3), at least 2 and at most 8. A build job passes this number on to its Developer's check only when there is more than one slot and the number is lower than what the check would pick by itself from the job's limits; it never raises that pick, because the job's memory would not hold more. With today's job limits the ceiling (2 or more) is never lower than the check's own pick (1), so the number of slots does not change a build job's check yet. For now you set the number of slots yourself (`intakt.build.slots`, 1 by default; see the [user guide](../reference/user-manual.md#running-a-build)). Each Developer also has a time limit for one command, next to the time limit of its whole session ([below](#time-limits-one-command-and-the-whole-session)).
 
-To try slots yourself, run `bin/console intakt:lanes:fill <project>` (one message per slot and project with a share), then a worker with `bin/console messenger:consume async`: urgent tasks first, else the project furthest behind its weekly share, never two slots per branch. It builds fresh tasks; rework is planned.
+To try it, run `bin/console intakt:lanes:fill <project>` (one message per slot and project with a share), then a worker with `bin/console messenger:consume async`: urgent tasks first, else the project furthest behind its weekly share, never two slots per branch. It builds fresh tasks; rework is planned.
 
-A pause or drain stops new slot assignments, urgent ones too; an occupied slot stays taken after its build.
+A pause or drain stops new slot assignments, urgent ones too; a slot whose build ends then stays free.
 
-When a task cannot start for a reason of its own, `bin/console intakt:lanes:release <project> <task> <reason>` gives its slot to the next task: the task is parked, and the reason stays with it.
+`bin/console intakt:lanes:release <project> <task> <reason>` parks a task that cannot start, keeps the reason and gives its slot away.
 
-Another worker takes a killed worker's job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer redoes its interrupted review. A built task keeps its slot: freeing it after the build is not built yet.
+Another worker takes a killed worker's job, rereads the database and finishes it, when the container starts, else after 90 minutes; a reviewer redoes its interrupted review. When a build ends, passed or failed, its slot goes to the next task. A taken slot with no build running or waiting is usually cleared within ten minutes.
 
 ## Time limits: one command and the whole session
 
@@ -60,7 +60,19 @@ gantt
 
 ## Queues: who is next
 
-There are two queues: tasks **waiting to be built** and finished work **waiting to be reviewed**. They are sorted differently. *(Planned:)* Intakt does not yet take tasks from the queue on its own. Today two commands run the intake rules: `php bin/console intakt:queue:show <project>` prints the order they compute (see [the journey of a task](the-journey-of-a-task.md)), and `intakt:umbrellas:close <project>` closes a split task once all its parts are closed. That order still puts priority before the milestone. The designed build queue goes milestone by milestone: `urgent` tasks come first, then the tasks of the milestone due soonest (tasks with no milestone, or a milestone without a due date, come last, unless an earlier milestone waits on them: then they are built with the earliest milestone that needs them), and only within one milestone does priority decide (`high`, then `normal`, then `low`; a task with no priority counts as `normal`), then the oldest task. Milestones due on the same day, or with no due date, count as one stage: priority decides between their tasks. So a later milestone only gets build time when every ready task of the earlier one is taken or blocked. One exception in the build queue: a task whose pull request is already open (it needs a fix or an update) goes before any task not started yet, even an `urgent` one, so open work lands before new work begins (the order `intakt:queue:show` prints already does this); an approved one goes first of all. *(Planned:)* A task or open pull request that has waited counts one priority step higher every few days (5 by default, per project), never up to `urgent` and never into another milestone; [the journey of a task](the-journey-of-a-task.md) explains it. A task held back because its files are in use never lets a later milestone go ahead (see [the journey of a task](the-journey-of-a-task.md)). Today the review queue goes priority first (`urgent`, `high`, `normal`, `low`), then age. *(Planned:)* Pull requests waiting for review move up the same way, one priority step every few days, never up to `urgent`. One exception in the review queue: a change that is approved, has green checks and needs nothing else is merged before any new review starts, whatever its priority, because waiting only creates more work.
+There are two queues: tasks **waiting to be built** and finished work **waiting to be reviewed**. They are sorted differently.
+
+Once you [start it](#lanes-and-slots-the-workbenches), the build lane takes tasks from the first queue and builds the new ones. `php bin/console intakt:queue:show <project>` prints a project's order (see [the journey of a task](the-journey-of-a-task.md)), which still puts priority before the milestone. `intakt:umbrellas:close <project>` closes a split task once all its parts are closed.
+
+*(Planned:)* The designed build queue goes milestone by milestone: `urgent` tasks come first, then the tasks of the milestone due soonest. Tasks with no milestone, or a milestone without a due date, come last, unless an earlier milestone waits on them: then they are built with the earliest milestone that needs them. Only within one milestone does priority decide (`high`, then `normal`, then `low`; a task with no priority counts as `normal`), then the oldest task.
+
+Milestones due on the same day, or with no due date, count as one stage: priority decides between their tasks. So a later milestone only gets build time when every ready task of the earlier one is taken or blocked.
+
+One exception in the build queue: a task whose pull request is already open (it needs a fix or an update) goes before any task not started yet, even an `urgent` one, so open work lands before new work begins (the order `intakt:queue:show` prints already does this); an approved one goes first of all.
+
+*(Planned:)* A task or open pull request that has waited counts one priority step higher every few days (5 by default, per project), never up to `urgent` and never into another milestone; [the journey of a task](the-journey-of-a-task.md) explains it. A task held back because its files are in use never lets a later milestone go ahead (see [the journey of a task](the-journey-of-a-task.md)).
+
+Today the review queue goes priority first (`urgent`, `high`, `normal`, `low`), then age. *(Planned:)* Pull requests waiting for review move up the same way, one priority step every few days, never up to `urgent`. One exception in the review queue: a change that is approved, has green checks and needs nothing else is merged before any new review starts, whatever its priority, because waiting only creates more work.
 
 Planned: within one priority and milestone, a task that more other tasks wait on, counted down the whole chain, goes before an older one; among finished changes waiting for review, the same holds within one priority (the review queue does not look at milestones). For builds it never moves a task ahead of a higher priority or an earlier milestone; for reviews it never moves one ahead of a higher priority. A follow-up made from a reviewer's nice-to-have note joins the next milestone instead of its original's, unless it fixes something that blocked the original or no later milestone is open. That is the default: you can put it on the list of settings the Maintainer may try out within limits you set ([a weekly look at speed and quality](how-intakt-works.md#a-weekly-look-at-speed-and-quality-planned)).
 
@@ -68,13 +80,13 @@ Planned: within one priority and milestone, a task that more other tasks wait on
 
 An `urgent` task still starts while it is full, one at a time. Closed work stops counting toward the cap.
 
-Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work waiting for its checks, with failed checks, waiting to be merged, waiting for *you* or on hold doesn't count, because no reviewer can move it.
+Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work with failed checks, on hold, or waiting for its checks, main to start, a merge or *you* doesn't count, because no reviewer can move it.
 
 **The in-flight limit** is a second bound, set per project. It counts the project's open pull requests, whatever they wait for, a person's too, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
 
 By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. It keeps the pile of unmerged work small: every piece may clash with the others when merged and needs its checks run.
 
-Model time expiring unused lifts the limit while above one typical build per new task started past it and still running, plus one. Until #4539 measures it, the limit holds.
+Model time expiring unused, counted in typical builds, lifts the limit while above one per new task started past it and running, plus one. Unmeasured, as today, the limit holds.
 
 ## Ticks, events and deadlines: what makes things move
 
@@ -95,9 +107,9 @@ Everything that waits has a **deadline** that wakes it, for example "check again
 
 **CI** (continuous integration) is the project's full check run again on the pushed version, on a machine the Developer does not control. For Intakt's own repository it runs on every pull request from the same repository and on every push to main, except a push whose commit already passed as a pull request into main with exactly the same files. Such a push still shows a green run in which only the `main` job ran. Today that is GitHub running the project's checks on its own machines.
 
-Before pushing, Intakt runs the project's check itself (`bin/check --fast` for a PHP project, the quick version). CI repeats that check in full after the push (with the exception above) and can add jobs of its own. For Intakt's own repository it also runs:
+Before pushing, Intakt runs the project's check itself (`bin/check --fast --skip=tests` for a PHP project: the quick version, without the tests). CI runs the check in full, tests included, after the push (with the exception above) and can add jobs of its own. For Intakt's own repository it also runs:
 - the journeys, which walk through a first install and the live review page;
-- the database tests on MySQL, MariaDB and PostgreSQL (the check before the push uses SQLite only), when a pull request touches the database layer, its migrations, the dependencies, the persistence tests or their setup, or the CI files;
+- the database tests on MySQL, MariaDB and PostgreSQL (the check itself uses SQLite only), when a pull request touches the database layer, its migrations, the dependencies, the persistence tests or their setup, or the CI files;
 - building the app image, with a smoke test and a check that it starts on an empty volume, unless a pull request changes only files under `docs/`, `tests/` or `upstream/`;
 - an upgrade check, when a pull request touches migrations, mapped database classes, the `Dockerfile`, the `docker/` folder or the locked dependencies: the image starts on a copy of the data of the version the change starts from, and then that older version starts again on its untouched original data.
 
@@ -111,7 +123,7 @@ Review admission picks [blockers](the-journey-of-a-task.md#when-things-go-wrong)
 
 *(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and reviewers start once the lane admits the head. While it runs, the build slot is free for the next task.
 
-For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
+For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones, without the tests. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
 
 Intakt's own checks run on GitHub's machines by default.
 
@@ -136,20 +148,24 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
 ## Reviewers, substitutes and catch-ups
 
-- The **Code reviewers** are the set of reviewers for a change: a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
-- When a reviewer's account is over its limit, the same company's next account takes over, if you added one. That is just a move to another account: the same reviewer, no catch-up owed.
+- The **Code reviewers** are a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
+- When a reviewer's account is over its limit, the same company's next account takes over, if you added one: the same reviewer, no catch-up owed.
 - A **fallback** is the same model at another router provider you listed. It answers while the first one is paused, and owes nothing.
-- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit, or the router provider the model names is paused on it. A substitute you named, a model from another company or another model at the same one, then reviews in its place. The first one that can answer takes over; when none can, the review ends blocked.
+- A **substitute** steps in only when no account of that company can serve the reviewer's model: each is over its own limit or lacks its Codex login, or the router provider the model names is paused on it. A model you named, from any company, then reviews in its place. The first that can answer takes over; when none can, the review ends blocked.
 
-  Without a named substitute the reviewer waits instead.
+  With none named, the reviewer waits. A substitute reviews last, and not beside a rejection it cannot change.
 
-  A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
+  A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
 
-  If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming the answer; if that is cut too, the review ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails.
+  If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming; if that is cut too, it ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails.
 
-  A reviewer that asks for changes, or says it is blocked, without naming a single problem gets one more chance, and fails if it names none again.
-- A **stand-in** is something else: a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so a stand-in never has the last word.
-- A **catch-up review** is the missing reviewer's review, done later once its company is available again. Today Intakt only notes that a catch-up is owed, each time a substitute reviews. Planned: Intakt runs it by itself and checks the change as it was merged. It will never block a merge; if it finds a real problem, that becomes a new task, which waits for you to label it before the Developers pick it up; smaller suggestions go to the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) like any review's.
+  A reviewer that asks for changes, or says it is blocked, without naming a problem gets one more chance, then fails.
+- A **stand-in** is a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so it never has the last word.
+- A **catch-up review** is the missing reviewer's review, done after merging, once its company has room. Intakt runs one at a time, after open changes waiting for that reviewer: sensitive first, then oldest. It judges the merged change without the substitute's review and undoes nothing.
+
+  An approval closes it; a real problem becomes one task awaiting your label. An unusable answer, or a task holding a secret, gets one retry on another account; then the Maintainer can ask again. Three failures, or a task unfiled for an hour, notify you.
+
+  The Reviews page shows each catch-up, with smaller suggestions until the planned [follow-up inbox](the-journey-of-a-task.md#7-afterwards) exists.
 
 ## Router providers and their pause
 
@@ -183,12 +199,13 @@ flowchart LR
   s -. "no way to split,<br/>second hand-over" .-> o[It comes to you]
 ```
 
-A slot taking a task without an open pull request starts its build and stays taken afterwards ([what works today](../reference/user-manual.md)); still planned: the task moves on to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead (bullet below).
+A slot taking a task without an open pull request starts its build and is freed afterwards ([what works today](../reference/user-manual.md)); still planned: the task moves to generation 2 after its last cycle. The dotted arrows came later: at the third send-back, in any cycle, the task is split once instead.
 
-- A task gets a **limited number of cycles** (four by default), then the next admission hands the head over. Reviews asking for changes count, and every third failed-check return in a row.
+- A task gets a **limited number of cycles** (four by default), then the next admission hands the head over. Reviews asking for changes count, and every third failed-check return in a row for up-to-date work.
 - A **generation** is a set of cycles with one kind of Developer. Generation 1 uses the normal model; if it runs out of cycles, **generation 2** starts with a stronger model.
 - If that doesn't work either, the **Maintainer** decides: split the task, rewrite it (only the first time the task reaches it), or ask you.
-- *(Planned:)* the third time a task is sent back (by reviewers asking for changes, or by failing checks; within one cycle the first two failing-check returns in a row do not count, the third counts as one, and bringing in the newest project is never a send-back), it gets no further rebuild: the Maintainer splits it into smaller tasks, once. If its open problems give no way to split it, the Maintainer rewrites what the task must do or gives it one more try with a stronger model, but only when this is the first time the task reaches the Maintainer; the second time, it comes to you, as the next bullet says. A task that was already split this way is never split by this rule again.
+- *(Planned:)* the third time a task is sent back, it gets no further rebuild: the Maintainer splits it into smaller tasks, once. Reviewers asking for changes count, and failing checks as above: only for up-to-date work, and only every third in a row. Bringing in the newest project is never a send-back.
+- *(Planned:)* if the open problems of that task give no way to split it, the Maintainer rewrites what the task must do or gives it one more try with a stronger model, but only when this is the first time the task reaches the Maintainer; the second time, it comes to you, as the next bullet says. A task that was already split this way is never split by this rule again.
 - *(Planned:)* the **second time a task reaches the Maintainer**, whatever brought it there either time (reviews that ran out, the newest project, a broken environment, a change grown too big, a failure, running out of memory), the Maintainer only splits it: no rewrite and no other try with a stronger model. If it cannot be split, it comes to you.
 
 A cycle that changes nothing (the Developer couldn't fix the problem because it needs something outside the task) doesn't loop: the task goes **on hold** instead, unless what it needs is the newest project: then it is rebuilt once with it, or goes straight to the Maintainer if it has no try left or the rebuild leaves it stuck ([holds](how-intakt-works.md#when-something-gets-stuck)).
@@ -209,7 +226,7 @@ Intakt starts a 15-minute failure back-off itself only for a problem no single p
 
 When an account sends no reading for three hours, Intakt warns you once in its log. `intakt:budget:replay` shows these decisions over a made-up day without changing anything ([user guide](../reference/user-manual.md#cooldowns-pauses-and-outage-notices)).
 
-`intakt:pause` holds builds and reviews, `intakt:drain` new builds (running builds finish, reviews continue; merge holds planned); `intakt:resume` and `intakt:undrain` end each early, but drain and undrain are refused while a deploy holds its lock. Reading windows, asking that decision before each job, dashboard hold controls, and the pace's slots and models below are planned.
+`intakt:pause` holds builds and reviews, `intakt:drain` new builds and merges (running builds finish, reviews continue); `intakt:resume` and `intakt:undrain` end each early, but drain and undrain are refused while a deploy holds its lock. Reading windows, asking that decision before each job, dashboard hold controls, and the pace's slots and models below are planned.
 
 Three rules, the first two planned. An extra Developer starts only while your accounts would still have more than one build's worth of the week left when they refill, and no reviewing AI company is about to use up its week.
 

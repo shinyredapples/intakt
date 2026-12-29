@@ -86,6 +86,90 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame(['claude_code.team', 'PLANT-second'], [$login->account->key(), $login->token()]);
     }
 
+    public function testAnAccountACallMayNotUseIsPassedOver(): void
+    {
+        self::assertSame('claude_code.team', $this->logins()->claudeCode('claude_code.default')->account->key());
+        self::assertSame('claude_code.default', $this->logins()->claudeCode('claude_code.team')->account->key());
+    }
+
+    public function testTheOnlyLoginACallMayNotUseIsAWaitAndNoMissingLogin(): void
+    {
+        $this->expectException(EveryAccountCoolingDown::class);
+
+        $this->logins(tokens: ['default' => 'PLANT-first'])->claudeCode('claude_code.default');
+    }
+
+    public function testAnAccountACallMayNotUseIsRecordedAsLeftOutWhileItCoolsDown(): void
+    {
+        $this->coolDown(['default' => 60]);
+
+        self::assertSame('claude_code.team', $this->logins()->claudeCode('claude_code.default')->account->key());
+        self::assertSame('team', $this->picks->recorded[0]->picked?->name);
+        self::assertEquals([$this->left('default', LeftOutCause::CoolingDown, '+60 seconds')], $this->picks->recorded[0]->leftOut);
+    }
+
+    public function testAnAccountACallMayNotUseIsNotRecordedAsLeftOutWhileNothingHoldsIt(): void
+    {
+        $this->logins()->claudeCode('claude_code.default');
+
+        self::assertSame([], $this->picks->recorded[0]->leftOut);
+    }
+
+    public function testAnAccountACallMayNotUseIsRecordedWithItsCeilingWhenThatEndsAfterItsCooldown(): void
+    {
+        $this->coolDown(['default' => 60]);
+        $this->atItsWeeklyCeilingUntil('default', '+2 days');
+
+        $this->logins()->claudeCode('claude_code.default');
+
+        self::assertEquals([$this->left('default', LeftOutCause::AtWeeklyCeiling, '+2 days')], $this->picks->recorded[0]->leftOut);
+    }
+
+    public function testAPickWithNoAccountNamesTheResetOfTheOneACallMayNotUseAndWaitsForTheOtherOnly(): void
+    {
+        $this->coolDown(['default' => 60]);
+        $this->atItsWeeklyCeilingUntil('team', '+3 days');
+
+        self::assertSame(259200, $this->waitOf($this->logins(), 'claude_code.default'));
+        self::assertNull($this->picks->recorded[0]->picked);
+        self::assertEquals([$this->left('team', LeftOutCause::AtWeeklyCeiling, '+3 days'), $this->left('default', LeftOutCause::CoolingDown, '+60 seconds')], $this->picks->recorded[0]->leftOut);
+    }
+
+    public function testTheOnlyLoginACallMayNotUseIsRecordedWithItsResetWhileItCoolsDown(): void
+    {
+        $this->coolDown(['default' => 60]);
+
+        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $this->waitOf($this->logins(tokens: ['default' => 'PLANT-first']), 'claude_code.default'));
+        self::assertNull($this->picks->recorded[0]->picked);
+        self::assertEquals([$this->left('default', LeftOutCause::CoolingDown, '+60 seconds')], $this->picks->recorded[0]->leftOut);
+    }
+
+    public function testTheOnlyLoginACallMayNotUseIsNoPickWhileNothingHoldsIt(): void
+    {
+        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $this->waitOf($this->logins(tokens: ['default' => 'PLANT-first']), 'claude_code.default'));
+        self::assertSame([], $this->picks->recorded);
+    }
+
+    public function testEveryKeyRejectedBesideAnAccountACallMayNotUseIsNothingToWaitFor(): void
+    {
+        $this->expectException(EveryKeyRejected::class);
+
+        $this->logins($this->cooldownsBesideARejectedKey(60))->claudeCode('claude_code.team');
+    }
+
+    public function testTheRejectedKeyOfTheOnlyLoginACallMayNotUseIsAWait(): void
+    {
+        $logins = $this->logins($this->cooldownsBesideARejectedKey(60), ['default' => 'PLANT-first']);
+
+        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $this->waitOf($logins, 'claude_code.default'));
+    }
+
+    public function testNoLoginAtAllIsAWaitForACallThatMayNotUseAnAccount(): void
+    {
+        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $this->waitOf($this->logins(tokens: []), 'claude_code.default'));
+        self::assertSame([], $this->picks->recorded);
+    }
+
     public function testEveryAccountCoolingDownGivesNoLogin(): void
     {
         $this->cooldowns->coolDown(new Account(Provider::ClaudeCode, 'default'), 60);
@@ -553,10 +637,10 @@ final class EnvironmentAccountLoginsTest extends TestCase
         return 0 < $seconds ? $this->clock->now()->modify(sprintf('+%d seconds', $seconds)) : null;
     }
 
-    private function waitOf(EnvironmentAccountLogins $logins): int
+    private function waitOf(EnvironmentAccountLogins $logins, ?string $except = null): int
     {
         try {
-            $logins->claudeCode();
+            $logins->claudeCode($except);
         } catch (EveryAccountCoolingDown $out) {
             return $out->secondsUntilAnAccountIsFree;
         }
@@ -719,5 +803,10 @@ final class EnvironmentAccountLoginsTest extends TestCase
     private function atItsCeilingFor(string $name, int $hours): void
     {
         $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, $name), UsageWindow::FiveHour, new Usage(95.0, $this->clock->now()->modify('+'.$hours.' hours'))));
+    }
+
+    private function left(string $name, LeftOutCause $cause, string $until): LeftOutAccount
+    {
+        return new LeftOutAccount(new Account(Provider::ClaudeCode, $name), $cause, $this->clock->now()->modify($until));
     }
 }

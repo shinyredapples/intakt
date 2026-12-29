@@ -231,6 +231,6 @@ final readonly class UsageLedger
         // Logged with the full row, because a call that ran must be settled later from its usage, never lost (docs/design/05-architecture/06-budget-and-model-planner.md).
         $this->logger->error('Token usage was not recorded.', ['usage' => $usage, 'reason' => $appended->failure]);
 
-        throw new UsageNotRecorded($usage, (string) $appended->failure, $failure);
+        throw new UsageNotRecorded($usage, $appended, $failure);
     }
 }

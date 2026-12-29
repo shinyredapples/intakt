@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
@@ -92,15 +93,42 @@ final readonly class SeenListings
     public function record(string $project, array $open, ?string $validator): array
     {
         $closed = $this->forgetClosed($project, $open);
+        // Found before the rows are updated, because afterwards every row names its listed head.
+        $moved = array_values(array_filter($open, fn (OpenChange $change): bool => $this->hasMoved($project, $change)));
 
         foreach ($open as $change) {
             $this->recordSeen($project, $change);
         }
 
         $this->recordValidator($project, $validator);
-        $this->entities->flush();
+        // One transaction, because another worker that saw the new head before its moment was cleared could store a first green read that the clearing then erases, and a failure in between would leave the old head's moment on the new one.
+        $this->entities->getConnection()->transactional(function () use ($project, $moved): void {
+            $this->entities->flush();
+            $this->forgetMomentsOfTheOldHeads($project, $moved);
+        });
 
         return $closed;
+    }
+
+    // Every open pull request, also after an unchanged listing, because that one confirms each of them as it was seen.
+    /**
+     * @throws Exception
+     */
+    public function markListed(string $project, DateTimeImmutable $began): void
+    {
+        $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET listed_at = ? WHERE project = ?', [SeenChange::textOf($began), $project]);
+    }
+
+    // Only while the head and the update time read are the listed ones, because a decision belongs to one head and an older pass that ends last must not undo what a newer one read.
+    /**
+     * @throws Exception
+     */
+    public function markOwnerRead(string $project, OpenChange $read): void
+    {
+        $this->entities->getConnection()->executeStatement(
+            'UPDATE watcher_seen_change SET owner_read_updated_at = updated_at WHERE project = ? AND change_ref = ? AND head = ? AND updated_at = ?',
+            [$project, $read->id->value, $read->head->hash, SeenChange::textOf($read->updatedAt)],
+        );
     }
 
     /**
@@ -137,6 +165,31 @@ final readonly class SeenListings
         }
     }
 
+    /**
+     * @param list<OpenChange> $merges
+     */
+    public function leaveToLanding(string $project, array $merges): void
+    {
+        foreach ($merges as $merge) {
+            $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $merge->id->value])?->leaveToLanding();
+        }
+
+        $this->entities->flush();
+    }
+
+    // Only while the listing's lock is held, because that lock dropped the loaded rows and keeps a listing from changing this one meanwhile.
+    public function sendBackToReview(string $project, string $change, string $head): ?OpenChange
+    {
+        $seen = $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $change]);
+        if (true !== $seen?->sendBackToReview($head)) {
+            return null;
+        }
+
+        $this->entities->flush();
+
+        return $seen->asOpenChange();
+    }
+
     // Detached one by one, never cleared, because a worker keeps its entity manager between listings and what another listing stored since is the truth, while the caller's own pending work must survive.
     private function forgetRowsOf(string $project): void
     {
@@ -168,6 +221,13 @@ final readonly class SeenListings
         }
 
         return $closed;
+    }
+
+    private function hasMoved(string $project, OpenChange $change): bool
+    {
+        $seen = $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $change->id->value]);
+
+        return null !== $seen && !$seen->asOpenChange()->head->equals($change->head);
     }
 
     private function recordSeen(string $project, OpenChange $change): void
@@ -203,5 +263,16 @@ final readonly class SeenListings
         }
 
         $stored->replace($validator);
+    }
+
+    // A plain statement after the flush, because an observation of the old head may have landed since the row was read, and the flush writes no column that still reads as null. The owner's read goes too, because a push can share the update time of the head before it.
+    /**
+     * @param list<OpenChange> $moved
+     */
+    private function forgetMomentsOfTheOldHeads(string $project, array $moved): void
+    {
+        foreach ($moved as $change) {
+            $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET green_since = NULL, owner_read_updated_at = NULL WHERE project = ? AND change_ref = ?', [$project, $change->id->value]);
+        }
     }
 }

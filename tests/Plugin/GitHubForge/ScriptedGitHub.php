@@ -29,6 +29,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringTrustCheck;
+use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Psr\Log\NullLogger;
@@ -122,12 +123,17 @@ final class ScriptedGitHub
 
     private ?MockHttpClient $identity = null;
 
+    // Shared by every stack it builds too, so a test reads what an earlier delivery recorded.
+    public readonly StoredOpenFindingsWrites $ownWrites;
+
     // Shared by every forge it builds, so a retry meets the lock an earlier delivery took, as the workers share one lock store.
     public function __construct(
         private readonly LockFactory $locks = new LockFactory(new InMemoryStore()),
+        ?StoredOpenFindingsWrites $ownWrites = null,
     ) {
         $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
         $this->log = new BufferingLogger();
+        $this->ownWrites = $ownWrites ?? OpenFindingsWriteTable::inMemory($locks);
     }
 
     public function passTime(int $seconds): void
@@ -156,7 +162,7 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->over($calls, $checked);
+        return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->recordingOwnWritesIn($this->ownWrites)->over($calls, $checked);
     }
 
     public function publishedAnswers(GitHubForges $forges = new GitHubForges()): GitHubPublishedAnswers
@@ -171,21 +177,21 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return new GitHubPullRequestStates(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([$project => ['github' => $repository]])));
+        return new GitHubPullRequestStates(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([$project => ['github' => $repository]])), new GitHubMoments());
     }
 
-    public function landingReads(string $repository = 'acme/widgets'): GitHubLandingReads
+    public function landingReads(string $repository = 'acme/widgets', string $maintainerSlug = ''): GitHubLandingReads
     {
-        [$calls, $checked] = $this->stack();
+        [$calls, $checked, $jwt] = $this->stack();
 
-        return new GitHubLandingReads(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories(['alpha' => ['github' => $repository]]), new GitHubMoments());
+        return new GitHubLandingReads(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories(['alpha' => ['github' => $repository]]), new GitHubMoments(), new SteeringIdentities(new TrustAnswers($calls), $jwt, $maintainerSlug));
     }
 
     public function openFindings(): PullRequestOpenFindings
     {
         [$calls, $checked] = $this->stack();
 
-        return new PullRequestOpenFindings($calls, $checked);
+        return new PullRequestOpenFindings($calls, $checked, $this->ownWrites);
     }
 
     // The forge's own read of the pull request text, so a test reads back what a publication left through the contract the rework input reads.
@@ -337,7 +343,7 @@ final class ScriptedGitHub
             if (str_ends_with($url, $ending)) {
                 unset($this->refusals[$ending]);
 
-                return new MockResponse('{"message":"Refused"}', ['http_code' => $status]);
+                return $this->refused($status);
             }
         }
 
@@ -355,6 +361,12 @@ final class ScriptedGitHub
         }
 
         return $this->created($method, $url);
+    }
+
+    // A 429 names its wait, because the client takes only such an answer as GitHub's rate limit.
+    private function refused(int $status): ResponseInterface
+    {
+        return new MockResponse('{"message":"Refused"}', ['http_code' => $status, 'response_headers' => 429 === $status ? ['retry-after' => '60'] : []]);
     }
 
     /**

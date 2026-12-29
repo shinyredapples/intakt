@@ -15,6 +15,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\ReviewerStarted;
@@ -158,6 +159,40 @@ final class ReviewerStopsTest extends TestCase
         self::assertCount(0, iterator_to_array($ledger->readOfKind(LedgerEventKind::ReviewerStopRequested), false));
     }
 
+    public function testAReviewerStillRunningInARoundEndedByAReplacedHeadCanBeAskedToStop(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
+        $ledger->startReviewer('round-1', 'security');
+
+        self::assertSame(['success', 'Asked the reviewer to stop.'], $this->replacedHeadStopsOn($ledger)->requestStopOf('round-1', 'round-1-security'));
+        self::assertCount(1, iterator_to_array($ledger->readOfKind(LedgerEventKind::ReviewerStopRequested), false));
+    }
+
+    public function testAStopOfARoundEndedByAReplacedHeadReachesOnlyItsRunningReviewer(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
+        $ledger->startReviewer('round-1', 'security');
+        $ledger->startReviewer('round-1', 'style');
+        $ledger->answer('round-1', 'style', 0);
+
+        self::assertSame(['success', 'Asked 1 running reviewer to stop.'], $this->replacedHeadStopsOn($ledger)->requestStopOfRound('round-1'));
+        $recorded = iterator_to_array($ledger->readOfKind(LedgerEventKind::ReviewerStopRequested), false);
+        self::assertSame([['round' => 'round-1', 'reviewer' => 'round-1-security']], array_map(static fn (RecordedEvent $row): mixed => json_decode($row->event->payload, true), $recorded));
+    }
+
+    public function testAStopOfARoundEndedByAReplacedHeadWithoutARunningReviewerGivesTheNoReviewerRunsLine(): void
+    {
+        $ledger = new DashboardLedger();
+        $ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
+        $ledger->startReviewer('round-1', 'security');
+        $ledger->answer('round-1', 'security', 0);
+
+        self::assertSame(['error', 'No reviewer runs in this round right now, so nothing was stopped.'], $this->replacedHeadStopsOn($ledger)->requestStopOfRound('round-1'));
+        self::assertCount(0, iterator_to_array($ledger->readOfKind(LedgerEventKind::ReviewerStopRequested), false));
+    }
+
     public function testTwoStopsFromTwoUnnumberedRoundPagesOfOneReviewShareTheLock(): void
     {
         $ledger = new DashboardLedger();
@@ -183,6 +218,11 @@ final class ReviewerStopsTest extends TestCase
     private function endedStopsOn(Ledger $ledger): ReviewerStops
     {
         return $this->stopsWith($ledger, new LockFactory(new InMemoryStore()), new FixedRoundEndings(new RoundEnding(RoundEnds::NoOutcomeInTime, 'No outcome in time.')));
+    }
+
+    private function replacedHeadStopsOn(Ledger $ledger): ReviewerStops
+    {
+        return $this->stopsWith($ledger, new LockFactory(new InMemoryStore()), new FixedRoundEndings(new RoundEnding(RoundEnds::HeadReplaced, 'A newer push replaced the head.')));
     }
 
     private function stopsWith(Ledger $ledger, LockFactory $locks, RoundEndings $endings): ReviewerStops

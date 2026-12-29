@@ -38,7 +38,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(ChangeDecision::class)]
 final class UnreadableAnswerTest extends KernelTestCase
 {
-    private const string FAILED = 'role-1 reviewer failed, the reviewer\'s answer could not be read as a verdict';
+    private const string FAILED = 'role-1 reviewer failed, the reviewer\'s answer could not be read as a verdict: the answer\'s verdict JSON did not parse';
 
     private ScriptedRound $run;
 
@@ -67,11 +67,12 @@ final class UnreadableAnswerTest extends KernelTestCase
         self::assertSame([], $review->actList);
     }
 
-    public function testTwoUnreadableAnswersRecordTheReviewerAsFailedWithTheUnreadableAnswerAsItsCause(): void
+    // The scripted answer is prose, and none of its words may be in the record, because a model's text can echo a key.
+    public function testTwoUnreadableAnswersRecordTheReviewerAsFailedWithTheStageThatFailed(): void
     {
         $this->reviewedBy(1, 2, 'approve');
 
-        self::assertSame([VerdictUnreadable::class], $this->run->payloadValues(LedgerEventKind::ReviewerFailed, 'failure'));
+        self::assertSame(['the reviewer\'s answer could not be read as a verdict: the answer\'s verdict JSON did not parse'], $this->run->payloadValues(LedgerEventKind::ReviewerFailed, 'failure'));
         self::assertSame([], $this->run->payloadValues(LedgerEventKind::VerdictReceived, 'verdict'));
     }
 

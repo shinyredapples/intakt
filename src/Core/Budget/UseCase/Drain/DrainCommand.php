@@ -20,7 +20,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:drain', description: 'Drain the whole install until a time: free build slots take no task and the Budget guard refuses a merge it is asked about (only replays ask it so far), while running builds finish and reviews go on')]
+#[AsCommand(name: 'intakt:drain', description: 'Drain the whole install until a time: free build slots take no task and no approved head merges, while running builds finish and reviews go on')]
 final readonly class DrainCommand
 {
     public function __construct(
@@ -54,7 +54,7 @@ final readonly class DrainCommand
             return Command::FAILURE;
         }
 
-        $io->success(sprintf('Draining until %s UTC: free build slots take no task and the Budget guard refuses a merge it is asked about (only replays ask it so far), while running builds finish and reviews go on. intakt:undrain ends it early.', $end->format('Y-m-d H:i:s')));
+        $io->success(sprintf('Draining until %s UTC: free build slots take no task and no approved head merges, while running builds finish and reviews go on. intakt:undrain ends it early.', $end->format('Y-m-d H:i:s')));
 
         return Command::SUCCESS;
     }

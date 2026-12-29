@@ -919,6 +919,205 @@ final class CheckScriptTest extends TestCase
         self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
     }
 
+    public function testACheckOfMainRunsItsStepsOnMainsHeadWithoutABundle(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+
+        $run = $this->whenMainIsChecked($main, [], 'test "$(git rev-parse HEAD)" = '.$main, 'test -f added-on-main.txt', 'echo last step');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+        self::assertStringEndsWith("\$ echo last step\nlast step\n", $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfMainWhoseStepFailsLeavesItsExitCodeAndRunsNoLaterStep(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+
+        $run = $this->whenMainIsChecked($main, [], 'exit 3', 'echo never');
+
+        self::assertSame(3, $run->getExitCode());
+        self::assertSame("failed 3\n", $this->outputFile('check-result'));
+        self::assertStringNotContainsString('never', $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfMainStaysOnTheGivenCommitWhenMainMovedBeforeTheClone(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $this->mainMovesWith('added-later.txt', "later\n");
+
+        $run = $this->whenMainIsChecked($main, [], 'test "$(git rev-parse HEAD)" = '.$main, 'test ! -e added-later.txt');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertStringNotContainsString('git merge', $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfMainRunsOnTheGivenCommitWhenMainMovedToATreeThatCannotBeCheckedOut(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $this->history->checkout('main');
+        // Past the 4096 bytes Linux allows a path, so no checkout can write the newer tree.
+        $this->history->commitDeepFiles(1, 17, 'Move main to a tree no checkout can write');
+        $this->history->push('main');
+
+        $run = $this->whenMainIsChecked($main, [], 'test "$(git rev-parse HEAD)" = '.$main, 'test -f added-on-main.txt', 'test -z "$(git status --porcelain)"');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+    }
+
+    public function testACheckOfMainWithACommitTheMirrorDoesNotHoldLeavesNotAppliedAndRunsNoStep(): void
+    {
+        $run = $this->whenMainIsChecked(str_repeat('a', 40), [], 'echo never');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertSame("not-applied\n", $this->outputFile('check-result'));
+        self::assertStringNotContainsString('never', $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfMainCopiesAMountedSnapshotAndRunsTheGenerateStep(): void
+    {
+        $main = $this->mainMovesWith('composer.lock', self::LOCK);
+        $snapshot = $this->readOnlySnapshotHolding(['vendor/installed.json' => "{}\n"]);
+
+        $run = $this->whenMainIsChecked(
+            $main,
+            ['--dependencies', $snapshot, self::PLATFORM, self::PROBE, 'exit 9', 'touch vendor/autoload.php', 'composer.lock', $this->blobOf(self::LOCK)],
+            'exit 9',
+            'test -f vendor/installed.json && test -f vendor/autoload.php',
+        );
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+    }
+
+    // Tested while the step runs, because a check stopped during or after it must still show that its gates had the folder.
+    public function testTheGateStepFindsTheMarkThatItGotTheFolderAndAnEarlierStepDoesNot(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $this->givenAKeptFolder();
+        $mark = $this->output.'/gates-cache-used';
+
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', "test -f '$mark'"], "test ! -e '$mark'", "test -f '$mark'");
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame('', $this->outputFile('gates-cache-used'));
+    }
+
+    public function testAMarkThatCannotBeWrittenDoesNotChangeTheResult(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $this->givenAKeptFolder();
+        // A folder in its place, because a write to one fails for every user.
+        new Filesystem()->mkdir($this->output.'/gates-cache-used');
+
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates'], 'echo gates');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+        self::assertStringEndsWith("\$ echo gates\ngates\n", $this->outputFile('check.log'));
+    }
+
+    public function testAGatesCacheAndASnapshotAreBothReadAndOnlyTheGateStepGetsTheCache(): void
+    {
+        $main = $this->mainMovesWith('composer.lock', self::LOCK);
+        $snapshot = $this->readOnlySnapshotHolding(['vendor/installed.json' => "{}\n"]);
+        $this->jobVariables = ['INTAKT_JOB_KEPT' => $this->history->folder.'/kept'];
+
+        $run = $this->whenMainIsChecked(
+            $main,
+            [
+                '--gates-cache', 'INTAKT_GATES_CACHE', 'echo "gates in $INTAKT_GATES_CACHE"',
+                '--dependencies', $snapshot, self::PLATFORM, self::PROBE, 'exit 9', 'echo "generated in ${INTAKT_GATES_CACHE-no cache}"', 'composer.lock', $this->blobOf(self::LOCK),
+            ],
+            'exit 9',
+            'echo "gates in $INTAKT_GATES_CACHE"',
+        );
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertStringContainsString("\ngenerated in no cache\n", $this->outputFile('check.log'));
+        self::assertStringEndsWith("\ngates in ".$this->history->folder."/kept\n", $this->outputFile('check.log'));
+        self::assertFileExists($this->work.'/clone/vendor/installed.json');
+    }
+
+    public function testTheGateStepWritesToItsOwnCopyOfMainsGatesCacheAndTheMountedOneStaysAsItWas(): void
+    {
+        $this->history->commit('Build work');
+        $saved = $this->readOnlySnapshotHolding(['phpstan/resultCache.php' => "main's results\n", '.php-cs-fixer.cache' => "main's fixes\n"]);
+        $kept = $this->givenAKeptFolder();
+        $step = 'cat "$INTAKT_GATES_CACHE/phpstan/resultCache.php" "$INTAKT_GATES_CACHE/.php-cs-fixer.cache" && echo changed > "$INTAKT_GATES_CACHE/phpstan/resultCache.php"';
+
+        $run = $this->whenTheCheckRunsWith(['--gates-cache', 'INTAKT_GATES_CACHE', $step, '--warm-from', $saved, 'abc123', '75'], $this->history->bundle('main..task'), $step);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertStringStartsWith("the analysers start from the gates cache of main's head abc123, 75 min old\n", $this->outputFile('check.log'));
+        self::assertStringEndsWith("\nmain's results\nmain's fixes\n", $this->outputFile('check.log'));
+        self::assertStringEqualsFile($saved.'/phpstan/resultCache.php', "main's results\n");
+        self::assertStringEqualsFile($kept.'/phpstan/resultCache.php', "changed\n");
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function optionsWithoutASavedCache(): iterable
+    {
+        yield 'the store held no entry' => [['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates']];
+        yield 'the check has no folder for a cache' => [['--no-gates-cache']];
+    }
+
+    /**
+     * @param list<string> $options
+     */
+    #[DataProvider('optionsWithoutASavedCache')]
+    public function testACheckWithoutASavedGatesCacheSaysThatNoneWasFound(array $options): void
+    {
+        $this->history->commit('Build work');
+
+        $run = $this->whenTheCheckRunsWith($options, $this->history->bundle('main..task'), 'echo gates');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("no gates cache of main was found, so the analysers start from an empty one\n\$ echo gates\ngates\n", $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfAGateWithoutAGatesCacheSaysNothingOfOne(): void
+    {
+        $this->history->commit('Build work');
+
+        $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo gates');
+
+        self::assertSame("\$ echo gates\ngates\n", $this->outputFile('check.log'));
+    }
+
+    public function testAGatesCacheThatCannotBeCopiedWholeLeavesTheFolderEmptyAndTheCheckRuns(): void
+    {
+        $this->history->commit('Build work');
+        $saved = $this->readOnlySnapshotHolding(['cs.cache' => "main's fixes\n"]);
+        $kept = $this->givenAKeptFolder();
+        $this->givenACopyThatLeavesAPartIn($kept);
+        $step = 'ls -A "$INTAKT_GATES_CACHE" && echo "in $INTAKT_GATES_CACHE"';
+
+        $run = $this->whenTheCheckRunsWith(['--gates-cache', 'INTAKT_GATES_CACHE', $step, '--warm-from', $saved, 'abc123', '75'], $this->history->bundle('main..task'), $step);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("the gates cache of main's head abc123 could not be copied, so the analysers start from an empty one\n\$ $step\nin $kept\n", $this->outputFile('check.log'));
+    }
+
+    public function testAPartialGatesCacheThatCannotBeRemovedIsKeptFromTheAnalysersAndNeverMarkedForASave(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $saved = $this->readOnlySnapshotHolding(['cs.cache' => "main's fixes\n"]);
+        $this->givenACopyThatLeavesAPartIn($this->givenAKeptFolder());
+        new Filesystem()->dumpFile($this->history->folder.'/shim/rm', "#!/bin/sh\nexit 1\n");
+        new Filesystem()->chmod($this->history->folder.'/shim/rm', 0o700);
+        $step = 'echo "cache: ${INTAKT_GATES_CACHE-none}"';
+
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', $step, '--warm-from', $saved, 'abc123', '75'], $step);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertStringEndsWith("\ncache: none\n", $this->outputFile('check.log'));
+        self::assertFileDoesNotExist($this->output.'/gates-cache-used');
+    }
+
     protected function setUp(): void
     {
         $this->history = new BuildHistory();
@@ -931,6 +1130,24 @@ final class CheckScriptTest extends TestCase
     {
         new Process(['chmod', '-R', 'u+w', $this->history->folder])->run();
         $this->history->remove();
+    }
+
+    private function givenAKeptFolder(): string
+    {
+        $kept = $this->history->folder.'/kept';
+        new Filesystem()->mkdir($kept);
+        $this->jobVariables = ['INTAKT_JOB_KEPT' => $kept];
+
+        return $kept;
+    }
+
+    private function givenACopyThatLeavesAPartIn(string $folder): void
+    {
+        // A cp in front of the real one, because a test cannot make a real copy stop halfway.
+        $shim = $this->history->folder.'/shim';
+        new Filesystem()->dumpFile($shim.'/cp', "#!/bin/sh\ntouch '$folder/cs.cache' '$folder/.hidden'\nexit 1\n");
+        new Filesystem()->chmod($shim.'/cp', 0o700);
+        $this->path = $shim.PATH_SEPARATOR.getenv('PATH');
     }
 
     private function thenACleanMergeEndsPassedOnItsMergeCommit(): void
@@ -1052,12 +1269,27 @@ final class CheckScriptTest extends TestCase
     }
 
     /**
+     * @param list<string> $options
+     */
+    private function whenMainIsChecked(string $commit, array $options, string ...$steps): Process
+    {
+        $run = new Process(
+            ['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-check', $this->history->mirror, '--main', $commit, ...$options, '--', ...array_values($steps)],
+            null,
+            $this->environment(),
+        );
+        $run->run();
+
+        return $run;
+    }
+
+    /**
      * @return array<string, string|false>
      */
     private function environment(): array
     {
-        // As the container sets them, and without the host's git variables, which would point git at another repository.
-        $environment = ['HOME' => $this->work, 'XDG_CONFIG_HOME' => false, 'TMPDIR' => $this->work, 'INTAKT_JOB_OUTPUT' => $this->output];
+        // As the container sets them: without the gates cache of the bin/check that runs this test, and without the host's git variables, which would point git at another repository.
+        $environment = ['HOME' => $this->work, 'XDG_CONFIG_HOME' => false, 'TMPDIR' => $this->work, 'INTAKT_JOB_OUTPUT' => $this->output, 'INTAKT_GATES_CACHE' => false];
         foreach (array_keys([...getenv(), ...$_ENV]) as $name) {
             if (is_string($name) && str_starts_with($name, 'GIT_')) {
                 $environment[$name] = false;

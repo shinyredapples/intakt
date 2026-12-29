@@ -6,6 +6,7 @@
 # Environment: TAG (vX.Y.Z), CONTEXT (the tag's checkout), REPOSITORY (owner/name), ACTOR and
 # GHCR_TOKEN (the job's token, packages: write).
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/push-with-retry.sh"
 
 release='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 if ! [[ ${TAG:-} =~ $release ]]; then
@@ -19,16 +20,24 @@ if [ "$(git -C "$CONTEXT" rev-parse "refs/tags/$TAG^{commit}" 2>/dev/null)" != "
 fi
 version=${TAG#v}
 image=ghcr.io/${REPOSITORY,,}
-# The source label links the package to the repository; a new package is still private until its visibility is
-# changed once in the package settings (docs/releasing.md).
-docker build \
-    --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
-    --label "org.opencontainers.image.version=$version" \
-    --label "org.opencontainers.image.revision=$revision" \
-    --tag intakt:release "$CONTEXT"
-docker/smoke-test.sh intakt:release
+# A function, so a retry's fresh build carries the same labels and passes the same smoke test.
+build() {
+    # The source label links the package to the repository; a new package is still private until its visibility is
+    # changed once in the package settings (docs/releasing.md).
+    docker build "$@" \
+        --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
+        --label "org.opencontainers.image.version=$version" \
+        --label "org.opencontainers.image.revision=$revision" \
+        --tag intakt:release "$CONTEXT"
+    docker/smoke-test.sh intakt:release
+}
+build
 
 printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
 docker tag intakt:release "$image:$version"
-docker push "$image:$version"
+rebuild() {
+    build --no-cache
+    docker tag intakt:release "$image:$version"
+}
+push_with_retry "$image:$version" rebuild
 echo "Pushed $image:$version ($revision)."

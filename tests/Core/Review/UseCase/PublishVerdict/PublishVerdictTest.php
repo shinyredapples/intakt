@@ -25,6 +25,7 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
+use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
@@ -40,17 +41,23 @@ use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
 use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopPublication;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsk;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskNotRecorded;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskStep;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskText;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishHandedOverChangeHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublishSizeHandOverHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\QueuePublicationOfDecidedRound;
+use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOverAnswer;
+use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOvers;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\RecoverOwnerFindings\OwnerFindingsRecovery;
@@ -64,6 +71,7 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ChangesHandedToIntakt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -124,7 +132,14 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(OwnerAsks::class)]
 #[CoversClass(OwnerAsk::class)]
 #[CoversClass(OwnerAskNotRecorded::class)]
+#[CoversClass(OwnerAskStep::class)]
+#[CoversClass(OwnerAskText::class)]
+#[CoversClass(FinalAskReadiness::class)]
+#[UsesClass(WatchedHeads::class)]
 #[CoversClass(PublishHandedOverChangeHandler::class)]
+#[UsesClass(PublishSizeHandOverHandler::class)]
+#[UsesClass(SizeHandOvers::class)]
+#[UsesClass(SizeHandOverAnswer::class)]
 #[UsesClass(PublishHandedOverChange::class)]
 #[UsesClass(ChangesHandedToIntakt::class)]
 #[UsesClass(WatcherLedger::class)]
@@ -166,6 +181,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private RoundFixture $fixture;
     private ScriptedGitHub $github;
+    private ReadinessWorld $readiness;
     private LockFactory $locks;
 
     private ProtectedChanges $protectedChanges;
@@ -215,7 +231,7 @@ final class PublishVerdictTest extends KernelTestCase
         $ask = $this->ask('Protected paths:', '- <code>.github/workflows/ci.yaml</code>', '- <code>bin/check</code>');
         self::assertSame([
             [self::COMMENT, ['body' => $this->approvedComment($roundId)]],
-            [self::COMMENT, ['body' => $ask."\n\n".$this->askMarker($roundId, 1, $ask)]],
+            [self::COMMENT, ['body' => $ask."\n\n".$this->askMarker(1)]],
             [self::STATUS, ['state' => 'pending', 'context' => 'intakt/review', 'description' => 'Intakt approves this head; it touches protected paths and waits for the owner.']],
         ], $this->github->writes);
         self::assertSame([['project' => 'alpha', 'change' => self::PULL, 'head' => SampleIdentity::HEAD, 'round' => $roundId, 'paths' => ['.github/workflows/ci.yaml', 'bin/check'], 'unreadable' => null, 'cause' => 'protected_paths']], $this->ownerAsks());
@@ -226,10 +242,10 @@ final class PublishVerdictTest extends KernelTestCase
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::unreadable('/var/lib/intakt/mirrors/alpha.git is no folder');
 
-        $roundId = $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
 
         $ask = $this->ask('Intakt could not read which paths this head changes, so it counts as protected.');
-        self::assertSame([$ask."\n\n".$this->askMarker($roundId, 1, $ask)], $this->askBodies());
+        self::assertSame([$ask."\n\n".$this->askMarker(1)], $this->askBodies());
         self::assertSame(['pending'], array_column(array_column($this->github->writes, 1), 'state'));
         self::assertSame(['/var/lib/intakt/mirrors/alpha.git is no folder'], array_column($this->ownerAsks(), 'unreadable'));
     }
@@ -273,14 +289,14 @@ final class PublishVerdictTest extends KernelTestCase
         $paths = array_map(static fn (int $n): string => sprintf('protected/%s/%04d', str_repeat('x', 60), $n), range(1, 2000));
         $this->protectedChanges = ProtectedChanges::touching(new Paths(...$paths));
 
-        $roundId = $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
 
         $parts = $this->askBodies();
         self::assertCount(4, $parts);
         self::assertSame($paths, $this->listedPaths());
         self::assertSame([], array_filter($parts, static fn (string $part): bool => mb_strlen($part) > 65536));
         self::assertStringStartsWith('**Waiting for the owner** (head '.SampleIdentity::HEAD."), continued\n\n- <code>", $parts[3]);
-        self::assertStringEndsWith($this->askMarker($roundId, 4, ...array_map(static fn (string $part): string => substr($part, 0, (int) strrpos($part, "\n\n")), $parts)), $parts[3]);
+        self::assertStringEndsWith($this->askMarker(4), $parts[3]);
     }
 
     public function testAProtectedFileNameThatHoldsASecretPublishesOnlyAnErrorStatus(): void
@@ -294,7 +310,7 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([], $this->ownerAsks());
     }
 
-    public function testARetryWhoseProtectedPathsChangedPostsTheAskItRecords(): void
+    public function testARetryWhoseProtectedPathsChangedAsksNoSecondTime(): void
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/old'));
@@ -310,7 +326,8 @@ final class PublishVerdictTest extends KernelTestCase
 
         $handler(new PublishVerdict($roundId));
 
-        self::assertSame(['bin/new'], $this->listedPathsIn($this->askBodies()[1]));
+        self::assertCount(1, $this->askBodies());
+        self::assertSame(['bin/old'], $this->listedPathsIn($this->askBodies()[0]));
         self::assertSame([['bin/new']], array_column($this->ownerAsks(), 'paths'));
     }
 
@@ -374,7 +391,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertSame([$this->approvedComment($roundId)], array_slice(array_column(array_column($this->github->writes, 1), 'body'), 0, 1));
         $ask = $this->ask('Protected paths:', '- <code>bin/check</code>');
-        self::assertSame([$ask."\n\n".$this->askMarker($roundId, 1, $ask)], $this->askBodies());
+        self::assertSame([$ask."\n\n".$this->askMarker(1)], $this->askBodies());
         self::assertSame(['pending'], array_slice(array_column(array_column($this->github->writes, 1), 'state'), -1));
         self::assertCount(1, $this->ownerAsks());
     }
@@ -1010,11 +1027,66 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame(['success'], array_column(array_column($this->github->writes, 1), 'state'));
     }
 
-    public function testAHeadNoReviewerCouldReviewGetsAnErrorStatusAndNoComment(): void
+    public function testAHeadWhoseReviewersAllBlockGetsACommentNamingTheirReasonsThenAnErrorStatus(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
+
+        self::assertSame([
+            [self::COMMENT, ['body' => implode("\n", [
+                self::HEADING,
+                '',
+                'No reviewer could give a verdict on this head, so Intakt could not review it.',
+                '',
+                '- role-1 reviewer blocked, '.Verdict::cutApproval()->blockedReason(),
+                '- role-2 reviewer blocked, '.Verdict::noTools()->blockedReason(),
+                '',
+                $this->marker($roundId),
+            ])]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']],
+        ], $this->github->writes);
+    }
+
+    public function testABlockedExplanationCarriesNoVerdictBlockForTheLoopToRead(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
+
+        $body = $this->github->writes[0][1]['body'] ?? null;
+
+        self::assertIsString($body);
+        self::assertStringNotContainsString('```json', $body);
+    }
+
+    public function testABlockedRoundWithoutARecordedReasonStillSaysNoReviewerCouldGiveAVerdict(): void
     {
         $blocked = new Verdict(Decision::Blocked, [], [], []);
 
-        $this->publishRoundJudgedOn(['Look at part 1.' => $blocked, 'Look at part 2.' => $blocked]);
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $blocked, 'Look at part 2.' => $blocked]);
+
+        self::assertSame([
+            [self::COMMENT, ['body' => implode("\n", [self::HEADING, '', 'No reviewer could give a verdict on this head, so Intakt could not review it.', '', $this->marker($roundId)])]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']],
+        ], $this->github->writes);
+    }
+
+    public function testABlockedExplanationLeavesTheRoundUnpublishedAndInReview(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
+
+        $this->assertStaysInReviewAfterItsErrorStatus($roundId);
+    }
+
+    public function testARetriedBlockedExplanationPostsItsCommentOnce(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::cutApproval(), 'Look at part 2.' => Verdict::noTools()]);
+
+        $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))(new PublishVerdict($roundId));
+
+        self::assertCount(1, array_filter($this->github->writes, static fn (array $write): bool => self::COMMENT === $write[0]));
+    }
+
+    public function testARoundWithAnApprovalButNoQuorumGetsTheErrorStatusAndNoComment(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => Verdict::noTools()]);
 
         self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
     }
@@ -1028,7 +1100,7 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
     }
 
-    public function testARoundWhoseReviewerMessagesWereAllParkedGetsAnErrorStatusOnceJudged(): void
+    public function testARoundWhoseReviewerMessagesWereAllParkedNamesTheirFailuresInTheErrorComment(): void
     {
         $roundId = $this->fixture->startFor(self::PULL, $this->fixture->bus, 2);
         foreach ($this->fixture->bus->messages as $message) {
@@ -1043,7 +1115,19 @@ final class PublishVerdictTest extends KernelTestCase
             $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
         }
 
-        self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
+        self::assertSame([
+            [self::COMMENT, ['body' => implode("\n", [
+                self::HEADING,
+                '',
+                'No reviewer could give a verdict on this head, so Intakt could not review it.',
+                '',
+                '- role-1 reviewer blocked, the review message failed for good',
+                '- role-2 reviewer blocked, the review message failed for good',
+                '',
+                $this->marker($roundId),
+            ])]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']],
+        ], $this->github->writes);
     }
 
     public function testACommentThatStillHoldsASecretAfterRedactionPublishesOnlyAnErrorStatus(): void
@@ -1503,6 +1587,20 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([HeadStatus::Success, OwnerFindings::Open], $this->recordedPublication($roundId));
     }
 
+    public function testAHeadHandedOverForItsSizePutBackAndApprovedEndsWithASuccessStatus(): void
+    {
+        $row = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => SampleIdentity::HEAD, 'characters' => 216370, 'limit' => 200000], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadSplitRequested, $row, 'alpha'))->succeeded());
+        $this->deliverSizeHandOver();
+        $this->fixture->clock->modify('+1 hour');
+
+        $this->publishRoundJudgedOn([]);
+        $this->deliverSizeHandOver();
+
+        self::assertSame([self::COMMENT, self::STATUS, self::COMMENT, self::STATUS], $this->github->stored);
+        self::assertSame(['error', 'success'], array_column(array_column($this->github->writes, 1), 'state'));
+    }
+
     // The stored columns read for both kinds, so the upgraded row reads only what the recovery wrote into them, as every later reader will.
     /**
      * @return iterable<string, array{Closure(self, string): void}>
@@ -1517,10 +1615,17 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']));
         $this->github = new ScriptedGitHub();
+        $this->github->pullHead = SampleIdentity::HEAD;
+        $this->readiness = new ReadinessWorld();
         $this->locks = new LockFactory(new InMemoryStore());
         $this->protectedChanges = ProtectedChanges::touching(new Paths());
         $this->labels = new RecordingStatusLabels(['status:in-review']);
         $this->events = new EventDispatcher();
+    }
+
+    private function deliverSizeHandOver(): void
+    {
+        new SizeHandOverDelivery($this->github, $this->fixture->ledger(), $this->fixture->transactions(), $this->locks, $this->fixture->log)->deliver(new PublishSizeHandOver('alpha', self::PULL, SampleIdentity::HEAD));
     }
 
     // The application's command bus, so the publication the mark queues lands on the application's queue.
@@ -1653,7 +1758,7 @@ final class PublishVerdictTest extends KernelTestCase
     private function handlerOver(ForgeWrites $forge, ConfiguredProjectModes $modes, ?Ledger $askLedger = null): PublishVerdictHandler
     {
         $handed = new HandedOverChanges($this->fixture->ledger());
-        $asks = new OwnerAsks($handed, $this->protectedHeads(), $askLedger ?? $this->fixture->ledger());
+        $asks = $this->readiness->asks($this->fixture, $this->protectedHeads(), $askLedger);
 
         return new PublishVerdictHandler($this->fixture->transactions(), new PublishedReviews($modes, $handed), $this->verdicts(), $asks, $forge, new ChangePublications($this->locks), $this->mirror(), $this->fixture->log, $this->events, new ListedHeads(self::getContainer()->get(EntityManagerInterface::class)));
     }
@@ -1818,9 +1923,9 @@ final class PublishVerdictTest extends KernelTestCase
     /**
      * @return non-empty-string
      */
-    private function askMarker(string $roundId, int $part, string ...$asks): string
+    private function askMarker(int $part): string
     {
-        return '<!-- intakt-owner-ask: '.$roundId.' '.hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR)).' part '.$part.' -->';
+        return '<!-- intakt-owner-ask: '.SampleIdentity::HEAD.' part '.$part.' -->';
     }
 
     // Through DQL, so the update reaches the round's row on every database the persistence group runs on.

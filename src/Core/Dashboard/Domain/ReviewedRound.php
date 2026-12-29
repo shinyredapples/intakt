@@ -10,7 +10,9 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\RoundEnding;
+use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use LogicException;
 
@@ -62,6 +64,7 @@ final readonly class ReviewedRound
         public ?QuorumPolicy $quorum,
         public ?RoundEnding $ending = null,
         public ?float $speedFactor = null,
+        public ?string $publishedTextLeftOut = null,
     ) {
         $this->round = $start->round;
         $this->project = $start->project;
@@ -91,6 +94,14 @@ final readonly class ReviewedRound
         return '' === $this->change ? 'Round '.$this->round : $this->change;
     }
 
+    // One sentence names both causes, because the trust check answers only yes or no.
+    public function publishedTextLeftOutNotice(): ?string
+    {
+        return RequestedRound::UNCONFIRMED_TRUST === $this->publishedTextLeftOut
+            ? 'The pull request title and description were left out, because the author or the account that pushed the head is not trusted, or the check could not answer.'
+            : null;
+    }
+
     // A replay shows like a live round, so the pages mark it, because its verdicts were never given on the change.
     public function isReplay(): bool
     {
@@ -112,6 +123,36 @@ final readonly class ReviewedRound
     public function hasEnded(): bool
     {
         return $this->ending instanceof RoundEnding;
+    }
+
+    // Also a round ended by a replaced head, because one reviewer ends it at once while a paid call of another may still run; every other end comes once the reviewers finished or ran past their limits.
+    public function mayHaveRunningReviewers(): bool
+    {
+        return !$this->isChecked() && (!$this->hasEnded() || $this->endedByReplacedHead());
+    }
+
+    // Apart from every other end, because it alone comes while reviewers of the round still run or wait, so an open page must be told of it.
+    public function endedByReplacedHead(): bool
+    {
+        return RoundEnds::HeadReplaced === $this->ending?->end;
+    }
+
+    // Counted against the panel, because a reviewer still queued has no outcome yet and none of it can be stopped, although its end is still to come.
+    public function awaitsUpdates(): bool
+    {
+        if ($this->endedByReplacedHead()) {
+            return $this->finishedIn($this) < max($this->reviewers, count($this->outcomesIn($this)));
+        }
+
+        return !$this->isChecked() && !$this->hasEnded();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function stoppableReviewers(): array
+    {
+        return $this->mayHaveRunningReviewers() ? $this->runningIn($this) : [];
     }
 
     /**
@@ -308,6 +349,32 @@ final readonly class ReviewedRound
         return clone ($this, ['mark' => $mark]);
     }
 
+    // An interrupted reviewer waits for the network and runs again, so it has not finished.
+    private function finishedIn(self $round): int
+    {
+        return count(array_filter($this->outcomesIn($round), static fn (ReviewerOutcome $outcome): bool => !in_array($outcome->progress, [ReviewerProgress::Running, ReviewerProgress::Interrupted], true)));
+    }
+
+    // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->outcomes`.
+    /**
+     * @return list<ReviewerOutcome>
+     */
+    private function outcomesIn(self $round): array
+    {
+        return $round->outcomes;
+    }
+
+    // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->outcomes`.
+    /**
+     * @return list<string>
+     */
+    private function runningIn(self $round): array
+    {
+        $running = array_filter($round->outcomes, static fn (ReviewerOutcome $outcome): bool => ReviewerProgress::Running === $outcome->progress);
+
+        return array_values(array_map(static fn (ReviewerOutcome $outcome): string => $outcome->id, $running));
+    }
+
     // Read through a round rather than `$this`, because PHPStan keeps the constructor's null for `$this->mark` although `markedAs()` sets it (upstream/phpstan-clone-with-readonly-constructor-type).
     private function isReplayMarked(self $round): bool
     {
@@ -330,15 +397,6 @@ final readonly class ReviewedRound
         }
 
         return $verdicts;
-    }
-
-    // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->outcomes`.
-    /**
-     * @return list<ReviewerOutcome>
-     */
-    private function outcomesIn(self $round): array
-    {
-        return $round->outcomes;
     }
 
     // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->findings`.

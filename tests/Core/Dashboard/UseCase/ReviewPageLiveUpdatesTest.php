@@ -38,6 +38,10 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ReadAnswer;
 use Intakt\Core\Review\Contract\ReadFinding;
 use Intakt\Core\Review\Contract\ReviewTool;
+use Intakt\Core\Review\Contract\RoundEnding;
+use Intakt\Core\Review\Contract\RoundEndingLookup;
+use Intakt\Core\Review\Contract\RoundEndings;
+use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Intakt\Core\Review\Contract\SessionSummaries;
@@ -45,6 +49,7 @@ use Intakt\Core\Review\Contract\SessionSummary;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\ToolCallCount;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\RoundToolCalls;
 use Intakt\Core\Review\Infrastructure\StoredSessionSummaries;
 use Intakt\Core\Review\UseCase\ServeReviewTools\ReviewCredential;
@@ -115,6 +120,11 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
      */
     private array $published = [];
 
+    /**
+     * @var array<string, RoundEnding>
+     */
+    private array $endings = [];
+
     public function testTheReviewPageListensToThePrivateTopicOfARunningRound(): void
     {
         $this->givenARunningRound();
@@ -138,6 +148,121 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
         self::assertStringNotContainsString('review%2Frounds', (string) $crawler->filter('turbo-mercure-stream-source')->attr('src'));
         self::assertSame('Checked.', $crawler->filter('#round-round-1-state')->text());
+    }
+
+    public function testAnOpenPageShowsARoundOfAReplacedHeadAsEndedOnceItsFirstReviewerEnds(): void
+    {
+        [$round, $id, $page] = $this->givenAnOpenPageOfTwoWorkingReviewers();
+        self::assertCount(1, $page->filter('.task-actions:has(.now-runs) form.stop-round'));
+
+        $this->givenTheReplacedHeadBlocks($round, 'security', new RoundProgress(1, 2, false, [$id.'-security' => FinishedState::Blocked], 2));
+
+        $updated = $this->replaced($page, $this->publishedStreams());
+        $reloaded = $this->bothViews('/reviews/'.$id);
+        self::assertCount(0, $updated->filter('form.stop-round, .now-runs, #review-state-block'));
+        self::assertSame('Blocked: '.RoundReviewer::HEAD_REPLACED, $updated->filter('.verdict-card .verdict-words')->text());
+        foreach (['#review-verdict', '#review-path', '#round-'.$id.'-head-state', '#round-'.$id.'-ending'] as $part) {
+            self::assertSame($reloaded->filter($part)->outerHtml(), $updated->filter($part)->outerHtml(), $part);
+        }
+    }
+
+    public function testAWorkingReviewerOfAReplacedHeadKeepsItsStopOnAnOpenPageUntilItEnds(): void
+    {
+        [$round, $id, $page] = $this->givenAnOpenPageOfTwoWorkingReviewers();
+        $stops = static fn (Crawler $page): array => $page->filter('form.stop-round, form.stop-reviewer')->each(static fn (Crawler $form): string => (string) $form->attr('action'));
+
+        $this->givenTheReplacedHeadBlocks($round, 'security', new RoundProgress(1, 2, false, [$id.'-security' => FinishedState::Blocked], 2));
+        $whileOneWorks = $stops($this->replaced($page, $this->publishedStreams()));
+        $this->published = [];
+        $this->ledger->answer($id, 'correctness', 0);
+        $this->publishedUpdates()->roundChanged($round, new RoundProgress(2, 2, false, [$id.'-security' => FinishedState::Blocked, $id.'-correctness' => FinishedState::Verdict], 2));
+
+        $updated = $this->replaced($page, $this->publishedStreams());
+        self::assertSame([['/reviews/'.$id.'/reviewers/'.$id.'-correctness/stop'], []], [$whileOneWorks, $stops($updated)]);
+        self::assertSame('Approved', $updated->filter('#round-'.$id.'-reviewer-'.$id.'-correctness-state .chip')->text());
+        self::assertSame('Blocked: '.RoundReviewer::HEAD_REPLACED, $updated->filter('.verdict-card .verdict-words')->text());
+    }
+
+    public function testAPageOpenedBetweenTheEndsOfAReplacedHeadsReviewersTakesTheOutcomeOfTheQueuedOne(): void
+    {
+        $round = $this->givenAStoredRoundWhoseHeadCanBeReplaced();
+        $id = $round->toRfc4122();
+        $this->givenTheReplacedHeadBlocks($round, 'security', new RoundProgress(1, 2, false, [$id.'-security' => FinishedState::Blocked], 1));
+        $this->published = [];
+        $page = $this->bothViews('/reviews/'.$id);
+        $between = $this->subscribedTopics();
+
+        $this->givenTheReplacedHeadBlocks($round, 'correctness', new RoundProgress(2, 2, false, [$id.'-security' => FinishedState::Blocked, $id.'-correctness' => FinishedState::Blocked], 2));
+
+        $updated = $this->replaced($page, $this->publishedStreams());
+        self::assertContains('review/rounds/'.$id, $between);
+        self::assertSame('Blocked', $updated->filter('#round-'.$id.'-reviewer-'.$id.'-correctness-state .chip')->text());
+        self::assertSame('2 of 2 reviewers finished.', $updated->filter('#round-'.$id.'-state')->text());
+        $this->browser->request('GET', '/reviews/'.$id);
+        self::assertNotContains('review/rounds/'.$id, $this->subscribedTopics());
+    }
+
+    public function testAnOpenPageOfAReplacedHeadShowsItsRoundAsEndedWhenTheNextRoundAlreadyRuns(): void
+    {
+        [$round, $id, $page] = $this->givenAnOpenPageOfTwoWorkingReviewers();
+        $this->ledger->startRoundOf('feat/thing', Uuid::v7()->toRfc4122(), 2);
+
+        $this->givenTheReplacedHeadBlocks($round, 'security', new RoundProgress(1, 2, false, [$id.'-security' => FinishedState::Blocked], 2));
+
+        $updated = $this->replaced($page, $this->publishedStreams());
+        self::assertCount(0, $updated->filter('form.stop-round, #review-state-block'));
+        self::assertSame('Blocked: '.RoundReviewer::HEAD_REPLACED, $updated->filter('.verdict-card .verdict-words')->text());
+        self::assertSame('Pass 2', $updated->filter('#review-path li.now')->text());
+    }
+
+    public function testThePageOfTheNextRoundStaysInReviewWhenAReviewerOfTheReplacedHeadEnds(): void
+    {
+        [$round, $id] = $this->givenAnOpenPageOfTwoWorkingReviewers();
+        $next = Uuid::v7()->toRfc4122();
+        $this->ledger->startRoundOf('feat/thing', $next, 2);
+        $page = $this->bothViews('/reviews/'.$next);
+
+        $this->givenTheReplacedHeadBlocks($round, 'security', new RoundProgress(1, 2, false, [$id.'-security' => FinishedState::Blocked], 2));
+
+        $updated = $this->replaced($page, $this->publishedStreams());
+        self::assertCount(1, $updated->filter('#round-'.$next.'-now-stop form.stop-round'));
+        self::assertCount(1, $updated->filter('#review-state-block #round-'.$next.'-now-phase'));
+        self::assertCount(0, $updated->filter('.verdict-card'));
+        self::assertSame('Blocked: '.RoundReviewer::HEAD_REPLACED, $updated->filter('#round-'.$id.'-ending')->text());
+    }
+
+    public function testTheNextRoundsPageKeepsItsJudgedPathWhenAnOlderReadOfTheReplacedHeadArrivesLast(): void
+    {
+        [$round, $id] = $this->givenAnOpenPageOfTwoWorkingReviewers();
+        $next = Uuid::v7();
+        $this->ledger->startRoundOfQuorumAll('feat/thing', $next->toRfc4122(), 2);
+        $page = $this->bothViews('/reviews/'.$next->toRfc4122());
+        $this->givenTheReplacedHeadBlocks($round, 'security', new RoundProgress(1, 2, false, [$id.'-security' => FinishedState::Blocked], 2));
+        $olderRead = $this->publishedStreams();
+        $this->published = [];
+        $this->givenTheRoundIsJudgedWith($next, ['F1' => 'act']);
+
+        $updated = $this->replaced($page, $this->publishedStreams().$olderRead);
+
+        self::assertSame('Fix', $updated->filter('#review-path li.now')->text());
+        self::assertSame('Blocked: '.RoundReviewer::HEAD_REPLACED, $updated->filter('#round-'.$id.'-ending')->text());
+    }
+
+    public function testAnOpenPageOfAReplacedHeadPutsInTheFindingsStillToFixAsAReloadDoes(): void
+    {
+        $this->givenRoundsEndAsListed();
+        $round = $this->givenTheHubRecordsWhatIsPublishedForARoundWithoutSummary();
+        $id = $round->toRfc4122();
+        $this->ledger->startRoundOf('feat/thing', 'round-1', 1);
+        $this->ledger->judgeFindings('round-1', ['F1' => 'act']);
+        $this->ledger->startRoundOf('feat/thing', $id, 2);
+        $page = $this->bothViews('/reviews/'.$id);
+
+        $this->givenTheReplacedHeadBlocks($round, 'security', new RoundProgress(1, 2, false, [$id.'-security' => FinishedState::Blocked], 1));
+
+        $updated = $this->replaced($page, $this->publishedStreams());
+        self::assertSame(['Text of F1.'], $updated->filter('#review-to-fix .fix-title')->each(static fn (Crawler $title): string => $title->text()));
+        self::assertSame($this->bothViews('/reviews/'.$id)->filter('#review-to-fix')->outerHtml(), $updated->filter('#review-to-fix')->outerHtml());
     }
 
     public function testThePageHoldsTheElementsTheStreamsReplaceAndAppendTo(): void
@@ -1562,6 +1687,45 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $_SERVER['MERCURE_JWT_SECRET'] = $_ENV['MERCURE_JWT_SECRET'] = $secret;
         $this->removeTheStandIns();
         parent::tearDown();
+    }
+
+    /**
+     * @return array{Uuid, string, Crawler}
+     */
+    private function givenAnOpenPageOfTwoWorkingReviewers(): array
+    {
+        $round = $this->givenAStoredRoundWhoseHeadCanBeReplaced();
+        $id = $round->toRfc4122();
+        $this->ledger->startReviewer($id, 'security');
+        $this->ledger->startReviewer($id, 'correctness');
+
+        return [$round, $id, $this->bothViews('/reviews/'.$id)];
+    }
+
+    private function givenAStoredRoundWhoseHeadCanBeReplaced(): Uuid
+    {
+        $this->givenRoundsEndAsListed();
+        $round = $this->givenTheHubRecordsWhatIsPublishedForARoundWithoutSummary();
+        $this->ledger->startRoundOf('feat/thing', $round->toRfc4122(), 1);
+
+        return $round;
+    }
+
+    // Asked at each read, because the page is opened before the round ends.
+    private function givenRoundsEndAsListed(): void
+    {
+        $lookup = self::createStub(RoundEndingLookup::class);
+        $lookup->method('ofUnjudged')->willReturnCallback(fn (string $round): ?RoundEnding => $this->endings[$round] ?? null);
+        $endings = self::createStub(RoundEndings::class);
+        $endings->method('lookup')->willReturn($lookup);
+        self::getContainer()->set(RoundEndings::class, $endings);
+    }
+
+    private function givenTheReplacedHeadBlocks(Uuid $round, string $reviewer, RoundProgress $progress): void
+    {
+        $this->endings[$round->toRfc4122()] = new RoundEnding(RoundEnds::HeadReplaced, RoundReviewer::HEAD_REPLACED);
+        $this->ledger->blockReviewer($round->toRfc4122(), $reviewer, RoundReviewer::HEAD_REPLACED);
+        $this->publishedUpdates()->roundChanged($round, $progress);
     }
 
     private function longFinding(): Finding

@@ -27,13 +27,14 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobCommand;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobInput;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -49,11 +50,13 @@ use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -136,6 +139,23 @@ final class ScriptedQuestionTest extends TestCase
         self::assertNull($outcome->question);
     }
 
+    // Both sessions commit a part and end, so only the bytes of the file the checkout already held tell the unfinished build from the finished one; its line endings are converted, so it holds other bytes than the commit.
+    public function testAPullRequestDescriptionTheCheckoutAlreadyHeldFinishesABuildOnlyWhenItsBytesChange(): void
+    {
+        $this->history->commitFile('.gitattributes', "PR.md text eol=crlf\n", 'chore: check the description out with other line endings');
+        $this->history->commitFile('PR.md', "feat: an earlier task\n", 'docs: keep an old description');
+
+        $this->givenTheBuildScriptRanWithTheCli('git commit --quiet --allow-empty -m "feat: build a part"');
+        $unchanged = $this->whenTheBuildJobReadsTheScriptsOutput();
+        $this->givenAJobWithoutTheEarlierOnesFiles();
+        $this->givenTheBuildScriptRanWithTheCli('git commit --quiet --allow-empty -m "feat: build the task" && echo "feat: build the task" > PR.md');
+        $changed = $this->whenTheBuildJobReadsTheScriptsOutput();
+
+        self::assertSame([BuildVerdict::NoPullRequestText, null], [$unchanged->verdict, $unchanged->pullRequestText]);
+        self::assertNotNull($unchanged->bundle);
+        self::assertSame([BuildVerdict::Built, "feat: build the task\n"], [$changed->verdict, $changed->pullRequestText]);
+    }
+
     public function testTheBuildCommandPrintsAScriptedQuestion(): void
     {
         $this->givenTheBuildScriptRanWithTheCli(<<<'SH'
@@ -208,6 +228,13 @@ final class ScriptedQuestionTest extends TestCase
         return $this->builds()->run(new BuildJob('demo', $this->history->work, 'task', new BuildBrief('task', new Decisions(), null), Tier::Standard, 'intakt-job-demo:1'));
     }
 
+    private function givenAJobWithoutTheEarlierOnesFiles(): void
+    {
+        $files = new Filesystem();
+        $files->remove([$this->output, $this->history->folder.'/job']);
+        $files->mkdir([$this->output, $this->history->folder.'/job']);
+    }
+
     private function whenTheBuildCommandReadsTheScriptsOutput(): CommandTester
     {
         file_put_contents($this->history->folder.'/task.md', "task\n");
@@ -224,6 +251,6 @@ final class ScriptedQuestionTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
 
-        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), new ScriptedJobRunner($this->output), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->history->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), new ScriptedJobRunner($this->output), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->history->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()), new RejectedBuildLogin(new NoCooldowns(), new NullLogger()));
     }
 }

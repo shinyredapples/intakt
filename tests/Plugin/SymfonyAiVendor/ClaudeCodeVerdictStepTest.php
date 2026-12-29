@@ -19,6 +19,7 @@ use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
@@ -140,7 +141,7 @@ final class ClaudeCodeVerdictStepTest extends KernelTestCase
     {
         $projects = ['alpha' => ['tiers' => ['light' => ['provider' => 'claude_code', 'model' => 'haiku']]]];
         $models = new ProjectModelCatalog($projects)->models(Provider::ClaudeCode);
-        $platform = new ClaudeCodePlatformFactory(ScriptedReviewer::in(self::getContainer())->dispatcher)->create($cli, $models);
+        $platform = new ClaudeCodePlatformFactory(ScriptedReviewer::in(self::getContainer())->dispatcher, self::createStub(Redactor::class))->create($cli, $models);
         $resolver = new ConfiguredTierResolver($projects, []);
         $platforms = new ServiceLocator([Provider::ClaudeCode->value => static fn (): PlatformInterface => $platform]);
         $reviewer = new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));

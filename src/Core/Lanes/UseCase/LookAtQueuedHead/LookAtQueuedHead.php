@@ -49,6 +49,12 @@ final readonly class LookAtQueuedHead
     {
         // Taken before the read, because a look that starts later sees CI at least as new, so its number orders two looks that write in the other order than they read; times the forge reports cannot, since a re-run on GitHub keeps its creation time.
         $number = $this->heads->startLook($queued);
+
+        return $this->found($queued, $number)->numbered($number);
+    }
+
+    private function found(ReviewLaneHead $queued, ?int $number): LookedHead
+    {
         if (($this->conflictPath)($queued, $number)) {
             return new LookedHead($queued, HeadLook::Conflicting, null, $queued->blocker);
         }
@@ -59,7 +65,7 @@ final readonly class LookAtQueuedHead
         $looked = null !== $number ? $this->record($queued, $ci, $number) : new LookedHead($queued, $this->lookOf($ci), null, $queued->blocker);
 
         // After the first-green write and outside its lock, because the forge reads are slow and only the one look that recorded the first green asks, so a later green look of the same head marks nothing again and goes first by the recorded mark.
-        $confirmed = $looked->firstGreenAt instanceof DateTimeImmutable && $this->confirmedBlocker($queued);
+        $confirmed = $looked->firstGreenAt instanceof DateTimeImmutable && $this->confirmedBlocker($queued, $looked->firstGreenAt);
 
         return $confirmed ? new LookedHead($looked->head, $looked->look, $looked->firstGreenAt, true) : $looked;
     }
@@ -144,9 +150,9 @@ final readonly class LookAtQueuedHead
     }
 
     // Recorded only after the marks are written, so a head goes first only while people can see why.
-    private function confirmedBlocker(ReviewLaneHead $queued): bool
+    private function confirmedBlocker(ReviewLaneHead $queued, DateTimeImmutable $greenAt): bool
     {
-        if (!($this->blockers)($queued)) {
+        if (!($this->blockers)($queued, $greenAt)) {
             return false;
         }
 
@@ -166,7 +172,7 @@ final readonly class LookAtQueuedHead
     private function sendBackRed(ReviewLaneHead $queued, int $number, CiState $ci): LookedHead
     {
         $this->heads->recordFailed($queued, $number);
-        $held = ($this->holds)($queued, $ci);
+        $held = ($this->holds)($queued, $number, $ci);
         $waiting = !$held && ($this->sendBack)($queued, $number, $ci) ? $this->heads->current($queued) : null;
 
         return $waiting instanceof ReviewLaneHead

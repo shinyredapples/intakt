@@ -15,6 +15,7 @@ use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Exception\EntityManagerClosed;
+use Doctrine\ORM\OptimisticLockException;
 use Doctrine\ORM\Query\ResultSetMappingBuilder;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\ORM\UnitOfWork;
@@ -29,6 +30,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Contract\Subjects;
 use Intakt\Core\Ledger\Domain\EventRecord;
+use Intakt\Core\Platform\Contract\RefusedCommit;
 use NoDiscard;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
@@ -55,20 +57,25 @@ final readonly class DoctrineLedger implements Ledger
     public function append(LedgerEvent $event): AppendResult
     {
         $record = $this->recordOf($event);
-        $manager = $this->registry->getManager();
+        $manager = $this->manager();
+        $connection = $manager->getConnection();
+        $outer = $connection->getTransactionNestingLevel();
 
         try {
             $manager->persist($record);
             $manager->flush();
             $this->released([$record]);
-        } catch (Exception|EntityManagerClosed|LedgerEventsAreAppendOnly $failure) {
+            // OptimisticLockException too, because the ORM throws it for a refused commit, with the database's own failure as its previous one.
+        } catch (Exception|OptimisticLockException|EntityManagerClosed|LedgerEventsAreAppendOnly $failure) {
+            RefusedCommit::rollBackWhatItLeftOpen($connection, $outer);
             // A failed flush closes the entity manager for every holder, and Doctrine refuses to reopen it, so the manager is reset.
             $this->registry->resetManager();
 
             // The failure may not be this event's, because the flush may also have written another holder's pending change.
-            $reason = 'the event was not stored: '.$failure::class;
+            $cause = $failure instanceof OptimisticLockException ? $failure->getPrevious() ?? $failure : $failure;
+            $reason = 'the event was not stored: '.$cause::class;
 
-            return $failure instanceof RetryableException ? AppendResult::lockedOut($reason) : AppendResult::failed($reason);
+            return $cause instanceof RetryableException ? AppendResult::lockedOut($reason) : AppendResult::failed($reason);
         }
 
         return AppendResult::appended($record->id());

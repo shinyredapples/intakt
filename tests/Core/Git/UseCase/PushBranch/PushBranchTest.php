@@ -10,6 +10,7 @@ use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\PushedBranch;
+use Intakt\Core\Git\Contract\PushedHeadClaim;
 use Intakt\Core\Git\Contract\RefusedPush;
 use Intakt\Core\Git\Domain\CommitObject;
 use Intakt\Core\Git\UseCase\PushBranch\BranchGit;
@@ -148,6 +149,58 @@ final class PushBranchTest extends TestCase
         $this->scenario->repository->commitFile('d.txt', "main's own d\n");
 
         self::assertInstanceOf(PushedBranch::class, $this->scenario->push()->push($this->scenario->request()));
+    }
+
+    public function testAHeadThatLacksTheCommitItMustCarryIsRefusedBeforeAnythingIsRecordedOrPushed(): void
+    {
+        $fix = $this->scenario->repository->commitFile('d.txt', "main's own d\n");
+        $request = $this->scenario->request();
+        $request = new BranchPushRequest($request->project, $request->repository, $request->remote, $request->branch, $request->accepted, $request->text, $fix);
+
+        $outcome = $this->scenario->push()->push($request);
+
+        self::assertInstanceOf(RefusedPush::class, $outcome);
+        self::assertSame('the new head of '.$request->branch.' does not contain commit '.$fix.', which this push must carry', $outcome->reason);
+        self::assertNull($this->scenario->remoteTip());
+        self::assertSame([], $this->scenario->ledger->kinds());
+    }
+
+    public function testAHeadThatCarriesTheCommitItMustCarryIsPushed(): void
+    {
+        $request = $this->scenario->request();
+        $request = new BranchPushRequest($request->project, $request->repository, $request->remote, $request->branch, $request->accepted, $request->text, $this->scenario->repository->objectAt('main'));
+
+        $pushed = $this->scenario->push()->push($request);
+
+        self::assertInstanceOf(PushedBranch::class, $pushed);
+        self::assertSame($pushed->head, $this->scenario->remoteTip());
+    }
+
+    public function testTheSignedHeadIsClaimedBeforeTheRemoteHoldsIt(): void
+    {
+        $claimed = [];
+        $claim = self::createStub(PushedHeadClaim::class);
+        $claim->method('claim')->willReturnCallback(function (string $head) use (&$claimed): void {
+            $claimed[] = [$head, $this->scenario->remoteTip()];
+        });
+
+        $pushed = $this->scenario->push()->push($this->claimedBy($claim));
+
+        self::assertInstanceOf(PushedBranch::class, $pushed);
+        self::assertSame([[$pushed->head, null]], $claimed);
+    }
+
+    public function testAHeadWhoseClaimFailsIsNeitherRecordedNorPushed(): void
+    {
+        $claim = self::createStub(PushedHeadClaim::class);
+        $claim->method('claim')->willThrowException(BranchNotPushed::because('the head is taken'));
+
+        $this->assertRefused(function () use ($claim): void {
+            (void) $this->scenario->push()->push($this->claimedBy($claim));
+        });
+
+        self::assertNull($this->scenario->remoteTip());
+        self::assertSame([], $this->scenario->ledger->kinds());
     }
 
     public function testThePushNeverForcesOverABranchThatMovedSinceTheCheckedBase(): void
@@ -1197,6 +1250,13 @@ final class PushBranchTest extends TestCase
     protected function tearDown(): void
     {
         $this->scenario->remove();
+    }
+
+    private function claimedBy(PushedHeadClaim $claim): BranchPushRequest
+    {
+        $request = $this->scenario->request();
+
+        return new BranchPushRequest($request->project, $request->repository, $request->remote, $request->branch, $request->accepted, $request->text, headClaim: $claim);
     }
 
     private function assertRefused(Closure $run): void

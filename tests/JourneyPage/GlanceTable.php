@@ -11,37 +11,37 @@ use Intakt\Core\Platform\Contract\Figures;
 // Rows are limited to what the API and the usage file can give, because a first commit or a first release has no source there.
 final readonly class GlanceTable
 {
-    private const int MILLION = 1_000_000;
-
     private Figures $figures;
+    private TokenReading $reading;
+    private int $mergesOnUsageDays;
 
-    public function __construct(private DateTimeImmutable $today)
+    /**
+     * @param array<string, int> $mergesPerUsageDay
+     */
+    public function __construct(private DateTimeImmutable $today, array $mergesPerUsageDay)
     {
         $this->figures = new Figures();
+        $this->reading = new TokenReading();
+        $this->mergesOnUsageDays = array_sum($mergesPerUsageDay);
     }
 
     /**
-     * @param list<Issue>       $issues
-     * @param list<PullRequest> $pullRequests
+     * @param list<Issue> $issues
      */
-    public function region(array $issues, array $pullRequests, Usage $usage): PageRegion
+    public function region(array $issues, Moments $merges, Usage $usage): PageRegion
     {
-        [$tokens, $reserved] = [$usage->total(), $usage->reserved()];
-        $merges = array_values(array_filter(array_map(static fn (PullRequest $pullRequest): ?DateTimeImmutable => $pullRequest->merged, $pullRequests)));
-        $perDay = array_count_values(array_map(static fn (DateTimeImmutable $merged): string => $merged->format('Y-m-d'), $merges));
-        ksort($perDay);
-
+        $perDay = $merges->perDay();
         $rows = [
-            ['First merged pull request', [] === $merges ? 'none yet' : min($merges)->format('Y-m-d')],
-            ['Pull requests merged', $this->counted(count($merges)).' (to '.$this->today->format('Y-m-d').')'],
+            ['First merged pull request', [] === $perDay ? 'none yet' : array_key_first($perDay)],
+            ['Pull requests merged', $this->counted(count($merges->all)).' (to '.$this->today->format('Y-m-d').')'],
             ['Issues closed', $this->closed($issues)],
             ['Busiest day', [] === $perDay ? 'none yet' : $this->counted(max($perDay)).' merges ('.array_search(max($perDay), $perDay, true).')'],
-            ['Tokens per merged pull request', [] === $merges ? 'none yet' : $this->perMerge($tokens, count($merges), $reserved)],
+            ['Tokens per merged pull request', 0 === $this->mergesOnUsageDays ? 'none yet' : $this->perMerge($usage)],
         ];
         $sources = [
             new FigureSource(FigureKind::Counted, 'from the pull requests and issues the GitHub API lists'),
             new FigureSource(FigureKind::Measured, TokenCharts::USAGE),
-            ...([] !== $merges && $reserved > 0 ? [new FigureSource(FigureKind::Estimated, TokenCharts::RESERVED)] : []),
+            ...($this->mergesOnUsageDays > 0 && $usage->reserved() > 0 ? [new FigureSource(FigureKind::Estimated, TokenCharts::RESERVED)] : []),
         ];
 
         return new PageRegion('glance', implode("\n", [
@@ -70,22 +70,10 @@ final readonly class GlanceTable
     }
 
     // The parts, and the estimated reserved tokens apart from them, stand beside the ratio with their own markers, because a ratio or a total alone would hide that it mixes kinds.
-    private function perMerge(int $tokens, int $merges, int $reserved): string
+    private function perMerge(Usage $usage): string
     {
-        $measured = fn (int $amount): string => $this->figures->marked($this->tokens($amount), FigureKind::Measured);
-        $apart = $reserved > 0 ? '; not included: '.$this->figures->marked($this->tokens($reserved), FigureKind::Estimated).' tokens reserved for killed steps' : '';
+        $apart = $usage->reserved() > 0 ? '; not included: '.$this->reading->estimated($usage->reserved()).' tokens reserved for killed steps' : '';
 
-        return $measured(intdiv($tokens, $merges)).' ('.$measured($tokens).' tokens over '.$this->counted($merges).' merges'.$apart.')';
-    }
-
-    private function tokens(int $tokens): string
-    {
-        if ($tokens < self::MILLION) {
-            return (string) $tokens;
-        }
-
-        $millions = $tokens / self::MILLION;
-
-        return ($millions >= 100 ? (string) round($millions) : number_format($millions, 2, '.', '')).'M';
+        return $this->reading->measured(intdiv($usage->total(), $this->mergesOnUsageDays)).' ('.$this->reading->measured($usage->total()).' tokens over '.$this->counted($this->mergesOnUsageDays).' merges, both from '.$usage->period().$apart.')';
     }
 }

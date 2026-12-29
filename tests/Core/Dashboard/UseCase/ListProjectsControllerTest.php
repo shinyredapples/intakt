@@ -84,6 +84,17 @@ final class ListProjectsControllerTest extends DashboardPageTestCase
         self::assertSame('Quiet', $crawler->filter('[data-project="idle-project"] .state')->text());
     }
 
+    public function testACardWithoutAnOverdueHeadShowsNoOverdueSection(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+
+        $crawler = $this->browser->request('GET', '/projects');
+
+        self::assertCount(1, $crawler->filter('[data-project="alpha"]'));
+        self::assertCount(0, $crawler->filter('[data-project="alpha"] .overdue'));
+        self::assertStringNotContainsString('verdict overdue', $crawler->filter('[data-project="alpha"]')->text());
+    }
+
     public function testTheProjectCardsShowNoRemovedTeamNameOutsideFormerly(): void
     {
         $this->ledger->startRound('round-1', 'alpha');

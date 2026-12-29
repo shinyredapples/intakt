@@ -6,6 +6,8 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Exception\RetryableException;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -35,7 +37,9 @@ use Intakt\Core\Review\Contract\VerdictStep;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\ProviderUnreachable;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -72,15 +76,19 @@ final readonly class SymfonyAiVendor implements Vendor
     }
 
     /**
+     * @throws LockedBeforeTheCall
+     * @throws SubstituteRequired
      * @throws VendorAccountBusy
      */
     #[Override]
     public function review(string $project, Tier $tier, ReviewRequest $request): VendorReview
     {
         $started = $this->clock->now();
-        $answering = $this->answering($project, $tier);
-        $configured = $this->resolver->configured($project, $tier);
-        $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->usage->reserveForReviewer($project, new AnsweringTier($tier, $model), $asked->conversation);
+
+        $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier, $request->accounts?->except));
+        $configured = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->resolver->configured($project, $tier));
+        SubstituteRequired::unlessAllowed($request, $this->substituteOf($configured, $answering));
+        $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->locks()->reserve($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
         $first = fn (): Verdict => $attempt($answering, $this->inTimeLeft($answering, $request, $this->jobSecondsLeft($started)));
@@ -131,13 +139,25 @@ final readonly class SymfonyAiVendor implements Vendor
         return true;
     }
 
-    private function answering(string $project, Tier $tier): ResolvedModel
+    private function locks(): LockAwareUsage
+    {
+        return new LockAwareUsage($this->usage);
+    }
+
+    private function answering(string $project, Tier $tier, ?string $except = null): ResolvedModel
     {
         try {
-            return $this->tiers->answering($project, $tier);
+            return $this->tiers->answering($project, $tier, $except);
         } catch (EveryAccountCoolingDown|EveryProviderOut|EveryKeyRejected $out) {
             throw $this->typed($out);
         }
+    }
+
+    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
+    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
+    {
+        // Not a pinned fallback, because the same model owes no catch-up.
+        return $answering->isTheSameModelAs($configured) ? null : $answering;
     }
 
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
@@ -154,12 +174,14 @@ final readonly class SymfonyAiVendor implements Vendor
         }
 
         try {
-            $options = [...$this->serverOptions($answering, $request), ...$this->sessionOptions($answering, $request)];
+            $options = [...$this->serverOptions($answering, $request), ...$this->sessionOptions($answering, $request), ...$this->accountOptions($request)];
         } catch (NoReviewServerAccess) {
             // Settled with no usage, because the CLI never started; blocked like an API-key reviewer whose toolbox cannot reach the server.
-            $this->usage->settle($reservation);
+            $this->locks()->settleUnasked($reservation);
 
             return Verdict::noTools();
+        } catch (RetryableException $lock) {
+            throw $this->locks()->lockedOut($reservation, $lock);
         }
 
         return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, $options), $reservation, $request);
@@ -168,7 +190,7 @@ final readonly class SymfonyAiVendor implements Vendor
     // Without server options, because only a subscription CLI is given them and its calls never stream, so they are never retried unstreamed.
     private function unstreamedVerdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
-        return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, catalog: new UnstreamedModelCatalog()), $reservation, $request);
+        return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, $this->accountOptions($request), new UnstreamedModelCatalog()), $reservation, $request);
     }
 
     // What is left of the reviewer's hold less the setup margin; no new job starts at 0 or less, because it would have no time of its own.
@@ -185,7 +207,7 @@ final readonly class SymfonyAiVendor implements Vendor
             return $request;
         }
 
-        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds), $request->substitution, $request->accounts);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
@@ -223,7 +245,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
     private function inConversation(ReviewRequest $request, ReviewerConversation $conversation): ReviewRequest
     {
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job, $request->substitution, $request->accounts);
     }
 
     // A second cut keeps the first cut's reason, so the reviewer ends as it did before the retry; a provider failure of the retry follows its own rule, so an outage is handled as one, and no other failure of it is retried, because retriedOnce() catches only the first try's.
@@ -249,7 +271,7 @@ final readonly class SymfonyAiVendor implements Vendor
         try {
             return $first();
         } catch (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ApprovalWithoutRead|ProviderUnreachable|IncompleteStreamException $failure) {
-            return $retry($failure);
+            return $this->locks()->afterTheFirstTry(fn (): Verdict => $retry($failure));
         }
     }
 
@@ -273,13 +295,6 @@ final readonly class SymfonyAiVendor implements Vendor
         $fallback = $answering->isPinnedFallbackOf($configured);
 
         return new VendorReview($verdict, $substitute?->provider, $substitute?->model, $fallback ? $answering->model : null, $fallback ? $configured->model : null);
-    }
-
-    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
-    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
-    {
-        // Not a pinned fallback, because the same model owes no catch-up.
-        return $answering->isTheSameModelAs($configured) ? null : $answering;
     }
 
     // Kept on the finding, because the message alone cannot tell a provider that cut the stream from a platform or an Intakt check that misread a complete one (issue #1964); every try asks the same provider and model.
@@ -312,7 +327,7 @@ final readonly class SymfonyAiVendor implements Vendor
             $this->usage->settleReported($reservation, $answer->usage, $answer->account);
         }
 
-        return $this->jobReadOrRefused($answering, $answer, $this->namingAFinding($answer->verdict()));
+        return $this->jobReadOrRefused($answering, $answer, $this->namingAFinding(TypedProviderFailure::verdictIn($answer)));
     }
 
     // Only a subscription CLI in the app's own process is given the review server, because every other provider reaches it through the reviewer's own toolbox and a review job's CLI reads its checkout directly; the judge reads no repository.
@@ -321,13 +336,13 @@ final readonly class SymfonyAiVendor implements Vendor
      */
     private function serverOptions(ResolvedModel $answering, ReviewRequest $request): array
     {
-        $round = $request->conversation->round;
+        $reads = $request->conversation->reads();
 
-        if ($answering->provider->readsTheCheckout() || !$round instanceof Uuid) {
+        if ($answering->provider->readsTheCheckout() || !$reads instanceof Uuid) {
             return [];
         }
 
-        return [ReviewServerAccess::OPTION => $this->servers->forRound($round)];
+        return [ReviewServerAccess::OPTION => $this->servers->forRound($reads)];
     }
 
     // Only a subscription CLI keeps a session it can resume; any other provider starts afresh, so a review is never continued on another vendor's session.
@@ -341,6 +356,15 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answering->provider->readsTheCheckout() || !$session instanceof AgentSession ? [] : [AgentSession::OPTION => $session];
     }
 
+    // For every provider, also unstreamed, because each has accounts and a retry inside the review must keep off the refused one too.
+    /**
+     * @return array<string, AccountChoice>
+     */
+    private function accountOptions(ReviewRequest $request): array
+    {
+        return $request->accounts?->asOption() ?? [];
+    }
+
     private function verdictThrough(TierRoutedPlatform $platform, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         try {
@@ -350,15 +374,12 @@ final readonly class SymfonyAiVendor implements Vendor
             $this->usage->settle($reservation, ...$platform->rounds());
 
             throw $unreadable;
-            // Boundary: leaves the call unsettled and rethrows it typed, because any provider failure must reach the callers as a vendor failure.
+            // Boundary: ends the call's reservation and rethrows it typed, because any provider failure must reach the callers as a vendor failure.
         } catch (Throwable $failure) {
-            // Left unsettled, never settled as well, so the call's usage is counted once, also for a cut stream.
-            $this->usage->leaveUnsettled($reservation, $failure, ...$platform->rounds());
-
-            throw $this->typed($failure);
+            throw $this->locks()->unanswered($platform, $reservation, $failure);
         }
 
-        $this->usage->settle($reservation, ...$platform->rounds());
+        $this->locks()->settle($platform, $reservation);
 
         return $this->readOrRefused($platform, $this->namingAFinding($verdict));
     }

@@ -11,12 +11,15 @@ enum OutcomeCause: string
 {
     case ReviewCycles = 'review_cycles';
     case ProtectedPaths = 'protected_paths';
+    case DependencyBot = 'dependency_bot';
     case NoProgress = 'no_progress';
     case Ceiling = 'ceiling';
     case FailedChecks = 'failed_checks';
     case Conflict = 'conflict';
     case Question = 'question';
     case ReviewBudget = 'review_budget';
+    case SplitTier = 'split_tier';
+    case BlockerMerge = 'blocker_merge';
 
     public static function ofStop(BuildStopCause $stop): self
     {

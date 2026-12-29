@@ -24,6 +24,13 @@ final class BuildQuestionTest extends TestCase
         self::assertSame(['Which store?', ['SQLite', 'Postgres'], 'SQLite'], [$question->question, $question->choices, $question->recommendation]);
     }
 
+    public function testAValueIsFoundInTheQuestionAndInAChoiceButNotAcrossTwoTexts(): void
+    {
+        $question = BuildQuestion::fromHandedBack('{"question":"Is PLANT the login?","choices":["use OTHER","no"],"recommendation":"no"}');
+
+        self::assertSame([true, true, false], [$question->holds('PLANT'), $question->holds('OTHER'), $question->holds('OTHERno')]);
+    }
+
     public function testAQuestionForMissingReadinessReadsAsOneCommentWithItsChoices(): void
     {
         $comment = BuildQuestion::forMissingReadiness([ReadinessGap::ObservableResult, ReadinessGap::SingleOutcome])->asComment();

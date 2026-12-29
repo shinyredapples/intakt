@@ -15,7 +15,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// Started by hand, because a slot is not freed yet once its task is built, so a recurring fill would only hold every slot.
+// Started by hand, because a claimed rework builds nothing yet and keeps its slot (#4688), so a recurring fill would end with every slot held by one.
 #[AsCommand(name: 'intakt:lanes:fill', description: 'Queue one FillBuildSlot message per configured build slot for every project with a weekly share above 0; queue workers then give each free slot to urgent work first, then to the next task of the project furthest behind its share')]
 final readonly class FillBuildSlotsCommand
 {

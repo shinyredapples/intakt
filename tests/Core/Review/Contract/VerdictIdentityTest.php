@@ -222,6 +222,18 @@ final class VerdictIdentityTest extends TestCase
         VerdictIdentity::fromRecorded('HEAD.'.self::BASE.'.x.y.z');
     }
 
+    public function testARecordedIdentityNamesItsHead(): void
+    {
+        self::assertSame(self::REVIEWED_HEAD, VerdictIdentity::headHashOfRecorded($this->reviewed()->recorded()));
+    }
+
+    #[TestWith([''], 'stored before identities were recorded')]
+    #[TestWith(['a.b.c.d.e.f'], 'too many parts')]
+    public function testAMalformedRecordedIdentityNamesNoHead(string $recorded): void
+    {
+        self::assertNull(VerdictIdentity::headHashOfRecorded($recorded));
+    }
+
     private function reviewed(): VerdictIdentity
     {
         return $this->identity();

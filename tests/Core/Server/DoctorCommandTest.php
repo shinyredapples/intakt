@@ -42,6 +42,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\ForgeConnectionCheck;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Tests\Core\Job\FakeDockerEngine;
+use Intakt\Tests\Core\Job\ShippedEgressProxyImage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -215,7 +216,7 @@ final class DoctorCommandTest extends TestCase
         self::assertSame(
             self::WEB."pass: worker threads\npass: server metrics\npass: Mercure hub\n"
             .'fail: workers: no async worker is running, so no review or build moves; the scheduler worker is not running, so pull requests are not watched; the resume worker is not running, so steps an outage interrupted are not resumed; '
-            ."fix: restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async, messenger:consume scheduler_watcher scheduler_retention scheduler_landing and messenger:consume scheduler_resume\npass: forge\n".self::SKIP,
+            ."fix: restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async, messenger:consume scheduler_retention scheduler_landing scheduler_blocker_stalls scheduler_stranded_claims scheduler_main_check scheduler_catch_up scheduler_watcher and messenger:consume scheduler_resume\npass: forge\n".self::SKIP,
             $tester->getDisplay(),
         );
     }
@@ -348,6 +349,19 @@ final class DoctorCommandTest extends TestCase
         self::assertStringContainsString('fail: job mount '.$hidden.': marker not found; fix: '.sprintf(self::MOUNT_FIX, $hidden)."\n", $tester->getDisplay());
     }
 
+    public function testAProxyImageThatCannotBeBuiltFailsTheMountCheckInOneLineWithoutTheMountFix(): void
+    {
+        $this->fake->images->holdOnly();
+        $this->fake->images->failBuildsWith('no route to host');
+
+        $tester = $this->runDoctor($this->doctorWith($this->dockerMounts()));
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('fail: job mounts: The egress proxy image ', $tester->getDisplay());
+        self::assertStringContainsString('no route to host; fix: no folder was checked; make sure the container engine runs', $tester->getDisplay());
+        self::assertStringNotContainsString('job mount '.$this->project, $tester->getDisplay());
+    }
+
     public function testAnInstallWithoutAnEngineSkipsTheMountCheckWithoutProbingAndExitsZero(): void
     {
         $probe = $this->createMock(JobMountProbe::class);
@@ -458,7 +472,7 @@ final class DoctorCommandTest extends TestCase
         }
 
         $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
-        $probe = new DockerJobMountProbe($engine, new JobLocks(new LockFactory(new InMemoryStore())), new Filesystem(), $this->project, 'intakt-egress-proxy');
+        $probe = new DockerJobMountProbe($engine, new JobLocks(new LockFactory(new InMemoryStore())), new Filesystem(), $this->project, ShippedEgressProxyImage::on($engine));
 
         return new JobMountsCheck(new ContainerEngine('docker'), $probe);
     }

@@ -108,6 +108,22 @@ final class TokenUsageRowTest extends TestCase
         self::assertSame(4, $figures->prompt);
     }
 
+    public function testTheCacheBesideAnAnthropicPromptIsGivenWithoutThePromptAndCompletion(): void
+    {
+        $cache = $this->rowOf(new AnthropicUsage()->extractFromArray(self::ANTHROPIC_USAGE), 'anthropic.default')->cacheBesidePrompt();
+
+        self::assertEquals(new TokenFigures(0, 38000, 1500, 0, 0), $cache);
+    }
+
+    public function testAnOpenAiFormPromptHasNoCacheBesideIt(): void
+    {
+        $usage = ['prompt_tokens' => 40000, 'prompt_tokens_details' => ['cached_tokens' => 38000], 'completion_tokens' => 700];
+
+        $cache = $this->rowOf(new OpenAiFormUsage()->extractFromArray($usage), 'openai.default')->cacheBesidePrompt();
+
+        self::assertEquals(TokenFigures::none(), $cache);
+    }
+
     public function testFiguresAddUpFieldByField(): void
     {
         $sum = new TokenFigures(10, 1, 2, 3, 4)->plus(new TokenFigures(20, 10, 20, 30, 40));

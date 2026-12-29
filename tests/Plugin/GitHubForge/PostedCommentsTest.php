@@ -95,6 +95,35 @@ final class PostedCommentsTest extends TestCase
         self::assertSame([[], ["The newer verdict.\n\n".self::MARKER]], [$comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']]), $comments->bodiesNotYetPosted($this->address(), [self::MARKER => ['The newer verdict.']], StatusPublication::UnlessPublished)]);
     }
 
+    public function testARepairedCommentAlreadyOnThePullRequestIsNotPostedAgain(): void
+    {
+        self::assertSame([], $this->toShow('Same cause as symfony/ai#12.', 'Same cause as `symfony/ai#12`.'));
+    }
+
+    public function testAnUnrepairedCommentOfAnEarlierReleaseStillCountsAsShown(): void
+    {
+        self::assertSame([], $this->toShow('Same cause as symfony/ai#12.', 'Same cause as symfony/ai#12.'));
+    }
+
+    public function testACommentNotYetShownIsRepairedBeforeItsPost(): void
+    {
+        self::assertSame(["Same cause as `symfony/ai#12`.\n\n".self::MARKER], $this->toShow('Same cause as symfony/ai#12.', 'Same cause as `symfony/ai#13`.'));
+    }
+
+    public function testAStoredCommentThatCannotBeRepairedStillCountsAsShown(): void
+    {
+        $unrepairable = UnrepairableReference::text();
+
+        self::assertSame([], $this->toShow($unrepairable, $unrepairable));
+    }
+
+    public function testANewCommentThatCannotBeRepairedIsRefusedBeforeItsPost(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('The text could not be read for references to other projects, so it is not posted: a reference holds backtick runs of every length that could enclose it.'));
+
+        $this->toShow(UnrepairableReference::text(), 'An earlier text under the marker.');
+    }
+
     public function testNoCommentToPostReadsNothing(): void
     {
         $comments = $this->comments(static fn (): ResponseInterface => throw new LogicException('No comment, no read.'));
@@ -152,6 +181,16 @@ final class PostedCommentsTest extends TestCase
         $this->expectExceptionObject(new ForgeWriteFailed('GitHub listed the comments as something other than JSON.', JSON_ERROR_SYNTAX));
 
         $this->toPost($this->comments(new MockResponse('<html>', ['http_code' => 200])));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function toShow(string $comment, string $stored): array
+    {
+        $posted = ['body' => $stored."\n\n".self::MARKER, 'performed_via_github_app' => ['id' => self::APP_ID]];
+
+        return $this->comments($this->listing([1 => [$posted]]))->bodiesNotYetPosted($this->address(), [self::MARKER => [$comment]], StatusPublication::UnlessPublished);
     }
 
     /**

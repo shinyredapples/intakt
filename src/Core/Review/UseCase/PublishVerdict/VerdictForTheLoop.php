@@ -28,6 +28,8 @@ use Intakt\Plugin\Forge\Contract\ReviewToken;
 // Decided like intakt:review decides, from the quorum and the stored verdicts alone, so the loop gets the outcome the panel's policy gives.
 final readonly class VerdictForTheLoop
 {
+    private const string UNREVIEWED = 'Intakt could not review this head.';
+
     private RoundDecision $decision;
 
     public function __construct(
@@ -66,10 +68,16 @@ final readonly class VerdictForTheLoop
         return ReplayMark::Replay === $round->replayMark() ? OwnerFindings::None : $this->reviewOf($round)->ownerFindings;
     }
 
-    // The status alone, because a comment that would leak a secret must not reach the forge in any form.
+    // Of a round in any state, because a reviewer's objection stands also when the round was never judged.
+    public function asksForChanges(ReviewRound $round): bool
+    {
+        return $this->anySeatAsksForChanges($this->decision->votesOf($round));
+    }
+
+    // The status alone, because a comment that would leak a secret must not reach the forge in any form; not repeated, because the round stays unrecorded and every later look at it ends here again.
     public function unpublishable(ReviewRound $round): PublishedVerdict
     {
-        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not publish its review of this head.', null, $this->tokenOf($round));
+        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not publish its review of this head.', null, $this->tokenOf($round))->withoutRepeatingItsStatus();
     }
 
     // The round's id, so a retried publication finds the comment an earlier attempt posted.
@@ -103,7 +111,7 @@ final readonly class VerdictForTheLoop
         $votes = $this->decision->votesOf($round);
         $decision = $this->decision->of($round, $votes);
         if (Decision::Blocked === $decision) {
-            return $this->withoutFindings($this->unreviewed($round));
+            return $this->withoutFindings($this->noSeatVoted($votes) ? $this->blockedOf($round) : $this->unreviewed($round));
         }
 
         $head = $round->identity()->commits->head;
@@ -114,12 +122,29 @@ final readonly class VerdictForTheLoop
             ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round), new CommentBodies(), $comment->openP2Section())
             : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
 
-        return new LoopPublication($verdict, $comment->ownerFindings());
+        return new LoopPublication($verdict, $comment->ownerFindings(), $this->anySeatAsksForChanges($votes));
     }
 
     private function unreviewed(ReviewRound $round): PublishedVerdict
     {
-        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not review this head.', null, $this->tokenOf($round));
+        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, self::UNREVIEWED, null, $this->tokenOf($round));
+    }
+
+    /**
+     * @param list<PanelVerdict> $votes
+     */
+    private function noSeatVoted(array $votes): bool
+    {
+        return array_all($votes, static fn (PanelVerdict $vote): bool => Decision::Blocked === $vote->verdict->verdict);
+    }
+
+    // Each reviewer's reason in the comment, because an error alone leaves the loop and the owner guessing why no seat gave a verdict (issue #5192); still an error with no verdict block, so the loop counts no outcome from it and its retry applies.
+    private function blockedOf(ReviewRound $round): PublishedVerdict
+    {
+        $head = $round->identity()->commits->head;
+        $reasons = array_values(array_filter(array_map($this->verdicts->reasonOf(...), $round->reviewers()), is_string(...)));
+
+        return new PublishedVerdict($head, HeadStatus::Error, self::UNREVIEWED, LoopReviewComment::blockedTextOf($head, $reasons), $this->tokenOf($round));
     }
 
     /**
@@ -133,6 +158,14 @@ final readonly class VerdictForTheLoop
         $summary = sprintf('%d of %d Code reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
         return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()), $this->outcomesOf($round, $votes));
+    }
+
+    /**
+     * @param list<PanelVerdict> $votes
+     */
+    private function anySeatAsksForChanges(array $votes): bool
+    {
+        return array_any($votes, static fn (PanelVerdict $vote): bool => Decision::Changes === $vote->verdict->verdict);
     }
 
     // Read from the act list the comment shows, because the judge step recorded the ids from the same merged list, so each open P2 is its entry with its own text.

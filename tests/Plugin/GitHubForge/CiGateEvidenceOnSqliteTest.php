@@ -181,6 +181,12 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         self::assertSame([self::MAIN_RUNS], $this->requests);
     }
 
+    public function testAProjectOffGitHubHasNoFailedGateOnItsMainAndNothingIsRead(): void
+    {
+        self::assertSame([], $this->evidence()->failedGatesOnBranch('local', $this->main(self::MAIN_HEAD)));
+        self::assertSame([], $this->requests);
+    }
+
     public function testAGateFailingOnlyOnOnePullRequestsHeadStaysWithThatChangeAndNeverReachesMainOrTheOtherChange(): void
     {
         $this->answers = [

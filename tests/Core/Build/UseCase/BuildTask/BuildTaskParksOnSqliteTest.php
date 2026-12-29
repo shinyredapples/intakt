@@ -46,6 +46,7 @@ use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\ToolLabel;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
+use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskCommand;
@@ -54,6 +55,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
+use Intakt\Core\Build\UseCase\BuildTask\FileBuildRemainder;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
@@ -64,6 +66,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
+use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
@@ -71,14 +74,15 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunningBuildWatch;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BuildCheckout;
+use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
@@ -109,7 +113,11 @@ use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
+use Intakt\Plugin\GitHubForge\Contract\TaskParts;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Intakt\Tests\Core\Build\NeverLimitedBuilds;
+use Intakt\Tests\Core\Build\OneLogin;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Build\WatchedBuildScriptRunner;
 use Intakt\Tests\Core\HandBack\BuildHistory;
@@ -149,6 +157,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(BugPart::class)]
 #[UsesClass(TaskKind::class)]
 #[UsesClass(HandBackCheck::class)]
+#[UsesClass(BuildChangeSize::class)]
 #[UsesClass(HandBackFile::class)]
 #[UsesClass(PrePushCheck::class)]
 #[UsesClass(PullRequestTextCheck::class)]
@@ -160,6 +169,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(ScriptedJobRunner::class)]
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
+#[UsesClass(WeeklyShareOfBuild::class)]
+#[UsesClass(OneLogin::class)]
 #[UsesClass(BuildJobEndFailed::class)]
 #[UsesClass(BuildLimits::class)]
 #[UsesClass(BuildJobObserver::class)]
@@ -204,6 +215,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(CommandShape::class)]
 final class BuildTaskParksOnSqliteTest extends KernelTestCase
 {
+    use NeverLimitedBuilds;
+
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
     private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
 
@@ -286,6 +299,21 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
         self::assertIsString($payload);
         self::assertStringEndsWith('"step":"build_job","outcome":"asked","failure":null,"stop_cause":null,"cause":"question","usage":{"reading":"read","input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}', $payload);
+        self::assertStringNotContainsString('PLANT', $payload);
+    }
+
+    public function testAQuestionHoldingTheLoginKeepsTheJobsUsageInTheFailedBuildJobLedgerRow(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::QUESTION, str_replace('PLANT-question', OneLogin::TOKEN, self::QUESTION));
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::USAGE, '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}}'."\n");
+
+        $outcome = $this->buildTask()->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+        self::assertSame([BuildStep::BuildJob, AskedQuestion::HOLDS_LOGIN, false], [$outcome->last, $outcome->failure, $outcome->parked()]);
+        self::assertSame([], $this->connection()->fetchAllAssociative('SELECT task FROM build_parked_task'));
+        $payload = $this->connection()->fetchOne('SELECT payload FROM ledger_event ORDER BY position DESC LIMIT 1');
+        self::assertIsString($payload);
+        self::assertStringEndsWith('"step":"build_job","outcome":"failed","failure":"'.AskedQuestion::HOLDS_LOGIN.'","stop_cause":null,"usage":{"reading":"read","input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}', $payload);
         self::assertStringNotContainsString('PLANT', $payload);
     }
 
@@ -769,14 +797,14 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $routing->method('tierFor')->willReturn(new TierChoice(Tier::Standard, TierReason::Default));
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
-        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner ?? new ScriptedJobRunner($this->folder.'/output'), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock));
+        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner ?? new ScriptedJobRunner($this->folder.'/output'), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock), new RejectedBuildLogin(new NoCooldowns(), new NullLogger()));
         $files = new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs');
         $parked = self::getContainer()->get(ParkedTasks::class);
         self::assertInstanceOf(ParkedTasks::class, $parked);
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturn(new UmbrellaTasks());
 
-        return new BuildTask(new TaskAdmission($reads, $umbrellas, new OpenPullRequestOfTask($this->ledger(), self::createStub(OpenChanges::class))), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files), new PrePushCheck($this->checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, new PullRequestStep(self::createStub(BranchPush::class), $checkout), $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger()));
+        return new BuildTask(new TaskAdmission($reads, $umbrellas, new OpenPullRequestOfTask($this->ledger(), self::createStub(OpenChanges::class))), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($this->checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, new PullRequestStep(self::createStub(BranchPush::class), $checkout), $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger()), new FileBuildRemainder(self::createStub(TaskParts::class)), new OneLogin(), $this->neverLimited($builds, $checkout, $files));
     }
 
     private function question(): string

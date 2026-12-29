@@ -26,6 +26,13 @@ final readonly class ContainerDumpingGate implements RunsTheChangesCode
 
     public function run(Workspace $workspace): GateResult
     {
+        // Because an invalid worker cap fails the gate in its own words, before the container is dumped and before PHPStan reads the setting.
+        try {
+            PhpStanWorkers::fromEnvironment();
+        } catch (ScopeFailure $failure) {
+            return GateResult::failedBecause($this->name(), $failure->getMessage());
+        }
+
         // Because the analysed tree's own services are the ones its callers must match, its console dumps the container, never this checkout's.
         $console = $workspace->root.'/bin/console';
 

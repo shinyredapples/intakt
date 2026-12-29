@@ -107,7 +107,7 @@ final readonly class ReviewerLeases
         }, $row);
     }
 
-    // Blocked with the reason, because no provider is left to review and a retry would only wait for one the owner named a way around.
+    // Blocked with the reason, because no provider is left to review and a retry would only wait for one the owner named a way around, or because the head under review was replaced.
     /**
      * @throws VerdictStoreLocked
      */
@@ -116,20 +116,33 @@ final readonly class ReviewerLeases
         $this->recordEnd($reviewer, PendingReviewerEnd::blocked($reason));
     }
 
-    // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
-    public function recordBlocked(string $reviewerId, string $reason = self::MESSAGE_FAILED, ?PendingVerdict $answered = null): Uuid
+    // Decided on the locked row, so a finished reviewer keeps its verdict and one another worker runs inside its hold keeps running; true when the reviewer ended with its replaced head, now or on an earlier delivery.
+    public function endWithReplacedHead(string $reviewerId): bool
     {
         $row = Uuid::fromString($reviewerId);
 
-        return $this->inOneTransaction(function () use ($row, $reason, $answered): Uuid {
+        return $this->inOneTransaction(function () use ($row): bool {
+            $this->takeTheWriteLockFirstOnSqlite();
             $reviewer = $this->lockedRow($row);
 
-            if (PendingVerdict::leavesBlockable($reviewer, $answered)) {
-                $this->moves->block($reviewer, $reason);
+            if ($reviewer->awaitsAWorkerAt($this->clock->now())) {
+                $this->moves->block($reviewer, RoundReviewer::HEAD_REPLACED);
             }
 
-            return $reviewer->round()->id();
+            return $reviewer->endedWithReplacedHead();
         }, $row);
+    }
+
+    // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
+    public function recordBlocked(string $reviewerId, string $reason = self::MESSAGE_FAILED, ?PendingVerdict $answered = null): Uuid
+    {
+        return $this->blockWhen($reviewerId, $reason, static fn (RoundReviewer $stored): bool => PendingVerdict::leavesBlockable($stored, $answered));
+    }
+
+    // Apart from any other failed message, because its reviewer was handed back before the retries were counted, so another delivery may have started a new attempt by now.
+    public function recordBriefStayedLocked(string $reviewerId, BriefStayedLocked $locked): Uuid
+    {
+        return $this->blockWhen($reviewerId, BriefStayedLocked::REASON, $locked->mayBlock(...));
     }
 
     // Stored while the agent runs, so a call that an outage ends still leaves the id its resume needs, with the account whose CLI holds it; only on this worker's own attempt, because a later attempt stores its own session. Retried like a result, because another reviewer's commit can make this worker's snapshot stale.
@@ -142,6 +155,15 @@ final readonly class ReviewerLeases
                 $stored->recordAgentSession($id, $account);
             }
         }, $reviewer->id()));
+    }
+
+    // Null when the attempt is no longer this worker's; after the write lock, because another reviewer of the round may store its answer right now and no model was asked yet. The round is loaded here for the same reason as in take().
+    public function recordSubstituteNeeded(RoundReviewer $reviewer): ?RoundReviewer
+    {
+        return $this->onItsOwnAttempt($reviewer, function (RoundReviewer $stored): void {
+            $stored->recordSubstituteNeeded();
+            $this->entities->initializeObject($stored->round());
+        });
     }
 
     // The one retry a stopped worker may use, because a session that is gone cannot be continued and the reviewer must start over; a second start over blocks it as a second stopped worker does. Returns the new attempt, or null when there is none for this worker.
@@ -172,16 +194,50 @@ final readonly class ReviewerLeases
         }, $reviewer->id()));
     }
 
-    // Not counted as a restart, because only a stopped worker may use the one retry.
+    // Not counted as a restart, because only a stopped worker may use the one retry. After the write lock, because a locked brief hands its reviewer back while another writer may still hold the database, and a hand-back refused at once would leave the reviewer held for the rest of its hour.
     public function handBack(RoundReviewer $reviewer): void
     {
-        $this->inOneTransaction(function () use ($reviewer): void {
+        $this->onItsOwnAttempt($reviewer, $this->moves->requeue(...));
+    }
+
+    // Null when the row is no longer this worker's own attempt, because whatever moved it since then stands.
+    /**
+     * @param Closure(RoundReviewer): void $change
+     */
+    private function onItsOwnAttempt(RoundReviewer $reviewer, Closure $change): ?RoundReviewer
+    {
+        return $this->inOneTransaction(function () use ($reviewer, $change): ?RoundReviewer {
+            $this->takeTheWriteLockFirstOnSqlite();
             $stored = $this->lockedRow($reviewer->id());
 
-            if ($this->isStillHeldBy($reviewer, $stored)) {
-                $this->moves->requeue($stored);
+            if (!$this->isStillHeldBy($reviewer, $stored)) {
+                return null;
             }
+
+            $change($stored);
+
+            return $stored;
         }, $reviewer->id());
+    }
+
+    // Asked on the locked row, because another delivery can start a new attempt until then. After the write lock, because the lock that used up the retries may still be held, and a block refused at once would leave the round waiting for good.
+    /**
+     * @param Closure(RoundReviewer): bool $mayBlock
+     */
+    private function blockWhen(string $reviewerId, string $reason, Closure $mayBlock): Uuid
+    {
+        $row = Uuid::fromString($reviewerId);
+
+        return $this->inOneTransaction(function () use ($row, $reason, $mayBlock): Uuid {
+            $this->takeTheWriteLockFirstOnSqlite();
+            $reviewer = $this->lockedRow($row);
+
+            if ($mayBlock($reviewer)) {
+                $this->moves->block($reviewer, $reason);
+            }
+
+            return $reviewer->round()->id();
+        }, $row);
     }
 
     /**
@@ -243,7 +299,7 @@ final readonly class ReviewerLeases
                 return null;
             }
 
-            return $this->withinTheHold($stored, $now) ? $move($stored) : $afterTheCeiling($stored);
+            return $stored->isHeldAt($now) ? $move($stored) : $afterTheCeiling($stored);
         }, $reviewer->id());
     }
 
@@ -309,24 +365,12 @@ final readonly class ReviewerLeases
         $heldUntil = $reviewer->heldUntil();
 
         // Inside the hold the first worker is still reviewing, so the message comes back when the hold ends; after it, the worker counts as stopped.
-        if ($heldUntil instanceof DateTimeImmutable && $this->withinTheHold($reviewer, $now)) {
+        if ($heldUntil instanceof DateTimeImmutable && $reviewer->isHeldAt($now)) {
             throw ReviewerStillHeld::until($heldUntil, $now);
         }
 
         // The worker counts as stopped, so its reviewer is started once more, because one stop may be a deploy; a second stop blocks it.
         $reviewer->hasRestarted() ? $this->moves->block($reviewer, self::WORKER_STOPPED) : $this->moves->restart($reviewer, $now);
-    }
-
-    // The hold is the review's ceiling too, because a result after it would land on a reviewer any redelivery may already treat as stopped.
-    private function withinTheHold(RoundReviewer $reviewer, DateTimeImmutable $now): bool
-    {
-        if ($reviewer->holdHasEnded()) {
-            return false;
-        }
-
-        $heldUntil = $reviewer->heldUntil();
-
-        return $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;
     }
 
     private function onSqlite(): bool

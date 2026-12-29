@@ -9,6 +9,7 @@ use Intakt\Core\Build\Domain\CommandShape;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\ContextReading;
 use Intakt\Core\Build\Domain\RecentToolSteps;
+use Intakt\Core\Build\Domain\SessionConversation;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\ToolLabel;
 use Intakt\Core\Build\Domain\UsageReading;
@@ -35,6 +36,8 @@ final class BuildScriptTest extends TestCase
     private const int WATCHDOG_DEADLINE = 5;
     // The script's own bound on git bundle create, repeated here because the script is shell and holds it as a literal.
     private const int BUNDLE_TIME_LIMIT = 30;
+
+    private const int SHORT_BUNDLE_TIME_LIMIT = 5;
     // The script's fixed system folders, repeated here because the script is shell and holds them as a literal.
     private const string SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
@@ -52,6 +55,8 @@ final class BuildScriptTest extends TestCase
     private string|false $inheritedTimeout = false;
     // Seconds the script may run, so a git waiting on a pipe fails its test instead of holding the suite.
     private int $timeout = 20;
+    // The shipped limit unless a test shortens it, because one test that waits the shipped seconds out is enough to pin them.
+    private int $bundleTimeLimit = self::BUNDLE_TIME_LIMIT;
     private ?string $startFolder = null;
     private ?string $pathHead = null;
     // Set by a test that names the work area through a link in TMPDIR and HOME, because the script must then know the work area by its real path; null names it by its own path.
@@ -60,8 +65,8 @@ final class BuildScriptTest extends TestCase
     private ?string $systemHead = null;
     private string $systemPath = self::SYSTEM_PATH;
     private ?string $source = null;
-    // Null by default, because the automated build passes no login file.
-    private ?string $login = null;
+    /** @var list<string> */
+    private array $gateway = [];
     /** @var array<string, string> */
     private array $image = [];
 
@@ -299,6 +304,59 @@ final class BuildScriptTest extends TestCase
         self::assertSame("first_turn -\nresults 0 0\n", $this->outputFile('context.log'));
     }
 
+    public function testTheConversationHoldsWhatTheModelSaidAndNoToolCallOrResult(): void
+    {
+        $said = ['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [['type' => 'thinking', 'thinking' => 'SYNTHETIC_PRIVATE'], ['type' => 'text', 'text' => "I read \"a.txt\".\nNext: {the test}."], ['type' => 'tool_use', 'id' => 'toolu_a', 'name' => 'Bash', 'input' => ['type' => 'text', 'text' => 'SYNTHETIC_PRIVATE']]]]];
+        $this->givenTheCli($this->printed(
+            ['type' => 'system', 'subtype' => 'init'],
+            $said,
+            $this->results(['toolu_a', [['type' => 'text', 'text' => 'SYNTHETIC_PRIVATE_RESULT']]]),
+            ['type' => 'assistant', 'message' => ['id' => 'msg_02', 'content' => [['text' => 'The test fails as it should.', 'type' => 'text']]]],
+            ['type' => 'result', 'result' => 'SYNTHETIC_PRIVATE'],
+        ));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("I read \"a.txt\".\nNext: {the test}.\n\nThe test fails as it should.", SessionConversation::fromHandedBack($this->outputFile('conversation.log')));
+    }
+
+    public function testTheConversationKeepsItsNewestPartWithinItsBoundAndReplacesAPlantedOne(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            printf '"SYNTHETIC_PLANTED"\n' > "$INTAKT_JOB_OUTPUT/conversation.log"
+            block=$(head -c 30000 /dev/zero | tr '\0' x)
+            for said in first second third; do
+                printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s %s"}]}}\n' "$said" "$block"
+            done
+            printf '{"type":"assistant","message":{"content":[{"type":"text","text":"huge %s%s%s"}]}}\n' "$block" "$block" "$block"
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        $kept = $this->outputFile('conversation.log');
+        self::assertLessThanOrEqual(SessionConversation::MOST_BYTES, strlen($kept));
+        self::assertSame(['"second', '"third'], array_map(static fn (string $line): string => explode(' ', $line)[0], explode("\n", trim($kept))));
+    }
+
+    public function testAConversationFilterThatIsCutHandsBackNoConversationAndLogsWhy(): void
+    {
+        $timeout = (string) new ExecutableFinder()->find('timeout');
+        $this->givenTheTimeout(<<<SH
+            case "\$*" in
+                *'bound=65536'*) exit 124 ;;
+            esac
+            exec '{$timeout}' "\$@"
+            SH);
+        $this->givenTheCli('true');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileDoesNotExist($this->output.'/conversation.log');
+        self::assertStringContainsString("no conversation is handed back: the session's stream could not be filtered\n", $this->outputFile('build.log'));
+    }
+
     public function testAFirstMessageWithoutItsCacheCountsHandsBackNoFirstTurnContext(): void
     {
         $this->givenTheCli($this->printed(['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [], 'usage' => ['input_tokens' => 10, 'output_tokens' => 1]]]));
@@ -450,13 +508,13 @@ final class BuildScriptTest extends TestCase
             static fn (array $record): string => json_encode($record, JSON_THROW_ON_ERROR)."\n",
             [$call, $wide, $call, $result, $call, $result, $call, $result, $call, $result],
         )));
-        if (1 !== preg_match("/^steps_filter='\n(.*?\n})'$/ms", (string) file_get_contents(self::SCRIPT), $filter)) {
+        if (1 !== preg_match("/^json_reader='\n(.*?\n})'$.*^steps_filter=\"\\\$json_reader\"'\n(.*?\n})'$/ms", (string) file_get_contents(self::SCRIPT), $filter)) {
             throw new RuntimeException('The script holds no steps filter.');
         }
 
         // The reporter's own limit of 20 seconds, so a filter that outlasts it fails here as it loses the steps there.
         $run = new Process(
-            ['awk', '-v', 'bound=4194304', '-v', 'folder='.$this->work, $filter[1], $stream],
+            ['awk', '-v', 'bound=4194304', '-v', 'folder='.$this->work, $filter[1]."\n".$filter[2], $stream],
             env: ['LC_ALL' => 'C'],
             timeout: 20,
         );
@@ -1661,7 +1719,7 @@ final class BuildScriptTest extends TestCase
             rm -f .git/packed-refs
             mkfifo .git/packed-refs
             SH);
-        $this->timeout = self::BUNDLE_TIME_LIMIT + 15;
+        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -1681,7 +1739,7 @@ final class BuildScriptTest extends TestCase
             rm -f .git/shallow
             mkfifo .git/shallow
             SH);
-        $this->timeout = self::BUNDLE_TIME_LIMIT + 15;
+        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -2192,7 +2250,7 @@ final class BuildScriptTest extends TestCase
             rm -f .git/shallow
             mkfifo .git/shallow
             SH);
-        $this->timeout = self::BUNDLE_TIME_LIMIT + 15;
+        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -2291,6 +2349,32 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->output.'/pull-request.md');
     }
 
+    public function testAPullRequestDescriptionWhoseDigestFailedBeforeTheSessionIsNotHandedBackEvenWhenTheCliRewritesIt(): void
+    {
+        $this->history->commitFile('PR.md', "feat: an earlier task\n", 'docs: keep an old description');
+        $this->givenTheDigestFailsOnItsCall(1);
+        $this->givenTheCli('echo "feat: build the task" > PR.md');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/pull-request.md');
+        self::assertStringContainsString("PR.md is not handed back: it could not be hashed before the session\n", $this->outputFile('build.log'));
+    }
+
+    #[TestWith([1])]
+    #[TestWith([0])]
+    public function testAPullRequestDescriptionWhoseDigestFailsOrPrintsNothingAfterTheSessionIsNotHandedBack(int $status): void
+    {
+        $this->history->commitFile('PR.md', "feat: an earlier task\n", 'docs: keep an old description');
+        $this->givenTheDigestFailsOnItsCall(2, $status);
+        $this->givenTheCli('echo "feat: build the task" > PR.md');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/pull-request.md');
+        self::assertStringContainsString("PR.md is not handed back: it could not be hashed after the session\n", $this->outputFile('build.log'));
+    }
+
     public function testAQuestionTheCliWritesInTheCheckoutIsHandedBack(): void
     {
         $this->givenTheCli(<<<'SH'
@@ -2300,6 +2384,134 @@ final class BuildScriptTest extends TestCase
         $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
 
         self::assertSame('{"question":"Which store?","choices":["SQLite"],"recommendation":"SQLite"}', $this->outputFile('question.json'));
+    }
+
+    public function testARemainderTheCliWritesInTheCheckoutIsHandedBack(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            printf '{"title":"Add the export","body":"Build it."}' > REMAINDER.json
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame('{"title":"Add the export","body":"Build it."}', $this->outputFile('remainder.json'));
+    }
+
+    public function testARemainderTheBranchAlreadyHeldIsNotHandedBackWhenTheCliLeavesItUntouched(): void
+    {
+        $this->history->commitFile('REMAINDER.json', '{"title":"Old","body":"old"}', 'docs: keep an old remainder');
+        $this->givenTheCli('true');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/remainder.json');
+    }
+
+    public function testARemainderTheBranchAlreadyHeldIsHandedBackWhenTheCliRewritesIt(): void
+    {
+        $this->history->commitFile('REMAINDER.json', '{"title":"Old","body":"old"}', 'docs: keep an old remainder');
+        $this->givenTheCli(<<<'SH'
+            printf '{"title":"New","body":"new"}' > REMAINDER.json
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame('{"title":"New","body":"new"}', $this->outputFile('remainder.json'));
+    }
+
+    #[TestWith(['ln -s "$RECORD/prompt.md" REMAINDER.json'])]
+    #[TestWith(['ln -s missing REMAINDER.json'])]
+    #[TestWith(['mkdir REMAINDER.json'])]
+    public function testARemainderTheCliLeavesAsNoRegularFileFailsTheHandBack(string $left): void
+    {
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the smaller part" && '.$left);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        $this->thenTheRemainderWasLost($run, 'it is not a regular file');
+    }
+
+    public function testALinkTheBranchAlreadyHeldInPlaceOfARemainderStillHandsTheBundleBack(): void
+    {
+        $this->history->commitLink('REMAINDER.json', 'missing', 'docs: keep a link');
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the task"');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileExists($this->output.'/handback.bundle');
+        self::assertFileDoesNotExist($this->output.'/remainder.json');
+    }
+
+    public function testARemainderWhoseDigestFailedBeforeTheSessionFailsTheHandBack(): void
+    {
+        $this->history->commitFile('REMAINDER.json', '{"title":"Old","body":"old"}', 'docs: keep an old remainder');
+        $this->givenTheDigestFailsOnItsCall(1);
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the smaller part" && echo "{}" > REMAINDER.json');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        $this->thenTheRemainderWasLost($run, 'it could not be hashed before the session');
+    }
+
+    public function testARemainderTheCliRemovedAfterItsDigestFailedStillHandsTheBundleBack(): void
+    {
+        $this->history->commitFile('REMAINDER.json', '{"title":"Old","body":"old"}', 'docs: keep an old remainder');
+        $this->givenTheDigestFailsOnItsCall(1);
+        $this->givenTheCli('git rm --quiet REMAINDER.json && git commit --quiet -m "docs: drop the old remainder"');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileExists($this->output.'/handback.bundle');
+    }
+
+    #[TestWith([1])]
+    #[TestWith([0])]
+    public function testARemainderWhoseDigestFailsOrPrintsNothingAfterTheSessionFailsTheHandBack(int $status): void
+    {
+        $this->givenTheDigestFailsOnItsCall(1, $status);
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the smaller part" && echo "{}" > REMAINDER.json');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        $this->thenTheRemainderWasLost($run, 'it could not be hashed after the session');
+    }
+
+    public function testARemainderThatCannotBeCopiedFailsTheHandBack(): void
+    {
+        $copy = (string) new ExecutableFinder()->find('cp');
+        file_put_contents($this->bin.'/cp', <<<SH
+            #!/bin/sh
+            [ "\$1" != REMAINDER.json ] || exit 1
+            exec '{$copy}' "\$@"
+            SH);
+        chmod($this->bin.'/cp', 0o755);
+        $this->givenTheCli('git commit --quiet --allow-empty -m "feat: build the smaller part" && echo text > PR.md && echo "{}" > REMAINDER.json');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        $this->thenTheRemainderWasLost($run, 'it could not be copied');
+    }
+
+    public function testAQuestionIsHandedBackAlsoNextToARemainderThatCannotBeCollected(): void
+    {
+        $this->givenTheCli('echo "{}" > QUESTION.json && mkdir REMAINDER.json');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("{}\n", $this->outputFile('question.json'));
+    }
+
+    public function testARemainderPlantedInTheOutputFolderIsNotHandedBack(): void
+    {
+        file_put_contents($this->output.'/remainder.json', '{"title":"Planted","body":"planted"}');
+        $this->givenTheCli('true');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/remainder.json');
     }
 
     public function testAQuestionTheBranchAlreadyHeldIsNotHandedBackWhenTheCliLeavesItUntouched(): void
@@ -2510,67 +2722,43 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->history->folder.'/ran');
     }
 
-    public function testTheCliGetsTheMountedLoginAsItsOnlyLoginWhateverLoginsTheImageSets(): void
+    public function testTheCliGetsTheGatewayAndItsPassWhateverLoginsTheImageSets(): void
     {
-        $this->givenTheCli('printf "%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" "${ANTHROPIC_API_KEY-unset}" "${ANTHROPIC_AUTH_TOKEN-unset}" "${ANTHROPIC_BASE_URL-unset}" > "$RECORD/environment"');
-        $this->givenTheLogin("PLANT-login\n");
-        $this->image = ['ANTHROPIC_API_KEY' => 'PLANT-image-key', 'ANTHROPIC_AUTH_TOKEN' => 'PLANT-image-auth', 'ANTHROPIC_BASE_URL' => 'http://localhost:9', 'CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token'];
+        $this->givenTheCli('printf "%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" "${ANTHROPIC_API_KEY-unset}" "${ANTHROPIC_AUTH_TOKEN-unset}" "$ANTHROPIC_BASE_URL" "$NO_PROXY" "$no_proxy" > "$RECORD/environment"');
+        $this->gateway = ['http://egress-proxy:3129', 'the-pass'];
+        $this->image = ['ANTHROPIC_API_KEY' => 'PLANT-image-key', 'ANTHROPIC_AUTH_TOKEN' => 'PLANT-image-auth', 'ANTHROPIC_BASE_URL' => 'http://localhost:9', 'CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token', 'NO_PROXY' => 'localhost', 'no_proxy' => ''];
 
         $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
-        self::assertSame("PLANT-login\nunset\nunset\nunset\n", (string) file_get_contents($this->history->folder.'/environment'));
+        self::assertSame("the-pass\nunset\nunset\nhttp://egress-proxy:3129\nlocalhost,egress-proxy\negress-proxy\n", (string) file_get_contents($this->history->folder.'/environment'));
     }
 
-    public function testTheLoginIsNoArgumentOfTheCliAndStaysOutOfTheEnvironmentOfTheCommandsAfterTheSession(): void
+    public function testTheGatewayIsInTheSettingsTheCloneCannotOverrideAndInNoCommandAfterTheSession(): void
     {
         $this->givenTheCli('printf "%s\n" "$@" > "$RECORD/arguments"');
-        $this->givenTheLogin('PLANT-login');
-        // A git in the fixture's system folder, because the bundle step after the session runs git from there and so shows whether the login was still exported.
+        $this->gateway = ['http://egress-proxy:3129', 'the-pass'];
+        // A git in the fixture's system folder, because the bundle step after the session runs git from there and so shows whether the pass was still exported.
         $git = (string) new ExecutableFinder()->find('git');
         file_put_contents($this->bin.'/git', "#!/bin/sh\nprintf '%s\\n' \"\${CLAUDE_CODE_OAUTH_TOKEN-unset}\" >> \"\$RECORD/git-environment\"\nexec ".escapeshellarg($git)." \"\$@\"\n");
         chmod($this->bin.'/git', 0o755);
 
         $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 
-        self::assertSame(
-            ['-p', '--model', 'claude-opus-5-5', '--max-turns', '7', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions', '--settings', '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"1800000","BASH_MAX_TIMEOUT_MS":"1800000"}}'],
-            explode("\n", trim((string) file_get_contents($this->history->folder.'/arguments'))),
-        );
+        self::assertSame(['env' => ['BASH_DEFAULT_TIMEOUT_MS' => '1800000', 'BASH_MAX_TIMEOUT_MS' => '1800000', 'ANTHROPIC_BASE_URL' => 'http://egress-proxy:3129']], $this->settingsArgument());
         self::assertSame(['unset'], array_values(array_unique(explode("\n", trim((string) file_get_contents($this->history->folder.'/git-environment'))))));
     }
 
-    public function testATracingShellNeverWritesTheLoginToTheLogOrItsOwnOutput(): void
+    public function testAGatewayWithoutAPassEndsTheJobBeforeTheCliRuns(): void
     {
         $this->givenTheCliRecordsThatItRan();
-        $this->givenTheLogin('PLANT-login');
-        $this->preamble = 'set -x';
+        $this->gateway = ['http://egress-proxy:3129'];
 
         $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 
-        self::assertFileExists($this->history->folder.'/ran');
-        self::assertStringNotContainsString('PLANT-login', $this->outputFile('build.log').$run->getOutput().$run->getErrorOutput());
-    }
-
-    #[TestWith(['missing'])]
-    #[TestWith(['empty'])]
-    #[TestWith(['folder'])]
-    public function testALoginThatCannotBeReadEndsTheJobBeforeTheCliRuns(string $kind): void
-    {
-        $this->givenTheCliRecordsThatItRan();
-        $this->login = $this->history->folder.'/login';
-        match ($kind) {
-            'missing' => null,
-            'empty' => file_put_contents($this->login, ''),
-            'folder' => mkdir($this->login),
-            default => self::fail('unknown kind '.$kind),
-        };
-
-        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
-
-        self::assertSame(1, $run->getExitCode());
+        self::assertSame(RunBuildJob::NO_GATEWAY_PASS, $run->getExitCode());
         self::assertFileDoesNotExist($this->history->folder.'/ran');
-        self::assertStringEndsWith("the login cannot be read\n", $this->outputFile('build.log'));
+        self::assertStringEndsWith("the login gateway has no pass\n", $this->outputFile('build.log'));
     }
 
     public function testABuildWithoutALoginLeavesTheCliTheLoginOfTheImage(): void
@@ -2581,16 +2769,6 @@ final class BuildScriptTest extends TestCase
         $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 
         self::assertSame("PLANT-image-token\n", (string) file_get_contents($this->history->folder.'/environment'));
-    }
-
-    public function testABuildWithoutALoginKeepsTheShellOptionsAndVariablesItWasStartedWith(): void
-    {
-        $this->givenTheCli('printf "%s\n" "${login_token-unset}" > "$RECORD/environment"');
-        $this->preamble = 'set -a; login_token=PLANT-inherited';
-
-        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
-
-        self::assertSame("PLANT-inherited\n", (string) file_get_contents($this->history->folder.'/environment'));
     }
 
     protected function setUp(): void
@@ -2609,14 +2787,6 @@ final class BuildScriptTest extends TestCase
         // A scripted CLI may take the output's permissions away, which would stop the removal.
         new Filesystem()->chmod($this->output, 0o700);
         $this->history->remove();
-    }
-
-    // Mode 0600, because the orchestrator writes a login for its own user alone.
-    private function givenTheLogin(string $content): void
-    {
-        $this->login = $this->history->folder.'/login';
-        file_put_contents($this->login, $content);
-        chmod($this->login, 0o600);
     }
 
     private function givenTheCli(string $script): void
@@ -2817,7 +2987,7 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->output.'/handback.bundle');
         self::assertFileDoesNotExist($this->output.'/handback.bundle.lock');
         self::assertStringContainsString(
-            sprintf("no bundle is handed back: git bundle create was cut after %d seconds\n", self::BUNDLE_TIME_LIMIT),
+            sprintf("no bundle is handed back: git bundle create was cut after %d seconds\n", $this->bundleTimeLimit),
             $this->outputFile('build.log'),
         );
     }
@@ -2834,6 +3004,14 @@ final class BuildScriptTest extends TestCase
             exec '{$git}' "\$@"
             SH);
         chmod($this->bin.'/git', 0o755);
+    }
+
+    private function thenTheRemainderWasLost(Process $run, string $reason): void
+    {
+        self::assertSame(RunBuildJob::REMAINDER_NOT_COLLECTED, $run->getExitCode());
+        self::assertFileDoesNotExist($this->output.'/handback.bundle');
+        self::assertFileDoesNotExist($this->output.'/remainder.json');
+        self::assertStringEndsWith("REMAINDER.json is not handed back: {$reason}\n", $this->outputFile('build.log'));
     }
 
     // Only the given call fails or prints nothing, because the script hashes once before the session and once after it, and each side has a rule of its own.
@@ -2854,7 +3032,7 @@ final class BuildScriptTest extends TestCase
     private function whenTheBuildRuns(string $branch, string $model, int $allowance = 600): Process
     {
         $run = new Process(
-            ['/bin/sh', '-c', $this->preamble."\n".$this->scriptWithTheFixturesSystemFolders(), 'intakt-build', $this->source ?? $this->history->work, $this->prompt, $branch, $model, '7', (string) $allowance, $this->gates, $this->toolTimeLimit, ...(null === $this->login ? [] : [$this->login])],
+            ['/bin/sh', '-c', $this->preamble."\n".$this->scriptWithTheFixturesSystemFolders(), 'intakt-build', $this->source ?? $this->history->work, $this->prompt, $branch, $model, '7', (string) $allowance, $this->gates, $this->toolTimeLimit, ...$this->gateway],
             $this->startFolder,
             $this->environment(),
             timeout: $this->timeout,
@@ -2872,8 +3050,10 @@ final class BuildScriptTest extends TestCase
         // A report a second instead of every ten, so the tests that wait for reports stay well inside the tests gate's time limit per file.
         $pause = "\n            sleep 10\n        done\n";
         self::assertSame(1, substr_count($script, $pause), 'the script no longer pauses its progress reporter in the form the test replaces');
+        $limit = "\nbundle_time_limit=".self::BUNDLE_TIME_LIMIT."\n";
+        self::assertSame(1, substr_count($script, $limit), 'the script no longer sets its bundle time limit in the form the test replaces');
 
-        return str_replace([$line, $pause], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep 1\n        done\n"], $script);
+        return str_replace([$line, $pause, $limit], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep 1\n        done\n", "\nbundle_time_limit={$this->bundleTimeLimit}\n"], $script);
     }
 
     /**

@@ -30,9 +30,9 @@ final class RefusingVerdictsFirst implements Ledger
     {
     }
 
-    public static function refused(Ledger $inner, int $times): self
+    public static function refused(Ledger $inner, int $times, LedgerEventKind $kind = LedgerEventKind::VerdictReceived): self
     {
-        return new self($inner, $times, static fn (): AppendResult => AppendResult::failed('the event was not stored: '.UniqueConstraintViolationException::class), LedgerEventKind::VerdictReceived);
+        return new self($inner, $times, static fn (): AppendResult => AppendResult::failed('the event was not stored: '.UniqueConstraintViolationException::class), $kind);
     }
 
     public static function lockedOut(Ledger $inner, int $times, LedgerEventKind $kind = LedgerEventKind::VerdictReceived): self

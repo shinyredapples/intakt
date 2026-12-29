@@ -18,57 +18,50 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(JourneyDates::class)]
 #[UsesClass(PageRegion::class)]
 #[UsesClass(TokenCharts::class)]
-#[UsesClass(IssueCharts::class)]
+#[UsesClass(IssueChart::class)]
 #[UsesClass(Issue::class)]
+#[UsesClass(Moments::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(UsageVendor::class)]
 #[UsesClass(UsageAccount::class)]
 #[UsesClass(UsageLane::class)]
-#[UsesClass(DayRange::class)]
 final class ChartRegionTest extends TestCase
 {
     public function testTheRegionShowsTheDrawingAndTheSameNumbersAsATable(): void
     {
-        $chart = new DailyChart('issues-per-day', 'Issues per day', ChartForm::GroupedBars, [new DateTimeImmutable('2026-10-27'), new DateTimeImmutable('2027-01-02')], [new ChartSeries('Created', [1200, 0]), new ChartSeries('Closed', [3, null])], new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists'));
+        $chart = new DailyChart('two-series', 'Two series', ChartForm::GroupedBars, [new DateTimeImmutable('2026-10-27'), new DateTimeImmutable('2027-01-02')], [new ChartSeries('Created', [1200, 0]), new ChartSeries('Closed', [3, null])], new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists'));
 
         $region = new ChartRegion()->region($chart);
 
-        self::assertSame('issues-per-day', $region->name);
+        self::assertSame('two-series', $region->name);
         self::assertSame(<<<'MD'
-            ![Issues per day (counted)](journey/issues-per-day.svg)
+            ![Two series (counted)](journey/two-series.svg)
 
             Counted: from the issues the GitHub API lists.
 
-            <details markdown="1"><summary>Issues per day (counted), as a table</summary>
-
-            | Day | Created (counted) | Closed (counted) |
-            |---|---|---|
-            | 10-27 | 1,200 | 3 |
-            | 2027-01-02 | 0 | none |
-
-            </details>
+            <details><summary>Two series (counted), as a table</summary><table><tr><th>Week to</th><th>Created (counted)</th><th>Closed (counted)</th></tr><tr><td>10-27</td><td>1,200</td><td>3</td></tr><tr><td>2027-01-02</td><td>0</td><td>none</td></tr></table></details>
             MD, $region->text);
     }
 
     public function testATokenChartNamesItsSeriesAsMeasuredAndSaysTheyComeFromTheUsageFile(): void
     {
-        $chart = new TokenCharts()->charts(new Usage([new TokenUsage(new DateTimeImmutable('2026-10-27'), UsageVendor::Claude, UsageAccount::Claude1, UsageLane::Build, 5, 0)]), [])[0];
+        $chart = new TokenCharts()->charts(new Usage([new TokenUsage(new DateTimeImmutable('2026-10-27'), UsageVendor::Claude, UsageAccount::Claude1, UsageLane::Build, 5, 0)]), ['2026-10-27' => 1])[0];
 
         $region = new ChartRegion()->region($chart);
 
-        self::assertStringContainsString('![Tokens per day by lane (measured)]', $region->text);
-        self::assertStringContainsString("Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.", $region->text);
-        self::assertStringContainsString('| Day | Claude, building (measured) |', $region->text);
+        self::assertStringContainsString('![Tokens per merged pull request, per week (measured)]', $region->text);
+        self::assertStringContainsString("Measured: the week's tokens from the providers' usage answers in `docs/journey/usage.jsonl`, divided by the counted merges of the same days.", $region->text);
+        self::assertStringContainsString('<th>Week to</th><th>Tokens per merge (measured)</th>', $region->text);
     }
 
     public function testAnIssueChartNamesItsSeriesAsCountedAndSaysTheyComeFromTheForgesApi(): void
     {
-        $chart = new IssueCharts()->charts([new Issue(null, new DateTimeImmutable('2026-10-27'), null, false)])[1];
+        $chart = new IssueChart()->chart([new Issue(null, new DateTimeImmutable('2026-10-27'), null, false)]);
 
         $region = new ChartRegion()->region($chart);
 
-        self::assertStringContainsString('Counted: from the issues the GitHub API lists.', $region->text);
-        self::assertStringContainsString('| Day | Open issues (counted) |', $region->text);
+        self::assertStringContainsString('Counted: the issues closed so far and still open at the end of each week, from the GitHub API.', $region->text);
+        self::assertStringContainsString('<th>Week to</th><th>Closed so far, done or dropped (counted)</th><th>Still open (counted)</th>', $region->text);
     }
 }

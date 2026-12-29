@@ -6,8 +6,11 @@ on:
     # Daily runs cover .github/ci/run-on-copy.sh and .github/actions/ci-image.
     paths:
       - docs/highlights.d/**
+      - docs/journey.md
+      - docs/journey/**
       - docs/pages/**
       - bin/highlights
+      - bin/journey
       - config/gates/src/Highlight*.php
       - .github/workflows/highlights.yml
   schedule:

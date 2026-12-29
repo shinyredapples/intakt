@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use DateTimeImmutable;
 use DateTimeInterface;
-use Intakt\Core\Ai\Contract\Account;
-use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Build\Contract\BuildLoginFiles;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
@@ -41,7 +43,6 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
-use Throwable;
 
 final readonly class ReviewJob
 {
@@ -56,6 +57,11 @@ final readonly class ReviewJob
     public const string ANSWER = 'answer';
 
     public const string LOG = 'review.log';
+
+    private const string CLAUDE_CODE_HOST = 'api.anthropic.com';
+
+    // The login file's slot to the probe folder's, each kept, empty, because the script reads its arguments by position.
+    private const int SLOTS_BEFORE_THE_GATEWAY = 4;
 
     // A shell reports an end by a signal as more than this, so such a code is never the script's own.
     private const int LAST_OWN_EXIT_CODE = 128;
@@ -82,6 +88,7 @@ final readonly class ReviewJob
         private Filesystem $filesystem,
         private ClockInterface $clock,
         private CodexAccountErrors $accountErrors,
+        private AccountCooldowns $cooldowns,
         #[Autowire('%kernel.project_dir%/docker/job/review.sh')]
         private string $reviewScript,
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
@@ -103,7 +110,8 @@ final readonly class ReviewJob
     #[NoDiscard]
     public function run(#[SensitiveParameter] ReviewJobRequest $request): ReviewJobAnswer
     {
-        $egress = $this->egressOf($request->model->provider);
+        $gateway = $this->gatewayLoginOf($request);
+        $egress = $this->egressOf($request->model->provider, $gateway);
         $image = $this->images->imageFor($request->project);
         $checkout = new JobInput($this->folder($request->checkout), self::CHECKOUT);
         $this->removeInputsLeftBehind();
@@ -113,34 +121,52 @@ final readonly class ReviewJob
         $probes = ProbeFolder::none();
 
         try {
-            $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
+            $login = $this->mountsTheLogin($request) ? $this->inputFile(self::LOGIN_PREFIX, '', (string) $request->login?->token()) : null;
             $reader = $this->readerFor($request);
             $probes = $this->probeFolderFor($request);
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes, $gateway), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress, heldLogin: $request->heldLogin());
+            $startedAt = $this->clock->now();
+            $result = $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $startedAt->modify(sprintf('+%d seconds', $request->seconds)), $this->clock));
 
-            return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
+            return $this->answerOf($request, $result, $startedAt);
         } finally {
             $this->removeInputs([...array_map(static fn (SplFileObject $file): string => $file->getPathname(), array_values(array_filter([$prompt, $login, $reader]))), ...$probes->paths()]);
         }
     }
 
-    // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure fails the reviewer.
+    // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure carries it.
     public function failureAfterARepeatedExpiry(CodexTokenExpired $expired): ReviewJobFailure
     {
-        $this->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
+        return $this->accountErrorsOfAJob($expired->jobStartedAt)->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
+    }
 
-        return $expired->failure;
+    public function failureAfterARefusedRefresh(CodexTokenExpired $expired): ReviewJobFailure
+    {
+        return $this->accountErrorsOfAJob($expired->jobStartedAt)->afterARefusedRefresh($expired);
+    }
+
+    private function accountErrorsOfAJob(DateTimeImmutable $startedAt): JobAccountErrors
+    {
+        return new JobAccountErrors($this->accountErrors, $this->cooldowns, $this->logger, $startedAt);
+    }
+
+    // Claude Code's login stays in the job's proxy, because whatever its CLI can read, a command it starts can read too; the gateway there speaks to that vendor alone, so Codex has none.
+    private function gatewayLoginOf(#[SensitiveParameter] ReviewJobRequest $request): ?EgressLogin
+    {
+        return Provider::ClaudeCode === $request->login?->account->provider ? new EgressLogin(self::CLAUDE_CODE_HOST, $request->login->token()) : null;
     }
 
     // The vendor's host alone, because the review image installs nothing and the CLI talks to no other host.
-    private function egressOf(Provider $provider): JobEgress
+    private function egressOf(Provider $provider, ?EgressLogin $login): JobEgress
     {
-        return match ($provider) {
-            Provider::ClaudeCode => JobEgress::to(new EgressHosts('api.anthropic.com')),
+        $egress = match ($provider) {
+            Provider::ClaudeCode => JobEgress::to(new EgressHosts(self::CLAUDE_CODE_HOST)),
             Provider::Codex => JobEgress::to(new EgressHosts('chatgpt.com')),
             default => throw ReviewJobFailure::withoutCli($provider),
         };
+
+        return $login instanceof EgressLogin ? $egress->signedInWith($login) : $egress;
     }
 
     private function folder(string $path): string
@@ -154,7 +180,7 @@ final readonly class ReviewJob
         return $absolute;
     }
 
-    // Because a killed worker never reaches the finally that removes its login; past the job's time limit and only once its lock is free, so no job that runs, or that its engine is still starting, reads the file.
+    // Because a killed worker never reaches the finally that removes its login; past a review's time limit and only once its lock is free, so no job that runs, a longer build included, or that its engine is still starting, reads the file. A build's login too, because the next build with a login may be long in coming.
     private function removeInputsLeftBehind(): void
     {
         // A folder that cannot be listed is left as it is, because Finder would fail the review for a cleanup that only has to happen some time.
@@ -162,7 +188,7 @@ final readonly class ReviewJob
             return;
         }
         try {
-            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*', ProbeFolder::PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*', ProbeFolder::PREFIX.'*', BuildLoginFiles::PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
             $this->filesystem->remove(ProbeFolder::withFoldersOf(array_keys(iterator_to_array($leftBehind))));
         } catch (IOException|AccessDeniedException) {
             // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next review.
@@ -213,6 +239,11 @@ final readonly class ReviewJob
         return new IOException($reason, path: $file);
     }
 
+    private function mountsTheLogin(#[SensitiveParameter] ReviewJobRequest $request): bool
+    {
+        return Provider::Codex === $request->login?->account->provider;
+    }
+
     // A copy under the prompt folder, never the project's own file, because the engine resolves a mount's source on its own host, where only the folders the manual lists are at the same path.
     private function readerFor(#[SensitiveParameter] ReviewJobRequest $request): ?SplFileObject
     {
@@ -254,9 +285,15 @@ final readonly class ReviewJob
         return new JobId('review-'.substr(hash('sha256', $key), 0, 40));
     }
 
-    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request, ProbeFolder $probes): JobCommand
+    // The gateway and its pass on the command line, which every command of the job may read, because they are worth nothing outside this one job.
+    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request, ProbeFolder $probes, ?EgressLogin $gateway): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$probes->lastArguments($this->lastArgumentsOf($request)));
+        $last = $probes->lastArguments($this->lastArgumentsOf($request));
+        if ($gateway instanceof EgressLogin) {
+            $last = [...array_pad($last, self::SLOTS_BEFORE_THE_GATEWAY, ''), EgressLogin::GATEWAY, $gateway->pass];
+        }
+
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...$last);
     }
 
     // The login slot stays, empty, in front of a diff file name, because the script reads its arguments by position; the reader follows the name.
@@ -265,7 +302,7 @@ final readonly class ReviewJob
      */
     private function lastArgumentsOf(#[SensitiveParameter] ReviewJobRequest $request): array
     {
-        $login = $request->login instanceof AccountLogin ? self::LOGIN : '';
+        $login = $this->mountsTheLogin($request) ? self::LOGIN : '';
 
         return match (true) {
             $this->readsTheDiffWithTheReader($request) => [$login, (string) $request->diffFile, self::DIFF_READER],
@@ -285,7 +322,7 @@ final readonly class ReviewJob
         }
     }
 
-    private function answerOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result): ReviewJobAnswer
+    private function answerOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result, DateTimeImmutable $startedAt): ReviewJobAnswer
     {
         if (!$result instanceof JobResult) {
             throw ReviewJobFailure::withoutResult();
@@ -298,7 +335,9 @@ final readonly class ReviewJob
                 JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
             };
         } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
-            throw $this->afterAnAccountError($request, $result, $failure);
+            new ReviewJobWarnings($this->logger)->ofAClaudeCodeError($request, $result->output, $failure);
+
+            throw $this->accountErrorsOfAJob($startedAt)->after($request, $result, $failure);
         }
     }
 
@@ -370,57 +409,6 @@ final readonly class ReviewJob
         preg_match_all('/^'.$pattern.'\n/m', $log, $lines);
 
         return $lines[1];
-    }
-
-    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more; the CLI's refresh refused by the job's egress counts as that expiry before any message, because only the orchestrator may refresh.
-    private function afterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobResult $result, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
-    {
-        // The login's provider alone, because the request takes a login only of its model's provider.
-        $login = $request->login;
-        if (Provider::Codex !== $login?->account->provider) {
-            return $failure;
-        }
-
-        $errors = ReviewJobAnswer::codexErrorsIn($result->output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
-
-        if ($result->refusedATunnelTo($this->accountErrors->refreshTarget())) {
-            return CodexTokenExpired::afterARefusedRefresh($errors, $failure, $login);
-        }
-
-        return CodexTokenExpired::among($errors, $failure, $login) ?? $this->cooledDownAfter($login->account, $errors, $failure);
-    }
-
-    // A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
-    /**
-     * @param list<string> $errors
-     */
-    private function cooledDownAfter(Account $account, #[SensitiveParameter] array $errors, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
-    {
-        try {
-            foreach ($errors as $error) {
-                if ($this->accountErrors->coolDownAfter($account, $error)) {
-                    return $failure;
-                }
-            }
-            // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
-        } catch (Throwable $unwritten) {
-            $this->warnedOfAnUnwrittenCooldown($account, $unwritten);
-        }
-
-        return $failure;
-    }
-
-    // False when the logger throws too: its exception is dropped, because it would replace the job's failure, with which the caller settles the call by its usage and stage, and nothing is left to report it with.
-    private function warnedOfAnUnwrittenCooldown(Account $account, Throwable $unwritten): bool
-    {
-        try {
-            $this->logger->warning('The cooldown of account {account} after a review job failed was not written.', ['account' => $account->key(), 'exception' => $unwritten]);
-            // Boundary: the job's failure, which a logger that cannot write must not replace.
-        } catch (Throwable) {
-            return false;
-        }
-
-        return true;
     }
 
     // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.

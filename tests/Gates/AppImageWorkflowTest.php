@@ -107,10 +107,11 @@ final class AppImageWorkflowTest extends TestCase
     public function testAPushNeedsTheAppImageAndAPullRequestAsksTheImageFilter(): void
     {
         $decide = $this->stepRunning('image-needed.sh');
+        $run = $decide['run'] ?? '';
 
         self::assertSame(self::DECIDE, $decide['id'] ?? null);
-        self::assertStringContainsString("needed=yes\n  image=yes\nelse\n", $decide['run'] ?? '');
-        self::assertStringContainsString("image=\$(.github/ci/image-needed.sh \"\$base\" \"\$HEAD_SHA\")\n", $decide['run'] ?? '');
+        self::assertStringContainsString("needed=yes\n  image=yes\nelse\n", $run);
+        self::assertStringContainsString("image=\$(.github/ci/image-needed.sh \"\$base\" \"\$HEAD_SHA\")\n", $run);
     }
 
     public function testTheBuildAndTheSmokeTestRunOnlyWhenTheImageIsNeeded(): void

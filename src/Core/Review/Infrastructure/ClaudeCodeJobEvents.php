@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\ClaudeCodeErrorReason;
 use Symfony\AI\Platform\Bridge\ClaudeCode\TokenUsageExtractor;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 
@@ -11,6 +12,8 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 final readonly class ClaudeCodeJobEvents
 {
     private const string TYPE = 'type';
+
+    public const string SPENT_PLAN = 'usage_limit_reached';
 
     // The only tool of the job's Claude Code that reads one file, because Grep and Glob can answer without opening a file of the checkout.
     private const string READ_TOOL = 'Read';
@@ -35,6 +38,22 @@ final readonly class ClaudeCodeJobEvents
         }
 
         return is_string($result['result'] ?? null) ? $result['result'] : null;
+    }
+
+    // Of the last result, because the stream ends on it.
+    public function reportedError(): ?string
+    {
+        $result = $this->lastResult();
+
+        return ClaudeCodeErrorReason::in($result['is_error'] ?? null, $result['result'] ?? null);
+    }
+
+    // By the CLI's own value beside a true error flag, never by the result's text, which a new release may word anew; the subtype says "success" here too, so it decides nothing.
+    public function endedOnASpentPlan(): bool
+    {
+        $result = $this->lastResult();
+
+        return true === ($result['is_error'] ?? null) && self::SPENT_PLAN === ($result['api_error'] ?? null);
     }
 
     // A Read call of a file of the checkout that the CLI answered without a tool error, because a call that failed or read elsewhere (git's own metadata included) showed the reviewer nothing of the change.

@@ -34,24 +34,26 @@ final readonly class WatchedProject
     // A lazy proxy, because a head with no earlier round and no start must cost no trust check and no text read; the first use reads them, and every later use of the same object sees that read.
     public function taskAt(OpenChange $open): WatchedTask
     {
-        return new ReflectionClass(WatchedTask::class)->newLazyProxy(fn (): WatchedTask => new WatchedTask($this->watchedTask($open)));
+        return new ReflectionClass(WatchedTask::class)->newLazyProxy(fn (): WatchedTask => $this->watchedTask($open));
+    }
+
+    // Built here alone, because the verdict identity holds the task, so the text a round started with and the one it is compared with must be composed alike.
+    public function taskOf(ChangeText $published): WatchedTask
+    {
+        return new WatchedTask(new WatchedTaskText($this->task)->of($published->title, $published->body), $published);
     }
 
     public function startAt(OpenChange $open, WatchedTask $task, Labels $labels = new Labels()): StartReviewAtHead
     {
-        return new StartReviewAtHead(new StartReview($this->name, $task->text, new RequestedRound($open->id->value, null, $this->source), $labels), $open->head);
+        $round = new RequestedRound($open->id->value, null, $this->source, publishedTextLeftOut: $task->publishedTextLeftOut);
+
+        return new StartReviewAtHead(new StartReview($this->name, $task->text, $round, $labels), $open->head);
     }
 
-    // Built here alone, because the verdict identity holds the task; only a write-access author's title and description count (AGENTS.md), else, or when trust cannot be checked, the instruction alone.
-    private function watchedTask(OpenChange $open): string
+    // Only a trusted author's title and description count, else, or when trust cannot be checked, the instruction alone, because the text steers a reviewer: docs/design/05-architecture/14-threat-model.md
+    private function watchedTask(OpenChange $open): WatchedTask
     {
-        if (!$this->authorTrusted($open)) {
-            return $this->task;
-        }
-
-        $published = $this->publishedTextOf($open);
-
-        return new WatchedTaskText($this->task)->of($published->title, $published->body);
+        return $this->authorTrusted($open) ? $this->taskOf($this->publishedTextOf($open)) : new WatchedTask($this->task, publishedTextLeftOut: RequestedRound::UNCONFIRMED_TRUST);
     }
 
     private function authorTrusted(OpenChange $open): bool

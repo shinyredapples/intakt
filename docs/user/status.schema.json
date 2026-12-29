@@ -48,7 +48,7 @@
             "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["name", "mark", "lanes", "guard_decisions", "waiting_for_owner", "needs_you", "last_outcomes", "main_checks", "pull_request_checks"],
+                "required": ["name", "mark", "lanes", "guard_decisions", "waiting_for_owner", "needs_you", "last_outcomes", "main_checks", "pull_request_checks", "overdue_green_heads"],
                 "properties": {
                     "name": {"type": "string", "minLength": 1},
                     "mark": {"$ref": "#/definitions/mark"},
@@ -193,7 +193,7 @@
                                 "mark": {"$ref": "#/definitions/mark"},
                                 "round": {"$ref": "#/definitions/round"},
                                 "number": {"$ref": "#/definitions/number"},
-                                "end": {"description": "judged, judging_failed for a judging that failed for good, or no_outcome_in_time for a round neither judged nor failed in its judging at its upper wait; decision and judged_at are null unless judged.", "enum": ["judged", "judging_failed", "no_outcome_in_time"]},
+                                "end": {"description": "judged, judging_failed for a judging that failed for good, no_outcome_in_time for a round neither judged nor failed in its judging at its upper wait, or head_replaced for a round that ended because a newer push replaced its head; decision and judged_at are null unless judged.", "enum": ["judged", "judging_failed", "no_outcome_in_time", "head_replaced"]},
                                 "decision": {"enum": ["approve", "changes", "blocked", null]},
                                 "judged_at": {"oneOf": [{"$ref": "#/definitions/moment"}, {"type": "null"}]}
                             }
@@ -220,6 +220,24 @@
                                     "minItems": 1,
                                     "maxItems": 5,
                                     "items": {"$ref": "#/definitions/check"}
+                                }
+                            }
+                        }
+                    },
+                    "overdue_green_heads": {
+                        "description": "Open pull request heads whose CI the watcher read green at least 20 minutes ago and whose exact commit has no published verdict, with why each still waits, by project then change. Only heads whose verdict Intakt publishes are listed: those of a reviewer-for-loop project, and in any mode those of a pull request handed to Intakt. A head leaves the list when its verdict is published, when the pull request closes or gets a new commit, or when the watcher reads its CI no longer green. A head already listed before the watcher began recording the moment shows only after its next green CI read, which a head whose round had started gets only when the watcher reads it again.",
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["change", "head", "green_since", "reason"],
+                            "properties": {
+                                "change": {"$ref": "#/definitions/change"},
+                                "head": {"description": "The commit the pull request's head was at.", "type": "string", "minLength": 1},
+                                "green_since": {"description": "When the watcher first read this head's CI green.", "$ref": "#/definitions/moment"},
+                                "reason": {
+                                    "description": "waiting_to_start: no round was started for the head. queued: a round exists but no reviewer is recorded yet. in_review: reviewers are working. not_published: judged, and the verdict never reached the forge. ended_without_verdict: the round ended without the judge's call.",
+                                    "enum": ["waiting_to_start", "queued", "in_review", "not_published", "ended_without_verdict"]
                                 }
                             }
                         }

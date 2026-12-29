@@ -124,6 +124,19 @@ final readonly class BranchGit
         };
     }
 
+    // Before any git call that names the branch, because PHP refuses to start a process with a NUL byte and a name git refuses as a branch could pass for an option or another ref.
+    /**
+     * @throws BranchNotPushed
+     */
+    public function refuseMalformedBranch(string $repository, string $branch): void
+    {
+        if (str_contains($branch, "\0") || !mb_check_encoding($branch, 'UTF-8')) {
+            throw BranchNotPushed::because('the branch name is not one git gives a branch');
+        }
+
+        $this->lines($repository, ['check-ref-format', 'refs/heads/'.$branch]);
+    }
+
     // Checked by each push itself and not once when the task starts, because git reads the repository's config at the push, and a rewrite can have been written since. An empty prefix matches every remote, as git applies it to every URL. The remote is not named, because it can hold a credential.
     /**
      * @throws BranchNotPushed

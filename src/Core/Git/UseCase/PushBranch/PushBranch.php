@@ -59,9 +59,11 @@ final readonly class PushBranch implements BranchPush
         $this->refuseAStaleMain($request, $main);
         $head = $this->signed->of($request->repository, $request->accepted, $main);
         $this->signed->verify($request->repository, $head, $main);
+        // Before any remote write, so a claim that fails publishes nothing.
+        $request->headClaim?->claim($head);
         $this->checks->carryToSigned($request->accepted->head, $head);
 
-        return $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $main, $this->records->changeRecordsOf($request));
+        return $this->lackingRequiredCommit($request, $head) ?? $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $main, $this->records->changeRecordsOf($request));
     }
 
     /**
@@ -177,6 +179,16 @@ final readonly class PushBranch implements BranchPush
         }
     }
 
+    // Before any write, so a head that lacks the commit it must carry never reaches the remote; a commit the mirror lacks fails the push, as git cannot tell then.
+    private function lackingRequiredCommit(BranchPushRequest $request, string $head): ?RefusedPush
+    {
+        if (null === $request->mustContain || $this->git->descendsFrom($request->repository, $head, $request->mustContain)) {
+            return null;
+        }
+
+        return new RefusedPush(sprintf('the new head of %s does not contain commit %s, which this push must carry', $request->branch, $request->mustContain));
+    }
+
     // Null only when the remote branch is the signed head, because the caller writes the pull request for nothing else.
     private function notLanded(BranchPushRequest $request, string $head, string $main): MainConflicts|RefusedPush|null
     {
@@ -189,8 +201,8 @@ final readonly class PushBranch implements BranchPush
             return null;
         }
 
-        // Not when the remote already holds this signed head: a crash after the push left only its record missing, and a main that conflicts since cannot take the push back.
-        $conflicts = $remoteTip === $head ? null : $this->conflictsWith($request, $main);
+        // Not when the remote already holds this signed head: a crash after the push left only its record missing, and a main that conflicts since cannot take the push back. Nor for unfinished work, because a conflict would lose its commits.
+        $conflicts = $remoteTip === $head || $request->unfinished ? null : $this->conflictsWith($request, $main);
 
         if ($conflicts instanceof MainConflicts) {
             return $conflicts;

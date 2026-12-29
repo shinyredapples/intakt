@@ -5,22 +5,45 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Merge;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\BranchCleanup\Infrastructure\CleanupPolicies;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Domain\ReadyHead;
+use Intakt\Core\Merge\Infrastructure\AttemptRecords;
+use Intakt\Core\Merge\Infrastructure\LandingAttempts;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
+use Intakt\Core\Merge\Infrastructure\LandingOrder;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use Intakt\Core\Merge\UseCase\CheckLandingSlots\CheckLandingSlotsHandler;
+use Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding;
+use Intakt\Core\Merge\UseCase\FinishLanding\FinishLandingHandler;
+use Intakt\Core\Merge\UseCase\FinishLanding\LandedBranch;
+use Intakt\Core\Merge\UseCase\FinishLanding\LandedTask;
+use Intakt\Core\Merge\UseCase\FinishLanding\LandingUnfinished;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\LastMergeOfMain;
+use Intakt\Core\Merge\UseCase\Land\MainPush;
+use Intakt\Core\Merge\UseCase\Land\MergedHead;
+use Intakt\Core\Merge\UseCase\Land\NewerJudgment;
+use Intakt\Core\Merge\UseCase\Land\SentBackWork;
+use Intakt\Core\Merge\UseCase\Land\TurnEnd;
+use Intakt\Core\Merge\UseCase\Land\TurnPush;
+use Intakt\Core\Review\Contract\HeadJudgments;
+use Intakt\Core\Review\Contract\LandingCatchUps;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -44,8 +67,23 @@ final class LandingRig implements MessageBusInterface
     /** @var list<Land> */
     public array $queued = [];
 
+    /** @var list<MergeLeftUnlanded> */
+    public array $unlanded = [];
+
+    /** @var list<FinishLanding> */
+    public array $finishing = [];
+
     // A project whose jobs the queue refuses, so a test can fail the enqueue after the ledger appended the promotion.
     public ?string $refusingJobsOf = null;
+
+    // Off by default, because a project that sets no clean_other_branches lets Intakt touch only its own branches.
+    public bool $cleansOtherBranches = false;
+
+    // Set by a test that fails the finishing job's own statements, because every other test runs them on the real connection.
+    public ?FailingAttemptConnection $failing = null;
+
+    // Null takes the application's, because only a test of a refused or unreadable catch-up needs one of its own.
+    public ?LandingCatchUps $catchUps = null;
 
     public readonly MockClock $clock;
 
@@ -57,12 +95,14 @@ final class LandingRig implements MessageBusInterface
 
     private readonly Connection $connection;
 
-    public function __construct(TestContainer $container)
+    /** @var list<object> */
+    public array $dispatched = [];
+
+    public function __construct(private readonly TestContainer $container)
     {
-        EmptyDatabase::in($container);
-        $manager = $container->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
-        $this->connection = $manager->getConnection();
+        // Rows only, because rebuilding every table for each landing test took more than a third of these tests' time on SQLite.
+        EmptyDatabase::rowsIn($container);
+        $this->connection = $container->get(EntityManagerInterface::class)->getConnection();
         $this->ledger = $container->get(Ledger::class);
         $this->clock = new MockClock('2026-12-19 10:00:00', 'UTC');
         $this->lockFactory = new LockFactory(new InMemoryStore());
@@ -79,7 +119,23 @@ final class LandingRig implements MessageBusInterface
             $this->queued[] = $message;
         }
 
+        if ($message instanceof FinishLanding) {
+            $this->finishing[] = $message;
+        }
+
+        if ($message instanceof MergeLeftUnlanded) {
+            $this->unlanded[] = $message;
+        }
+
+        $this->dispatched[] = $message;
+
         return new Envelope($message);
+    }
+
+    // For a test that writes rows as another release of Intakt would.
+    public function connection(): Connection
+    {
+        return $this->connection;
     }
 
     public function slots(): LandingSlots
@@ -89,7 +145,18 @@ final class LandingRig implements MessageBusInterface
 
     public function turns(?Ledger $ledger = null): LandingTurns
     {
-        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock);
+        return new LandingTurns($this->slots(), $this->order(), $ledger ?? $this->ledger, $this, $this->clock, new LandingJobLocks($this->lockFactory));
+    }
+
+    public function order(): LandingOrder
+    {
+        return LedgerLandingOrder::over($this->ledger);
+    }
+
+    // Through the review lane's own writer, because landing must read exactly the line that lane records.
+    public function markBlocker(string $project, string $change, string $head): void
+    {
+        new LedgerMarkedBlockers($this->ledger, new NullLogger())->record(new MarkedBlocker($project, 12, $change, $head, $this->clock->now()));
     }
 
     public function queue(): HandReadyHead
@@ -99,12 +166,90 @@ final class LandingRig implements MessageBusInterface
 
     public function land(?StartGuard $guard = null): LandHandler
     {
-        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness(), $this->world);
+        return $this->landOn($this->connection, $this->turns(), $guard);
+    }
+
+    // On a connection of the test's choice, because two workers of one database only meet on connections of their own.
+    public function landOn(Connection $connection, LandingTurns $turns, ?StartGuard $guard = null): LandHandler
+    {
+        $slots = new LandingSlots($connection);
+        $attempts = new LandingAttempts($connection);
+        $locks = new LandingJobLocks($this->lockFactory);
+        $ends = new TurnEnd($slots, $turns);
+        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $slots, $turns, $this->catchUps(), $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends, $this->newerJudgment($slots));
+        $lastMerge = new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns);
+
+        return new LandHandler($slots, $locks, $this->clock, $guard ?? $this->world, $lastMerge, $this->mergedHead($slots), $mainPush, $ends);
+    }
+
+    public function mergedHead(LandingSlots $slots, ?LockFactory $locks = null): MergedHead
+    {
+        return new MergedHead($this->readiness(), $this->world, $this->world, $this->world, $slots, new TurnPush($slots, new LandingJobLocks($locks ?? $this->lockFactory)));
+    }
+
+    public function attempts(): LandingAttempts
+    {
+        return new LandingAttempts($this->connection);
+    }
+
+    public function records(?Ledger $ledger = null): AttemptRecords
+    {
+        return new AttemptRecords($this->attempts(), $this->slots(), $this->turns($ledger), $this->catchUps(), $this, $this->clock);
+    }
+
+    public function failingAttempts(): FailingAttemptConnection
+    {
+        return $this->failing = DriverManager::getConnection(['wrapperClass' => FailingAttemptConnection::class] + $this->connection->getParams(), $this->connection->getConfiguration());
+    }
+
+    public function finish(LandedForge $forge, ?Ledger $ledger = null): FinishLandingHandler
+    {
+        $attempts = new LandingAttempts($this->failing ?? $this->connection);
+
+        return new FinishLandingHandler(
+            new LandingJobLocks($this->lockFactory),
+            $attempts,
+            $this->records($ledger),
+            $this->slots(),
+            $this->world,
+            new LandedTask($this->world, $this->world, $forge),
+            new LandedBranch($this->world, $forge, $forge, [$forge], new CleanupPolicies(['alpha' => ['clean_other_branches' => $this->cleansOtherBranches, 'keep_branches' => []]]), $attempts, $this->clock),
+            $this->clock,
+        );
+    }
+
+    // What the job came back with, so a test decides when the next delivery runs.
+    public function deliverFinish(FinishLanding $job, LandedForge $forge, ?Ledger $ledger = null): ?LandingUnfinished
+    {
+        try {
+            $this->finish($forge, $ledger)($job);
+        } catch (LandingUnfinished $unfinished) {
+            return $unfinished;
+        }
+
+        return null;
+    }
+
+    // One delivery as Messenger makes it; a held job is answered instead of thrown, so a test decides when it comes back.
+    public function deliver(Land $job, ?StartGuard $guard = null): ?LandingHeld
+    {
+        try {
+            $this->land($guard)($job);
+        } catch (LandingHeld $held) {
+            return $held;
+        }
+
+        return null;
     }
 
     public function readiness(): LandingReadiness
     {
-        return new LandingReadiness($this->world, $this->world, $this->world);
+        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots(), new SentBackWork($this->ledger, new WatchedHeads($this->ledger)), $this->newerJudgment($this->slots()));
+    }
+
+    public function newerJudgment(LandingSlots $slots): NewerJudgment
+    {
+        return new NewerJudgment($this->container->get(HeadJudgments::class), $slots);
     }
 
     public function check(?Ledger $ledger = null, LoggerInterface $logger = new NullLogger(), ?LockFactory $locks = null): CheckLandingSlotsHandler
@@ -114,7 +259,7 @@ final class LandingRig implements MessageBusInterface
 
     public function boards(): StoredLandingBoards
     {
-        return new StoredLandingBoards($this->slots());
+        return new StoredLandingBoards($this->slots(), $this->order());
     }
 
     // Otherwise the re-read sees a moved head, because the checks were confirmed on the handed one.
@@ -153,11 +298,16 @@ final class LandingRig implements MessageBusInterface
     public function lines(): array
     {
         $lines = [];
-        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingRefused, LedgerEventKind::LandingSlotReleased) as $recorded) {
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingRefused, LedgerEventKind::LandingMergePrepared, LedgerEventKind::LandingAttempted, LedgerEventKind::HeadLanded, LedgerEventKind::LandingSlotReleased) as $recorded) {
             $lines[] = $this->lineOf($recorded);
         }
 
         return $lines;
+    }
+
+    private function catchUps(): LandingCatchUps
+    {
+        return $this->catchUps ?? $this->container->get(LandingCatchUps::class);
     }
 
     private function lineOf(RecordedEvent $recorded): string
@@ -165,6 +315,6 @@ final class LandingRig implements MessageBusInterface
         $fields = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
         assert(is_array($fields));
 
-        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true])));
+        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true, 'merged' => true, 'main' => true, 'identity' => true, 'turn' => true])));
     }
 }

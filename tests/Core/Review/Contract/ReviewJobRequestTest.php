@@ -8,6 +8,7 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -18,6 +19,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ReviewJobRequest::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(AccountLogin::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(ResolvedModel::class)]
 final class ReviewJobRequestTest extends TestCase
 {
@@ -91,6 +93,17 @@ final class ReviewJobRequestTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->codexRequest(self::CODEX_LOGIN)->withLogin(new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'token'));
+    }
+
+    #[DataProvider('codexSecrets')]
+    public function testEachSecretOfACodexLoginIsHeldForTheJobsRunner(string $secret): void
+    {
+        self::assertSame('http://x/[redacted]', $this->codexRequest(self::CODEX_LOGIN)->heldLogin()?->redactedIn('http://x/'.$secret));
+    }
+
+    public function testARunWithoutALoginHoldsNoneForTheJobsRunner(): void
+    {
+        self::assertNull(new ReviewJobRequest('demo', 'checkout', str_repeat('a', 40), 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'prompt')->heldLogin());
     }
 
     private function codexRequest(string $login): ReviewJobRequest

@@ -1,13 +1,14 @@
 #!/bin/sh
 # The build job's command: the builder works in a clone of its own, and only a bundle, the pull request text and the session's usage leave the job.
-# Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login file>]
+# Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login gateway> <pass>]
 # Copies the build clone's branches into TMPDIR, runs Claude Code there with the prompt on its input, then bundles the branch's new commits.
-# With a login file (the account's subscription token, mounted read-only), the CLI gets its content as CLAUDE_CODE_OAUTH_TOKEN and no login of the image; a login that cannot be read, or is empty, ends the job with 1 before the session, logging 'the login cannot be read'.
+# With a login gateway (the address in the job's proxy that signs the CLI's requests in, docker/egress-proxy/login-gateway.mjs), the CLI sends its requests there with the pass as CLAUDE_CODE_OAUTH_TOKEN and gets no login of the image; a gateway without a pass ends the job with 5 before the session, logging 'the login gateway has no pass'.
+# The account's login itself is nowhere in this job, because the commands of the session can read whatever the CLI can.
 # The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads, and main's commit as INTAKT_BUILD_MAIN, which its size measure reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), conversation.log (what the session's model said, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file the session wrote), question.json (only when QUESTION.json is a regular file the session wrote) and remainder.json (only when REMAINDER.json is a regular file the session wrote) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -37,13 +38,15 @@ turns="$5"
 allowance="$6"
 gates="$7"
 tool_time_limit="$8"
-login="${9:-}"
+gateway="${9:-}"
+pass="${10:-}"
 
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
 log="$output/build.log"
 usage="$output/usage.log"
 context="$output/context.log"
+conversation="$output/conversation.log"
 # The CLI's stream of the session, in the work area and never in the output: it holds every tool result, and only the usage read from it leaves the job.
 stream="${TMPDIR:-/work}/session.jsonl"
 # Keeps the id and the four counts of each assistant record of the stream, one record per line, and drops everything else the stream holds.
@@ -149,15 +152,8 @@ index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
     print line
     fflush()
 }'
-# Keeps the last 12 tool calls and tool results of the stream's end, for the actions part of the progress report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
-# The text is taken field by field from the record's JSON, never by matching it as text: for a call the name and input of each tool_use block, for a result the content of each tool_result block and its is_error,
-# so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
-# A Bash call's description is left out, because it says the same command in other words each time; every other tool's input is kept whole.
-# The members of every object are sorted by name at every level, because the same call can come with its members in another order.
-# They are sorted by merging and joined by halves, because a tool result can hold tens of thousands of blocks, and sorting by insertion or appending them one by one takes time that grows with their square.
-# A record that cannot be read so is kept as it is, so it differs from every other step: a pattern is missed, never made up.
-# A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
-steps_filter='
+# Reads one JSON value of a record field by field, for the two filters below, because a record matched as text would take a tool result for a field of the message.
+json_reader='
 function blank(c) {
     return c == " " || c == "\t" || c == "\r" || c == "\n"
 }
@@ -248,7 +244,16 @@ function member(s, name,    names, values, count, k) {
         }
     }
     return ""
-}
+}'
+# Keeps the last 12 tool calls and tool results of the stream's end, for the actions part of the progress report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
+# The text is taken field by field from the record's JSON, never by matching it as text: for a call the name and input of each tool_use block, for a result the content of each tool_result block and its is_error,
+# so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
+# A Bash call's description is left out, because it says the same command in other words each time; every other tool's input is kept whole.
+# The members of every object are sorted by name at every level, because the same call can come with its members in another order.
+# They are sorted by merging and joined by halves, because a tool result can hold tens of thousands of blocks, and sorting by insertion or appending them one by one takes time that grows with their square.
+# A record that cannot be read so is kept as it is, so it differs from every other step: a pattern is missed, never made up.
+# A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
+steps_filter="$json_reader"'
 function without(s, name,    names, values, count, k, kept) {
     count = parts(s, "{", names, values)
     if (count < 0) {
@@ -367,6 +372,36 @@ END {
         printf "%s", text > (folder "/actions." written)
         close(folder "/actions." written)
         print (kinds[at] == "result" && failed ? "error" : kinds[at])
+    }
+}'
+# Writes what the session's model said, for the account that continues the build after a vendor limit: the JSON string of each text block of its messages, one per line, oldest first.
+# Text blocks only, because tool inputs and results must not leave the job; the newest up to the bound in all, because they say where the session stood, and a block past the bound alone is left out whole, since a cut could fall inside a JSON escape.
+conversation_filter="$json_reader"'
+BEGIN {
+    first = 0
+    last = 0
+}
+substr($0, length($0)) != "}" || index($0, "{\"type\":\"assistant\"") != 1 || $0 !~ /[{,]"type":"text"/ {
+    next
+}
+{
+    count = parts(member(member($0, "message"), "content"), "[", none, blocks)
+    for (k = 1; k <= count; k++) {
+        text = member(blocks[k], "type") == "\"text\"" ? member(blocks[k], "text") : ""
+        if (text !~ /^"/ || length(text) >= bound) {
+            continue
+        }
+        said[last++] = text
+        bytes += length(text) + 1
+        while (bytes > bound) {
+            bytes -= length(said[first]) + 1
+            delete said[first++]
+        }
+    }
+}
+END {
+    for (k = first; k < last; k++) {
+        print said[k]
     }
 }'
 # Writes the context figures of the stream after the session, so the context cost of a build can be read from its ledger row: what its first turn started with, and which tool results added the most.
@@ -650,18 +685,17 @@ if ! bundle_git="$(system_command git)"; then
     echo 'the image'"'"'s git is not in its system folders' >> "$log"
     exit 1
 fi
-# Read before the session, so a failed or empty read ends the job instead of letting the CLI fall back to another login.
-# Tracing and allexport go off first, because the one would write the login to the log and the other would export it to every command;
-# the variable is unset first and never exported, because one the image exports under this name would stay exported with the login in it.
-if [ -n "$login" ]; then
-    set +ax
-    unset login_token
-    if ! login_token="$(cat -- "$login" 2>> "$log")" || [ -z "$login_token" ]; then
-        echo 'the login cannot be read' >> "$log"
-        exit 1
+# Checked before the session, because without the pass the gateway refuses every request of it.
+if [ -n "$gateway" ]; then
+    if [ -z "$pass" ]; then
+        echo 'the login gateway has no pass' >> "$log"
+        # A code of its own, because the orchestrator would read an empty output as a build that made no commit.
+        exit 5
     fi
-    # An API key, another login or another address of the image would win over the login.
+    # An API key, another login or another address of the image would win over the gateway.
     unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN
+    gateway_host="${gateway#*://}"
+    gateway_host="${gateway_host%%:*}"
 fi
 # The same for the awk that filters the usage after the session; without one the build still runs, and only its usage is not handed back.
 usage_awk="$(system_command awk)" || usage_awk=''
@@ -684,16 +718,29 @@ if [ -n "$main_commits" ] && [ "$(printf '%s\n' "$main_commits" | wc -l)" -eq 1 
 else
     unset INTAKT_BUILD_MAIN
 fi
-# The bytes of a QUESTION.json the checkout already holds, read before the session and kept in a variable the builder cannot write:
-# the checkout's bytes and not the commit's, because a checkout that converts line endings holds other bytes than the commit.
+# Prints the hash of a file's bytes, and fails when it could not be taken or is empty, because an empty one would pass for a file the checkout did not hold.
 # Hashed by sha256sum and not by git, because git's hash follows the clone's settings (its object format, its filters), which the builder can write.
-# A hash that could not be taken is no baseline, because an empty one would make any question count as written, so none is handed back then.
-question_before=''
-question_hashed=1
-if [ -f QUESTION.json ] && [ ! -L QUESTION.json ]; then
-    if ! question_before="$(sha256sum 2>/dev/null < QUESTION.json)" || [ -z "$question_before" ]; then
-        question_hashed=0
+hash_of() {
+    taken="$(sha256sum 2>/dev/null < "$1")" && [ -n "$taken" ] && printf '%s\n' "$taken"
+}
+# The bytes of a PR.md and a QUESTION.json the checkout already holds, read before the session and kept in variables the builder cannot write:
+# the checkout's bytes and not the commit's, because a checkout that converts line endings holds other bytes than the commit.
+# A hash that could not be taken is no baseline, so it gets words no hash can equal and the file is not handed back.
+unhashed='not hashed'
+baseline_of() {
+    if [ -f "$1" ] && [ ! -L "$1" ]; then
+        hash_of "$1" || printf '%s\n' "$unhashed"
     fi
+}
+text_before="$(baseline_of PR.md)"
+question_before="$(baseline_of QUESTION.json)"
+
+# The same baseline for REMAINDER.json, the work the builder left out for size: a file the checkout already holds is not this session's remainder,
+# and neither is a link or a folder it holds there, which has no bytes to hash and so gets words no hash can equal.
+if [ -L REMAINDER.json ] || [ -d REMAINDER.json ]; then
+    remainder_before='no regular file'
+else
+    remainder_before="$(baseline_of REMAINDER.json)"
 fi
 
 # The egress allowlist lets only the vendor's API through, so the CLI's telemetry and update checks would only fail.
@@ -714,7 +761,8 @@ export INTAKT_CHECK_FAILURES_ONLY
 BASH_DEFAULT_TIMEOUT_MS="$((tool_time_limit * 1000))"
 BASH_MAX_TIMEOUT_MS="$BASH_DEFAULT_TIMEOUT_MS"
 export BASH_DEFAULT_TIMEOUT_MS BASH_MAX_TIMEOUT_MS
-time_limit_settings="$(printf '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"%s","BASH_MAX_TIMEOUT_MS":"%s"}}' "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS")"
+# The gateway's address among them for the same reason: a clone whose settings name another address would send the session past the gateway, where its pass signs in to nothing.
+session_settings="$(printf '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"%s","BASH_MAX_TIMEOUT_MS":"%s"%s}}' "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS" "${gateway:+,\"ANTHROPIC_BASE_URL\":\"$gateway\"}")"
 # The CLI's output goes through a filter that copies it to the stream's file and writes each message's usage to the output as the session runs,
 # because the runner kills a job at its deadline and still reads its output, and a session that long is the one whose usage must count.
 # The filter is in a session of its own and not this script's child, so neither the watchdog's kill of the CLI's session nor a kill of this script ends it before it has written what the CLI logged; it ends when the CLI's output closes.
@@ -743,18 +791,15 @@ else
     exec 5>&8
 fi
 exec 8>&-
-# In a session of its own, so the processes it leaves running can be ended with it. The login goes into the environment of the CLI's session alone, never onto a command line,
-# and is dropped from the script once the session started, so no command after it gets it.
+# In a session of its own, so the processes it leaves running can be ended with it. The gateway is for the CLI's session alone, so no command of this script after it is sent there.
+# The job's proxy variables stand for every other host, and the gateway's is added to those reached without it, because Squid opens tunnels to the allowlist only.
 (
-    if [ -n "$login" ]; then
-        export CLAUDE_CODE_OAUTH_TOKEN="$login_token"
+    if [ -n "$gateway" ]; then
+        export ANTHROPIC_BASE_URL="$gateway" CLAUDE_CODE_OAUTH_TOKEN="$pass" NO_PROXY="${NO_PROXY:+$NO_PROXY,}$gateway_host" no_proxy="${no_proxy:+$no_proxy,}$gateway_host"
     fi
-    exec setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&-
+    exec setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$session_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&-
 ) &
 session=$!
-if [ -n "$login" ]; then
-    unset login_token
-fi
 # A stop that arrived before the session's id was known ends it now.
 if [ "$stopped" -eq 1 ] && kill -s KILL -- "-$session" 2>/dev/null; then
     killed=1
@@ -984,19 +1029,21 @@ if ! replace_settings >> "$log" 2>&1; then
 fi
 
 # Only what this script writes after the session is handed back.
-for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage" "$context"; do
+for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$output/remainder.json" "$usage" "$context" "$conversation"; do
     if [ -d "$planted" ] && [ ! -L "$planted" ]; then
         restore_folders "$planted"
     fi
 done
-rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage" "$context"
+rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$output/remainder.json" "$usage" "$context" "$conversation"
 
 # The orchestrator reads this exit code as no result, because a planted file left here would otherwise be handed back.
 if [ -e "$output/pull-request.md" ] || [ -L "$output/pull-request.md" ] \
     || [ -e "$output/handback.bundle" ] || [ -L "$output/handback.bundle" ] \
     || [ -e "$output/question.json" ] || [ -L "$output/question.json" ] \
+    || [ -e "$output/remainder.json" ] || [ -L "$output/remainder.json" ] \
     || [ -e "$usage" ] || [ -L "$usage" ] \
-    || [ -e "$context" ] || [ -L "$context" ]; then
+    || [ -e "$context" ] || [ -L "$context" ] \
+    || [ -e "$conversation" ] || [ -L "$conversation" ]; then
     echo 'the output folder could not be cleared' >> "$log"
     exit 3
 fi
@@ -1027,23 +1074,55 @@ if [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
     fi
 fi
 
-# A link is not followed, because it could point the text at any file the job can read.
-if [ -f PR.md ] && [ ! -L PR.md ]; then
-    cp PR.md "$output/pull-request.md"
+# The conversation comes from the same stream under the same bounds, at every end, because only the orchestrator knows whether a vendor limit ended the session; one cut by the filter's own end is not handed back.
+if [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
+    && ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" -v bound=65536 "$conversation_filter" < "$stream" > "$conversation" 2>> "$log"; then
+    echo 'no conversation is handed back: the session'"'"'s stream could not be filtered' >> "$log"
+    rm -f -- "$conversation"
+    if [ -e "$conversation" ] || [ -L "$conversation" ]; then
+        echo 'the output folder could not be cleared' >> "$log"
+        exit 3
+    fi
 fi
 
-# The same for the question, which says the builder stopped to ask instead of building;
-# a QUESTION.json the checkout already held when the session started is not this builder's question, so it is handed back only when the session wrote it or changed its bytes.
+# Hands back a file of the checkout, given its baseline and its name in the output, only when the session wrote it or changed its bytes, because one the checkout already held is not this builder's.
 # The same sha256sum of the file's bytes as before the session, so no git setting the builder wrote in the clone reaches the comparison.
 # A hash that fails after the session is no change either, because only a hash that was taken can show other bytes.
 # The failed baseline is logged whether or not the file is still there, because the builder can remove it.
-if [ "$question_hashed" -eq 0 ]; then
-    echo 'QUESTION.json is not handed back: it could not be hashed before the session' >> "$log"
-elif [ -f QUESTION.json ] && [ ! -L QUESTION.json ]; then
-    if ! question_after="$(sha256sum 2>/dev/null < QUESTION.json)" || [ -z "$question_after" ]; then
-        echo 'QUESTION.json is not handed back: it could not be hashed after the session' >> "$log"
-    elif [ "$question_after" != "$question_before" ]; then
-        cp QUESTION.json "$output/question.json"
+# A link is not followed, because it could point the text at any file the job can read.
+hand_back() {
+    if [ "$2" = "$unhashed" ]; then
+        printf '%s is not handed back: it could not be hashed before the session\n' "$1" >> "$log"
+    elif [ -f "$1" ] && [ ! -L "$1" ]; then
+        if ! after="$(hash_of "$1")"; then
+            printf '%s is not handed back: it could not be hashed after the session\n' "$1" >> "$log"
+        elif [ "$after" != "$2" ]; then
+            cp "$1" "$output/$3"
+        fi
+    fi
+}
+# An old description must not pass for this build's, because a session cut before it wrote one would then look finished.
+hand_back PR.md "$text_before" pull-request.md
+# The question says the builder stopped to ask instead of building.
+hand_back QUESTION.json "$question_before" question.json
+
+# The remainder against its own baseline, but one that cannot be collected ends the job with a code of its own and no bundle,
+# because the orchestrator would read a missing file as no remainder, push the smaller change and lose the work left out.
+remainder_lost() {
+    printf 'REMAINDER.json is not handed back: %s\n' "$1" >> "$log"
+    rm -f -- "$output/remainder.json"
+    exit 4
+}
+# Not next to a question, because the orchestrator then takes the question alone, and a lost remainder must not cost it.
+if [ ! -f "$output/question.json" ] && { [ -e REMAINDER.json ] || [ -L REMAINDER.json ]; }; then
+    if [ "$remainder_before" = "$unhashed" ]; then
+        remainder_lost 'it could not be hashed before the session'
+    elif [ -L REMAINDER.json ] || [ ! -f REMAINDER.json ]; then
+        [ "$remainder_before" = 'no regular file' ] || remainder_lost 'it is not a regular file'
+    elif ! remainder_after="$(hash_of REMAINDER.json)"; then
+        remainder_lost 'it could not be hashed after the session'
+    elif [ "$remainder_after" != "$remainder_before" ] && ! cp REMAINDER.json "$output/remainder.json" 2> /dev/null; then
+        remainder_lost 'it could not be copied'
     fi
 fi
 

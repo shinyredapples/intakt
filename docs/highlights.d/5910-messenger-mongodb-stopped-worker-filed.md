@@ -1,0 +1,2 @@
+## Found in the beta
+| Messenger, MongoDB transport: a worker that stops in the middle of a batch fetched with `--fetch-size` hides the rest of the batch until `redeliver_timeout` | in progress | #5213 (part #5910), `upstream/messenger-mongodb-stopped-worker-hides-fetched-batch/` | filed as pull request `symfony/symfony#69520` against `8.3` on 2026-12-15, waiting for the upstream review; the follow-up for MongoDB to `symfony/symfony#68358` (Doctrine); Intakt uses the Doctrine transport, so nothing changes in it |

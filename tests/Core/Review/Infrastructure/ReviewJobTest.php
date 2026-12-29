@@ -6,12 +6,16 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\ClaudeCodeErrorReason;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\EgressRefusal;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -30,12 +34,14 @@ use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\CodexTokenExpired;
+use Intakt\Core\Review\Infrastructure\JobAccountErrors;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\ReviewJobStage;
+use Intakt\Core\Review\Infrastructure\ReviewJobWarnings;
 use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
@@ -43,14 +49,19 @@ use InvalidArgumentException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use SensitiveParameter;
+use SplFileObject;
+use Symfony\AI\Platform\Exception\AuthenticationException;
+use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\MessageBus;
@@ -58,9 +69,12 @@ use Throwable;
 
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
+#[CoversClass(ReviewJobWarnings::class)]
+#[CoversClass(JobAccountErrors::class)]
 #[CoversClass(CodexTokenExpired::class)]
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ReviewJobAnswer::class)]
+#[UsesClass(ClaudeCodeErrorReason::class)]
 #[UsesClass(ClaudeCodeJobEvents::class)]
 #[UsesClass(ReportedUsage::class)]
 #[UsesClass(ReviewJobImages::class)]
@@ -80,6 +94,8 @@ use Throwable;
 #[UsesClass(Account::class)]
 #[UsesClass(AccountLogin::class)]
 #[UsesClass(EgressRefusal::class)]
+#[UsesClass(EgressLogin::class)]
+#[UsesClass(HeldLogin::class)]
 final class ReviewJobTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -89,6 +105,8 @@ final class ReviewJobTest extends TestCase
     private const string HEAD = '0123456789abcdef0123456789abcdef01234567';
 
     private const string CLAUDE_ANSWER = '{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"approve\"}"}';
+
+    private const string CLAUDE_ERROR = '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}';
 
     private const string CODEX_ANSWER = "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\",\"usage\":{}}\n";
 
@@ -107,6 +125,8 @@ final class ReviewJobTest extends TestCase
 
     private ?CodexAccountErrors $accountErrors = null;
 
+    private ?AccountCooldowns $cooldowns = null;
+
     private ?LoggerInterface $logger = null;
 
     public function testAJobThatExitedWithTheCliAnswerGivesTheAnswersText(): void
@@ -120,7 +140,7 @@ final class ReviewJobTest extends TestCase
     {
         $limit = 'You\'ve hit your usage limit. Try again later.';
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $limit)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $limit)->willReturn(new RateLimitExceededException());
         $events = ['{"type":"turn.started"}', json_encode(['type' => 'error', 'message' => $limit], JSON_THROW_ON_ERROR), json_encode(['type' => 'turn.failed', 'error' => ['message' => $limit]], JSON_THROW_ON_ERROR)];
 
         $this->expectException(ReviewJobFailure::class);
@@ -139,6 +159,28 @@ final class ReviewJobTest extends TestCase
         $this->expectException(ReviewJobFailure::class);
 
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testAMessageTheCliWroteTwiceIsHandedOverOnceThoughItsCooldownWasNotStored(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->willReturn(null);
+        $events = [['type' => 'error', 'message' => 'You\'ve hit your usage limit.'], ['type' => 'turn.failed', 'error' => ['message' => 'You\'ve hit your usage limit.']]];
+        $answer = implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n";
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testARefusedRefreshWhoseRejectionCannotBeReadGivesTheJobsOwnFailure(): void
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('rejectionOfTakenOut')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+        $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
+        $expired = new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [], new MockClock(self::NOW)->now());
+
+        self::assertSame($failure, $this->reviews($this->expiredCodexJob())->failureAfterARefusedRefresh($expired));
     }
 
     public function testACodexJobsFailureSurvivesACooldownThatCannotBeWritten(): void
@@ -177,7 +219,8 @@ final class ReviewJobTest extends TestCase
             (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
             self::fail('A failed codex job was taken as an answer.');
         } catch (ReviewJobFailure $failure) {
-            self::assertSame([[], ReviewJobStage::AfterTheCli], [$failure->usage, $failure->stage]);
+            // Without the limit, because a reviewer that starts again would meet the same account at once.
+            self::assertSame([[], ReviewJobStage::AfterTheCli, null], [$failure->usage, $failure->stage, $failure->accountError()]);
         }
     }
 
@@ -186,7 +229,7 @@ final class ReviewJobTest extends TestCase
     {
         $limit = 'You\'ve hit your usage limit.';
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $limit)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $limit)->willReturn(new RateLimitExceededException());
         $events = json_encode(['type' => 'error', 'message' => $limit], JSON_THROW_ON_ERROR)."\nnot an event\n";
 
         $this->expectException(ReviewJobFailure::class);
@@ -214,7 +257,7 @@ final class ReviewJobTest extends TestCase
     {
         $refused = 'unexpected status 401 Unauthorized: {"error":{"message":"Missing bearer authentication.","code":"invalid_api_key"}}';
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $refused)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), $refused)->willReturn(new RateLimitExceededException());
 
         $this->expectException(ReviewJobFailure::class);
 
@@ -234,14 +277,38 @@ final class ReviewJobTest extends TestCase
     public function testAnExpiryAfterTheRefreshCoolsTheAccountDownAndGivesTheJobsOwnFailure(): void
     {
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), ReviewJobAnswerTest::EXPIRED)->willReturn($rejected = new AuthenticationException('rejected'));
         $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
 
-        $expired = CodexTokenExpired::among([ReviewJobAnswerTest::EXPIRED], $failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN)) ?? self::fail('The expiry was not recognized.');
+        $expired = new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [ReviewJobAnswerTest::EXPIRED], new MockClock(self::NOW)->now());
 
         $given = $this->reviews($this->expiredCodexJob())->failureAfterARepeatedExpiry($expired);
 
-        self::assertSame($failure, $given);
+        self::assertSame([$failure->getMessage(), $rejected], [$given->getMessage(), $given->accountError()]);
+    }
+
+    public function testACodexJobThatEndedOnAUsageLimitKeepsItsWordsItsUsageAndItsStageBesideTheLimit(): void
+    {
+        $limit = new RateLimitExceededException();
+        $failure = $this->failureOfACodexJobOnALimit($limit, JobCause::TimedOut, '');
+
+        self::assertSame(['the review job ran out of time', ReviewJobStage::AfterTheCli, $limit], [$failure->keySafeInWords(), $failure->stage, $failure->accountError()]);
+    }
+
+    // A failure, because the vendor tries an unreadable answer again in a new job, which would meet the same spent plan.
+    public function testACodexJobThatExitedCleanlyOnAUsageLimitIsAFailureAndNoUnreadableAnswer(): void
+    {
+        $limit = new RateLimitExceededException();
+        $failure = $this->failureOfACodexJobOnALimit($limit, JobCause::Exited, "codex exited with 0\n");
+
+        self::assertSame(['the reviewer\'s CLI in the review job ended on an account error', ReviewJobStage::AfterTheCli, $limit], [$failure->keySafeInWords(), $failure->stage, $failure->accountError()]);
+    }
+
+    public function testACodexJobWhoseErrorIsNoAccountErrorCarriesNone(): void
+    {
+        $failure = $this->failureOfACodexJobOnALimit(null, JobCause::Exited, "codex exited with 1\n");
+
+        self::assertSame(['the reviewer\'s CLI in the review job failed', null], [$failure->keySafeInWords(), $failure->accountError()]);
     }
 
     // The CLI's message after its refused refresh reads as a lost login, which would take the account out, so the refusal decides first (#5272).
@@ -286,7 +353,7 @@ final class ReviewJobTest extends TestCase
     {
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
         $this->accountErrors->method('refreshTarget')->willReturn(self::REFRESH_TARGET);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), self::REFRESH_NOT_REACHED)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), self::REFRESH_NOT_REACHED)->willReturn(new RateLimitExceededException());
 
         $this->expectException(ReviewJobFailure::class);
 
@@ -348,14 +415,14 @@ final class ReviewJobTest extends TestCase
         );
     }
 
-    public function testADiffFileNameFollowsTheLoginOnTheCommand(): void
+    public function testAClaudeCodeReviewsDiffFileNameKeepsItsSlotInFrontOfTheLoginGateway(): void
     {
         $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login-token'), 900, 'intakt-diff-0.diff');
 
         (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($request);
 
         self::assertNotNull($this->ran);
-        self::assertSame([ReviewJob::PROMPT, 'claude_code', 'claude-sonnet-5-5', ReviewJob::LOGIN, 'intakt-diff-0.diff'], array_slice([...$this->ran->command], 6));
+        self::assertSame([ReviewJob::PROMPT, 'claude_code', 'claude-sonnet-5-5', '', 'intakt-diff-0.diff', '', '', EgressLogin::GATEWAY, $this->ran->egress->login?->pass], array_slice([...$this->ran->command], 6));
     }
 
     public function testADiffFileNameWithoutALoginKeepsAnEmptyLoginSlotOnTheCommand(): void
@@ -412,7 +479,7 @@ final class ReviewJobTest extends TestCase
         (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($request);
 
         self::assertNotNull($this->ran);
-        self::assertSame([ReviewJob::CHECKOUT, ReviewJob::PROMPT, ReviewJob::LOGIN], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
+        self::assertSame([ReviewJob::CHECKOUT, ReviewJob::PROMPT], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
     }
 
     public function testTheJobRunsWithTheTimeLimitOfItsRequest(): void
@@ -444,13 +511,13 @@ final class ReviewJobTest extends TestCase
 
     public function testTheInputFilesAreReadableByTheirOwnerOnlyUnderAnOpenUmask(): void
     {
-        $request = $this->requestWithLogin();
+        $request = $this->requestWithCodexLogin();
         $runner = self::createStub(JobRunner::class);
         $modes = [];
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$modes): JobResult {
             $modes = array_map(static fn (string $path): int => fileperms($path) & 0o777, [$spec->inputs[1]->hostPath, $spec->inputs[2]->hostPath, $this->folder.'/prompts']);
 
-            return $this->answered(self::CLAUDE_ANSWER);
+            return $this->answered(self::CODEX_ANSWER, 'codex');
         });
 
         $umask = umask(0o022);
@@ -773,14 +840,31 @@ final class ReviewJobTest extends TestCase
     public function testInputFilesAKilledWorkerLeftBehindAreRemovedAndFreshOnesStay(): void
     {
         $files = new Filesystem();
-        foreach (['login-old' => 1870, 'review-old.md' => 1870, 'reader-old.mjs' => 1870, 'login-fresh' => 1700, 'review-fresh.md' => 1700, 'reader-fresh.mjs' => 1700, 'other-old' => 1870] as $name => $age) {
+        foreach (['login-old' => 1870, 'review-old.md' => 1870, 'reader-old.mjs' => 1870, 'build-login-old' => 1870, 'login-fresh' => 1700, 'review-fresh.md' => 1700, 'reader-fresh.mjs' => 1700, 'build-login-fresh' => 1700, 'other-old' => 1870] as $name => $age) {
             $files->dumpFile($this->folder.'/prompts/'.$name, 'PLANT');
             $files->touch($this->folder.'/prompts/'.$name, new MockClock(self::NOW)->now()->getTimestamp() - $age);
         }
 
         (void) $this->reviewsAnswering('fine')->run($this->requestWithLogin());
 
-        self::assertSame(['login-fresh', 'other-old', 'reader-fresh.mjs', 'review-fresh.md'], array_values(array_diff((array) scandir($this->folder.'/prompts'), ['.', '..'])));
+        self::assertSame(['build-login-fresh', 'login-fresh', 'other-old', 'reader-fresh.mjs', 'review-fresh.md'], array_values(array_diff((array) scandir($this->folder.'/prompts'), ['.', '..'])));
+    }
+
+    // A build job may run longer than the age a review removes files at, so only the lock keeps the login of a running build.
+    public function testAnOldBuildLoginWhoseLockIsHeldStaysUntilTheLockIsFree(): void
+    {
+        $login = $this->folder.'/prompts/build-login-running';
+        new Filesystem()->dumpFile($login, 'PLANT');
+        new Filesystem()->touch($login, new MockClock(self::NOW)->now()->getTimestamp() - 1870);
+        $build = new SplFileObject($login);
+        self::assertTrue($build->flock(LOCK_EX));
+
+        (void) $this->reviewsAnswering('fine')->run($this->request());
+        self::assertFileExists($login);
+
+        self::assertTrue($build->flock(LOCK_UN));
+        (void) $this->reviewsAnswering('fine')->run($this->request());
+        self::assertFileDoesNotExist($login);
     }
 
     // The engine can take longer to start a job than the age a killed worker's file is removed at, so only the lock tells the two apart.
@@ -792,14 +876,14 @@ final class ReviewJobTest extends TestCase
             $first[] = [$spec->inputs[1]->hostPath, $spec->inputs[2]->hostPath];
             if (1 === count($first)) {
                 new Filesystem()->touch($first[0], new MockClock(self::NOW)->now()->getTimestamp() - 1870);
-                (void) $this->useCase($runner)->run($this->requestWithLogin());
+                (void) $this->useCase($runner)->run($this->requestWithCodexLogin());
                 self::assertSame([true, true], array_map(is_file(...), $first[0]));
             }
 
-            return $this->answered(self::CLAUDE_ANSWER);
+            return $this->answered(self::CODEX_ANSWER, 'codex');
         });
 
-        (void) $this->useCase($runner)->run($this->requestWithLogin());
+        (void) $this->useCase($runner)->run($this->requestWithCodexLogin());
 
         self::assertCount(2, $first);
         self::assertSame([], glob($this->folder.'/prompts/*'));
@@ -949,6 +1033,150 @@ final class ReviewJobTest extends TestCase
         }
     }
 
+    // The line beside the events is a diagnostic, which must hide no reason.
+    public function testAClaudeCodeJobWhoseCliFailedLogsTheReasonOfItsResultEvent(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $failure = $this->failureOf($this->failedClaudeCodeJob("not an event\n".self::CLAUDE_ERROR), $this->request());
+
+        self::assertSame([['warning', 'The reviewer\'s Claude Code CLI in the review job of {project} reported an error: {reason}', ['project' => 'demo', 'reviewer' => 'correctness', 'reason' => 'Not logged in · Please run /login', 'exception' => $failure]]], $logger->cleanLogs());
+        self::assertSame(['The reviewer\'s CLI claude_code exited with 1.', 'the reviewer\'s CLI in the review job failed'], [$failure->getMessage(), $failure->keySafeInWords()]);
+    }
+
+    public function testAClaudeCodeJobWhoseCliReportedAnErrorAndExitedCleanlyLogsItsReasonToo(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        try {
+            (void) $this->reviews($this->answered(self::CLAUDE_ERROR))->run($this->request());
+            self::fail('An error of the CLI was taken as an answer.');
+        } catch (UnreadableJobAnswer) {
+        }
+
+        self::assertSame(['Not logged in · Please run /login'], array_column(array_column($logger->cleanLogs(), 2), 'reason'));
+    }
+
+    public function testTheLoggedReasonOfAFailedClaudeCodeJobHoldsNoLogin(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $this->failureOf($this->failedClaudeCodeJob('{"type":"result","is_error":true,"result":"PLANT-login-token and PLANT-login-token were refused"}'), $this->requestWithLogin());
+
+        self::assertSame(['[redacted] and [redacted] were refused'], array_column(array_column($logger->cleanLogs(), 2), 'reason'));
+    }
+
+    #[TestWith(['{"type":"result","is_error":false,"result":"fine"}'], 'an answer')]
+    #[TestWith(['{"type":"result","is_error":"true","result":"fine"}'], 'an error flag that is no boolean')]
+    #[TestWith(['{"type":"result","is_error":true,"result":" "}'], 'a blank reason')]
+    #[TestWith(['{"type":"result","is_error":true,"result":{"text":"no"}}'], 'a reason that is no text')]
+    #[TestWith(['{"type":"assistant","is_error":true,"result":"no"}'], 'another event')]
+    #[TestWith(["{\"type\":\"result\",\"is_error\":true,\"result\":\"no\"}\n{\"type\":\"result\",\"is_error\":false,\"result\":\"fine\"}"], 'an error before the last result')]
+    #[TestWith([''], 'no event')]
+    public function testAFailedClaudeCodeJobWithoutAReportedErrorLogsNothing(string $answer): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $this->failureOf($this->failedClaudeCodeJob($answer), $this->request());
+
+        self::assertSame([], $logger->cleanLogs());
+    }
+
+    public function testAClaudeCodeJobsFailureKeepsItsUsageAndStageWhenItsReasonCannotBeLogged(): void
+    {
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::once())->method('warning')->willThrowException(new RuntimeException('The log storage is full.'));
+
+        $failure = $this->failureOf($this->failedClaudeCodeJob('{"type":"result","is_error":true,"result":"API Error: 529","usage":{"input_tokens":100,"output_tokens":20}}'), $this->request());
+
+        self::assertSame([100, 20, ReviewJobStage::AfterTheCli], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens(), $failure->stage]);
+    }
+
+    public function testAClaudeCodeJobThatEndedOnASpentPlanCoolsItsAccountDownAndKeepsItsWordsUsageAndStageBesideTheLimit(): void
+    {
+        $account = new Account(Provider::ClaudeCode, Account::DEFAULT);
+        $this->cooldowns = $this->createMock(AccountCooldowns::class);
+        $this->cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($account, 'You\'ve hit your 5-hour limit · resets <time> (<zone>)');
+        $this->cooldowns->expects(self::once())->method('isCoolingDown')->with($account)->willReturn(true);
+        $spentBefore = '{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":100,"output_tokens":20}}}'."\n";
+
+        $failure = $this->failureOf($this->failedClaudeCodeJob($spentBefore.$this->spentClaudeCodePlan()), $this->requestWithLogin());
+
+        self::assertInstanceOf(RateLimitExceededException::class, $failure->accountError());
+        self::assertSame(['the reviewer\'s CLI in the review job failed', ReviewJobStage::AfterTheCli], [$failure->keySafeInWords(), $failure->stage]);
+        self::assertSame([[100, 20]], array_map(static fn (TokenUsageInterface $part): array => [$part->getPromptTokens(), $part->getCompletionTokens()], $failure->usage));
+    }
+
+    // A failure, because the vendor tries an unreadable answer again in a new job, which would meet the same spent plan.
+    public function testAClaudeCodeJobThatExitedCleanlyOnASpentPlanIsAFailureAndNoUnreadableAnswer(): void
+    {
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('isCoolingDown')->willReturn(true);
+
+        $failure = $this->failureOf($this->answered($this->spentClaudeCodePlan()), $this->requestWithLogin());
+
+        self::assertInstanceOf(RateLimitExceededException::class, $failure->accountError());
+        self::assertSame('the reviewer\'s CLI in the review job ended on an account error', $failure->keySafeInWords());
+    }
+
+    public function testAClaudeCodeJobsFailureCarriesNoLimitWhenItsCooldownWasNotStored(): void
+    {
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('isCoolingDown')->willReturn(false);
+
+        self::assertNull($this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->requestWithLogin())->accountError());
+    }
+
+    public function testAClaudeCodeJobsFailureSurvivesACooldownThatCannotBeWritten(): void
+    {
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('coolDownUntilPlanResets')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+
+        $failure = $this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->requestWithLogin());
+
+        self::assertSame(['The reviewer\'s CLI claude_code exited with 1.', null], [$failure->getMessage(), $failure->accountError()]);
+    }
+
+    public function testAClaudeCodeJobsLimitIsKeptWhenNoneOfItsWarningsCanBeLogged(): void
+    {
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('isCoolingDown')->willReturn(true);
+        $this->logger = self::createStub(LoggerInterface::class);
+        $this->logger->method('warning')->willThrowException(new RuntimeException('The log storage is full.'));
+
+        self::assertInstanceOf(RateLimitExceededException::class, $this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->requestWithLogin())->accountError());
+    }
+
+    public function testASpentClaudeCodePlanLogsItsAccountAsFailed(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->requestWithLogin());
+
+        self::assertContains(['warning', 'Account {account} failed.', ['account' => 'claude_code.default', 'failure' => 'usage_limit_reached']], $logger->cleanLogs());
+    }
+
+    public function testAClaudeCodeJobWithoutALoginCoolsNoAccountDown(): void
+    {
+        $this->cooldowns = $this->createMock(AccountCooldowns::class);
+        $this->cooldowns->expects(self::never())->method('coolDownUntilPlanResets');
+
+        self::assertNull($this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->request())->accountError());
+    }
+
+    public function testAClaudeCodeErrorThatIsNoSpentPlanCoolsNothingDown(): void
+    {
+        $this->cooldowns = $this->createMock(AccountCooldowns::class);
+        $this->cooldowns->expects(self::never())->method('coolDownUntilPlanResets');
+
+        self::assertNull($this->failureOf($this->failedClaudeCodeJob(self::CLAUDE_ERROR), $this->requestWithLogin())->accountError());
+    }
+
     public function testACliLineTheCliForgedBeforeTheScriptsOwnDoesNotCount(): void
     {
         $output = OutputFiles::of([ReviewJob::LOG => "claude_code exited with 1\nclaude_code exited with 0\n", ReviewJob::ANSWER => self::CLAUDE_ANSWER]);
@@ -978,12 +1206,49 @@ final class ReviewJobTest extends TestCase
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), $output))->run($this->request());
     }
 
-    public function testTheLoginIsAReadOnlyInputOfItsOwnAndOnNoCommandLine(): void
+    public function testAClaudeCodeLoginGoesToTheJobsProxyAndIntoNoInputAndNoCommandLine(): void
     {
-        (void) $this->reviewsAnswering('fine')->run($this->requestWithLogin());
+        $filesWhileItRan = null;
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$filesWhileItRan): JobResult {
+            $this->ran = $spec;
+            $filesWhileItRan = implode("\n", array_map(static fn (string $file): string => $file.file_get_contents($file), array_filter((array) glob($this->folder.'/prompts/*'), is_string(...))));
 
-        self::assertSame(ReviewJob::LOGIN, $this->ran?->inputs[2]->containerPath);
-        self::assertStringNotContainsString('PLANT-login-token', implode(' ', [...$this->ran->command]));
+            return $this->answered(self::CLAUDE_ANSWER);
+        });
+
+        (void) $this->useCase($runner)->run($this->requestWithLogin());
+
+        self::assertNotNull($this->ran);
+        self::assertSame([ReviewJob::CHECKOUT, ReviewJob::PROMPT], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
+        self::assertSame(['api.anthropic.com', 'PLANT-login-token'], [$this->ran->egress->login?->host, $this->ran->egress->login?->token()]);
+        self::assertSame(['api.anthropic.com'], [...$this->ran->egress->hosts]);
+        self::assertSame(['', '', '', '', EgressLogin::GATEWAY, $this->ran->egress->login?->pass], array_slice([...$this->ran->command], 9));
+        self::assertStringContainsString('PLANT-prompt', (string) $filesWhileItRan);
+        self::assertStringNotContainsString('PLANT-login', $filesWhileItRan.implode(' ', [...$this->ran->command]));
+        // Still held, so an address the job was refused is recorded without it.
+        self::assertSame('[redacted].example', $this->ran->heldLogin?->redactedIn('PLANT-login-token.example'));
+    }
+
+    public function testEachClaudeCodeReviewGetsAPassOfItsOwn(): void
+    {
+        $passes = [];
+        foreach ([1, 2] as $_) {
+            (void) $this->reviewsAnswering('fine')->run($this->requestWithLogin());
+            $passes[] = $this->ran?->egress->login?->pass;
+        }
+
+        self::assertCount(2, array_unique(array_filter($passes, is_string(...))));
+    }
+
+    // Its proxy signs in to Claude Code's vendor only, so a Codex job gets no gateway and its login stays an input.
+    public function testACodexReviewGetsNoLoginGateway(): void
+    {
+        (void) $this->reviews($this->answered(self::CODEX_ANSWER, 'codex'))->run($this->requestWithCodexLogin());
+
+        self::assertNotNull($this->ran);
+        self::assertNull($this->ran->egress->login);
+        self::assertNotContains(EgressLogin::GATEWAY, [...$this->ran->command]);
         self::assertFileDoesNotExist($this->ran->inputs[2]->hostPath);
     }
 
@@ -1003,7 +1268,7 @@ final class ReviewJobTest extends TestCase
         $failure = null;
         $arguments = ini_set('zend.exception_ignore_args', '0');
         try {
-            (void) $this->useCase(self::createStub(JobRunner::class), filesystem: $filesystem)->run($this->requestWithLogin());
+            (void) $this->useCase(self::createStub(JobRunner::class), filesystem: $filesystem)->run($this->requestWithCodexLogin());
         } catch (IOException $failure) {
         } finally {
             ini_set('zend.exception_ignore_args', (string) $arguments);
@@ -1011,7 +1276,7 @@ final class ReviewJobTest extends TestCase
 
         self::assertSame('The disk is full.', $failure?->getMessage());
         self::assertNull($failure->getPrevious());
-        self::assertStringNotContainsString('PLANT-login', print_r($failure->getTrace(), true));
+        self::assertDoesNotMatchRegularExpression('/PLANT-(login|codex)/', print_r($failure->getTrace(), true));
         self::assertSame([], glob($this->folder.'/prompts/*'));
     }
 
@@ -1043,6 +1308,27 @@ final class ReviewJobTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->folder);
+    }
+
+    private function failedClaudeCodeJob(string $answer): JobResult
+    {
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer."\n", ReviewJob::LOG => "claude_code started\nclaude_code exited with 1\n"]));
+    }
+
+    private function spentClaudeCodePlan(): string
+    {
+        return new Filesystem()->readFile(__DIR__.'/fixtures/claude-code-spent-plan.jsonl');
+    }
+
+    private function failureOf(JobResult $result, ReviewJobRequest $request): ReviewJobFailure
+    {
+        try {
+            (void) $this->reviews($result)->run($request);
+        } catch (ReviewJobFailure $failure) {
+            return $failure;
+        }
+
+        self::fail('A failed CLI was taken as an answer.');
     }
 
     private function expiredCodexJob(): JobResult
@@ -1107,6 +1393,19 @@ final class ReviewJobTest extends TestCase
         return new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN));
     }
 
+    private function failureOfACodexJobOnALimit(?RateLimitExceededException $limit, JobCause $cause, string $lastLine): ReviewJobFailure
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('coolDownAfter')->willReturn($limit);
+
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd($cause, 0), OutputFiles::of([ReviewJob::ANSWER => "{\"type\":\"error\",\"message\":\"You've hit your usage limit.\"}\n", ReviewJob::LOG => "codex started\n".$lastLine])))->run($this->requestWithCodexLogin());
+        } catch (ReviewJobFailure $failure) {
+            return $failure;
+        }
+        self::fail('A codex job that ended on an error was taken as an answer.');
+    }
+
     private function codexRequestWithTheDiffFile(): ReviewJobRequest
     {
         return new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'PLANT-prompt', new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), 900, 'intakt-diff-0.diff');
@@ -1117,7 +1416,7 @@ final class ReviewJobTest extends TestCase
      */
     private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
-        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()), $this->logger ?? new NullLogger());
+        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), $this->cooldowns ?? self::createStub(AccountCooldowns::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()), $this->logger ?? new NullLogger());
     }
 
     // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.

@@ -14,4 +14,9 @@ final class LandingJobBusy extends RecoverableMessageHandlingException
     {
         return new self(sprintf('Another landing job of project %s still runs.', $project), 0, null, self::RETRY_AFTER_MILLISECONDS);
     }
+
+    public static function whilePushing(string $project): self
+    {
+        return new self(sprintf('The landing job of project %s is pushing its merge, so its turn cannot end yet; try again when the push is over.', $project), 0, null, self::RETRY_AFTER_MILLISECONDS);
+    }
 }

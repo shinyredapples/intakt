@@ -29,6 +29,8 @@ use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlerts;
+use Intakt\Core\Maintainer\Contract\StalledBlockers;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
@@ -79,6 +81,8 @@ final class LiveWaitingPageTest extends KernelTestCase
     private LockFactory $locks;
 
     private SteppedMarks $marks;
+
+    private DashboardLedger $ledger;
 
     /** @var list<object> */
     private array $handedOn = [];
@@ -173,6 +177,23 @@ final class LiveWaitingPageTest extends KernelTestCase
         $this->pageOn($live)->publishTheWaitingPage();
 
         self::assertSame([0, 1], $this->waitingItemsOfEachPush());
+    }
+
+    // Both rows come after the holder's read took its rows, so only the read after the mark can show them.
+    public function testARoundThatStartsAndAJudgesCallThatArrivesDuringTheReadAreBothInTheLastPagePublished(): void
+    {
+        $this->ledger->startRoundOf('feat/a', 'round-a', 1);
+        $secondWorker = $this->pageOn($this->live);
+        $this->ledger->afterTheNextReadOfKinds(static function (DashboardLedger $ledger) use ($secondWorker): void {
+            $ledger->startRoundOf('feat/b', 'round-b', 1);
+            $secondWorker->publishTheWaitingPage();
+            $ledger->judgeRound('round-a');
+            $secondWorker->publishTheWaitingPage();
+        });
+
+        $this->pageOn($this->live)->publishTheWaitingPage();
+
+        self::assertSame([['feat/a of alpha is in review, round 1'], ['feat/b of alpha is in review, round 1']], $this->meanwhileLinesOfEachPush());
     }
 
     // The other worker shows the notice while the lock is free, so the holder's own last push no longer says what the open pages show, and the page without the notice must be pushed again.
@@ -360,6 +381,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         $this->log = new BufferingLogger();
         $this->locks = new LockFactory(new InMemoryStore());
         $this->marks = new SteppedMarks();
+        $this->ledger = new DashboardLedger();
     }
 
     private function changingDuringPushes(int $changes): LiveUpdates
@@ -405,6 +427,12 @@ final class LiveWaitingPageTest extends KernelTestCase
         return array_map(static fn (LiveEvent $event): int => new Crawler($event->turboStream)->filter('.wait-item')->count(), $this->live->events);
     }
 
+    /** @return list<list<string>> */
+    private function meanwhileLinesOfEachPush(): array
+    {
+        return array_map(static fn (LiveEvent $event): array => new Crawler($event->turboStream)->filter('turbo-stream[target="waiting-side"] template li a')->each(static fn (Crawler $line): string => $line->text()), $this->live->events);
+    }
+
     /** @return array<array{}|array{mixed, mixed}> */
     private function logged(): array
     {
@@ -423,8 +451,8 @@ final class LiveWaitingPageTest extends KernelTestCase
 
             return $this->queueTakesMessages ? new Envelope($message) : throw new RuntimeException('The queue is down.');
         });
-        $pages = new LedgerReviewPages($clock, new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
+        $pages = new LedgerReviewPages($clock, $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
 
-        return new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks(new DashboardLedger()), $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log, $this->marks, $commands);
+        return new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks($this->ledger), $pages, $clock, [], self::createStub(StalledBlockers::class), self::createStub(AdvisoryAlerts::class)), $twig, $live, $this->locks, $clock, $this->log, $this->marks, $commands);
     }
 }

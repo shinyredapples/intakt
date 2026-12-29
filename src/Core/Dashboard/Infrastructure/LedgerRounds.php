@@ -464,8 +464,11 @@ final class LedgerRounds
     private function cardOn(array $rounds): Review
     {
         $timeline = $this->timelineOf($rounds);
+        $latest = array_last($rounds);
+        $pullRequest = $this->closedAfter($latest);
+        $status = $pullRequest->statusOfACard(fn (): ?ReviewStatus => $this->statusOf($latest, $timeline));
 
-        return new Review(array_map($this->placedForTheCard(...), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
+        return new Review(array_map($this->placedForTheCard(...), $rounds), $timeline, $status, $pullRequest);
     }
 
     // A spelling other than its canonical form, kept apart from rounds of its pull request, is history only, because storage numbers every new round of that pull request on the canonical row.

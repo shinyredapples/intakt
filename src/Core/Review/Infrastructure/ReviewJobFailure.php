@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Override;
 use RuntimeException;
+use Symfony\AI\Platform\Exception\AuthenticationException;
+use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 
 // The reviewer gave no answer, so a caller treats it as a failed reviewer, never as an approval.
@@ -23,6 +26,7 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
         // What the CLI reported before it failed, because those tokens were spent all the same; empty when it reported none or never ran.
         public readonly array $usage = [],
         public readonly ReviewJobStage $stage = ReviewJobStage::BeforeTheCli,
+        private readonly RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null $accountError = null,
     ) {
         parent::__construct($message);
     }
@@ -98,9 +102,23 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
         return new self(sprintf('The reviewer\'s CLI %s exited with %d.', $provider->value, $status), 'the reviewer\'s CLI in the review job failed', $usage, ReviewJobStage::AfterTheCli);
     }
 
+    // With the usage and stage the job ended with, because they settle the call whatever the account does next. An unreadable answer becomes a failure, because the vendor would try it again in a new job on the same account.
+    public static function onAccountError(self|UnreadableJobAnswer $ended, RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown $error): self
+    {
+        $inWords = $ended instanceof self ? $ended->inWords : 'the reviewer\'s CLI in the review job ended on an account error';
+
+        return new self($ended->getMessage(), $inWords, $ended->usage, $ended->stage, $error);
+    }
+
     #[Override]
     public function keySafeInWords(): string
     {
         return $this->inWords;
+    }
+
+    #[Override]
+    public function accountError(): RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null
+    {
+        return $this->accountError;
     }
 }

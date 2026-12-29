@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job\Contract;
 
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobRefused;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(JobEgress::class)]
 #[CoversClass(JobRefused::class)]
+#[UsesClass(EgressLogin::class)]
 final class JobEgressTest extends TestCase
 {
     public function testNoneHasNoHost(): void
@@ -79,6 +83,33 @@ final class JobEgressTest extends TestCase
         $this->expectExceptionObject(JobRefused::forEgressHost($host));
 
         JobEgress::to(new EgressHosts($host));
+    }
+
+    public function testALoginForAnAllowlistedHostKeepsTheAllowlistAsItIs(): void
+    {
+        $login = new EgressLogin('api.vendor.example', 'dummy login');
+
+        $egress = JobEgress::to(new EgressHosts('repo.packagist.org', 'api.vendor.example'))->signedInWith($login);
+
+        self::assertSame($login, $egress->login);
+        self::assertSame(['repo.packagist.org', 'api.vendor.example'], [...$egress->hosts]);
+    }
+
+    #[TestWith(['api.other.example'], 'another host')]
+    #[TestWith(['vendor.example'], 'the parent of an allowlisted host')]
+    #[TestWith(['API.vendor.example'], 'another spelling')]
+    public function testALoginForAHostOutsideTheAllowlistIsRefused(string $host): void
+    {
+        $this->expectExceptionObject(JobRefused::forLoginHost($host));
+
+        JobEgress::to(new EgressHosts('api.vendor.example'))->signedInWith(new EgressLogin($host, 'dummy login'));
+    }
+
+    public function testAJobWithoutNetworkTakesNoLogin(): void
+    {
+        $this->expectExceptionObject(JobRefused::forLoginHost('api.vendor.example'));
+
+        JobEgress::none()->signedInWith(new EgressLogin('api.vendor.example', 'dummy login'));
     }
 
     // Three labels of 63 characters and a top-level domain of three letters, so the fourth label alone sets the length.

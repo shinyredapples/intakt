@@ -12,6 +12,11 @@ enum LedgerEventKind: string
     case ReviewerFailed = 'reviewer_failed';
     case ReviewerBlocked = 'reviewer_blocked';
     case CatchUpOwed = 'catch_up_owed';
+    case CatchUpDue = 'catch_up_due';
+    case CatchUpEnded = 'catch_up_ended';
+    case CatchUpRunRequested = 'catch_up_run_requested';
+    case CatchUpTaskSettled = 'catch_up_task_settled';
+    case CatchUpTaskUnfiled = 'catch_up_task_unfiled';
     case StreamingFellBack = 'streaming_fell_back';
     case JudgeDone = 'judge_done';
     case UsageRecorded = 'usage_recorded';
@@ -90,15 +95,35 @@ enum LedgerEventKind: string
     case StartedOnExpiringRoom = 'started_on_expiring_room';
     case CiStartHandedOver = 'ci_start_handed_over';
     case ReviewCyclesHandedOver = 'review_cycles_handed_over';
+    case HeadSized = 'head_sized';
+    case HeadSplitRequested = 'head_split_requested';
     case RedCiSentBack = 'red_ci_sent_back';
+    case BlockerMergeHandedOver = 'blocker_merge_handed_over';
     case HeadConflictsWithMain = 'head_conflicts_with_main';
     case HeadReopened = 'head_reopened';
     case OwnerFindingsPublished = 'owner_findings_published';
     case OwnerApprovedHead = 'owner_approved_head';
+    case OwnerSentBackHead = 'owner_sent_back_head';
+    case OwnerApprovalsVoided = 'owner_approvals_voided';
     case LandingSlotTaken = 'landing_slot_taken';
+    // No longer written since a landing moves main (HeadLanded), but kept because stored rows carry it.
     case LandingHandedOff = 'landing_handed_off';
     case LandingSlotReleased = 'landing_slot_released';
     case MainCheckMeasured = 'main_check_measured';
     case PullRequestCheckMeasured = 'pull_request_check_measured';
     case LandingRefused = 'landing_refused';
+    case LandingMergePrepared = 'landing_merge_prepared';
+    case LandingAttempted = 'landing_attempted';
+    case HeadLanded = 'head_landed';
+    case SlowMainCheckReported = 'slow_main_check_reported';
+    case SlowMainCheckMeasured = 'slow_main_check_measured';
+    case BlockerMarked = 'blocker_marked';
+    case BlockerStalled = 'blocker_stalled';
+    case BlockerStallEnded = 'blocker_stall_ended';
+    case SlowPullRequestCheckMeasured = 'slow_pull_request_check_measured';
+    case SlowPullRequestCheckReported = 'slow_pull_request_check_reported';
+    case MainAudited = 'main_audited';
+    case AdvisoryBlockerFiled = 'advisory_blocker_filed';
+    case AdvisoryBlockerClosed = 'advisory_blocker_closed';
+    case BudgetHeadSettled = 'budget_head_settled';
 }

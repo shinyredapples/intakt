@@ -47,7 +47,7 @@ Rows written before a step's payload named its `run` cannot be paired by name: e
 
 Those rows are ordered by their recorded time alone, rows of the same second in the ledger's append order (`Ledger::readOfKindsMentioning()` returns them so), so a `build_job` never ends a `clone` appended after it. The token sum is held at `PHP_INT_MAX`.
 
-A high token count an earlier build stored in the ledger can also bring a later build's per-task stop forward, never put it off, because the seconds come only from the orchestrator's times. `BuildTask` hands the result to the watch on `BuildJob::$earlier`. `EarlierBuildJobsTest` covers each rule, `EarlierBuildJobsOnSqliteTest` the stored times and the same-second order on SQLite.
+A high token count an earlier build stored in the ledger can also bring a later build's per-task stop forward, never put it off, because the seconds come only from the orchestrator's times. `BuildTask` hands the result to the watch on `BuildJob::$earlier`, and `ContinuedBuildJob` adds each session of the same run a usage limit stopped (`TaskSoFar::plus()`). `EarlierBuildJobsTest` covers each rule, `EarlierBuildJobsOnSqliteTest` the stored times and the same-second order on SQLite.
 
 ## A stopped job keeps its commits
 
@@ -59,7 +59,7 @@ A high token count an earlier build stored in the ledger can also bring a later 
 
 `BuildTask` writes the cause into the `stop_cause` key of the `build_job` step's `build_step_ended` row, as the `BuildStopCause` value (`no_progress`, `repeated_command`, `repeated_error`, `alternating_actions`, `runaway_ceiling` or `per_task_total`), through `UseCase/BuildTask/EndedStep`.
 
-The row names it whether the step passed, failed or asked: the `asked` row that `ParkedTasks::park()` writes for a stopped job that ends with a question records its cause, and a stopped job that handed back no commit, whose earlier parked question could not be cleared, or whose parking the database refused (the failed row of a refused parking) still records its cause beside the failure.
+The row names it whether the step passed, failed or asked: the `asked` row that `ParkedTasks::park()` writes for a stopped job that ends with a question records its cause, and a stopped job that handed back no commit, whose question holds its login, whose earlier parked question could not be cleared, or whose parking the database refused (the failed row of a refused parking) still records its cause beside the failure.
 
 A stopped job whose end failed (`BuildJobEndFailed`, from `JobEventNotRecorded` or `DockerEngineFailed` after the runner was called) records its cause in the failed row too, beside the same failure text as before.
 
@@ -208,7 +208,7 @@ A build whose running output is refused at every look, the first included, is st
 
 A stop the engine did not take leaves no cause, also when the log holds the stop line. So does a stop the engine took after the script had taken its result, so the log holds no stop line.
 
-`BuildTaskParksOnSqliteTest` runs the real `build.sh` with a scripted CLI that commits and then idles, under `tests/Core/Build/WatchedBuildScriptRunner.php`. That runner looks at the output as the runner does, moves a `MockClock` 300 seconds per look from the first report that shows the commit and no command running, and sends the script `SIGUSR1`.
+`BuildTaskParksOnSqliteTest` runs the real `build.sh`, its progress report taken every second, with a scripted CLI that commits and then idles, under `tests/Core/Build/WatchedBuildScriptRunner.php`. That runner looks at the output as the runner does, moves a `MockClock` 300 seconds per look from the first report that shows the commit and no command running, and sends the script `SIGUSR1`.
 
 The test shows the looks `[false, false, true]`, the stop line in `build.log`, the commit in the bundle and `no_progress` in the `build_job` row on the install's database. A CLI that breaks git (an invalid line in `.git/config`) once a report shows its commit's fingerprint with its command running, and then ends that command and waits for the stop, gives the same looks and cause: the report that cannot be taken says `idle` with the last fingerprint.
 
@@ -230,6 +230,8 @@ One that ended before the engine took its signal (a 409) is not reported as sign
 
 `tests/Core/Job/JobOutputDirectoriesTest.php` forces, through a stream wrapper, a file swapped after its check for a link or a named pipe, both refused, a file renamed away between its open and its check, refused under an error handler that throws like the orchestrator's, and a file grown past the limit, refused after one byte more than the limit, while one grown to exactly the limit is read.
 
-`tests/Core/Build/UseCase/RunBuildJob/GitStreamTest.php` runs real processes: 64 MiB printed at full speed arrive whole in small pieces, and input longer than a pipe holds arrives whole. A failed or missing command and a reader that stops early give nothing. A command is killed once its output is refused or its time is over, also after it closed its output, and one that ends after its time gives nothing. A reader that throws leaves no command running.
+`tests/Core/Git/Contract/GitStreamTest.php` runs real processes: 64 MiB printed at full speed arrive whole in small pieces, and input longer than a pipe holds arrives whole. A failed or missing command and a reader that stops early give nothing. A command is killed once its output is refused or its time is over, also after it closed its output, and one that ends after its time gives nothing.
+
+A signal that reaches the reading process while the command is quiet does not end the read. A reader that throws leaves no command running.
 
 `GitStreamTest` also covers the environment a command gets: the inherited variables that PHP's `getenv()` lists, with the call's variables over them and without those the call unsets. An empty value stays empty. Names that PHP reads as integer array keys, such as `95821`, are dropped, while numeric-looking names that stay strings, such as `01` and `1e3`, are kept. Inherited names with a `.`, a space or a `[` are missing, because `getenv()` does not list them.

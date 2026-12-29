@@ -13,6 +13,7 @@ use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Component\Uid\Uuid;
 
 // One run of a task, named by an id every step row of the run carries, because two runs of the same task can overlap and the task page shows the steps of one run only.
@@ -38,6 +39,12 @@ final readonly class BuildRun
     public static function reworking(BuildTaskRequest $request, Rework $rework): self
     {
         return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework, $request->pullRequest);
+    }
+
+    // Length-prefixed, so no project name can make the key of another project's task.
+    public static function runLockKeyOf(string $project, int $task): string
+    {
+        return 'build-run-'.hash('sha256', strlen($project).':'.$project.':'.$task);
     }
 
     // After the task, which the start reads and records under its lock; a rework ends at the push, because its open pull request shows the new head (#4396, D3).
@@ -84,6 +91,14 @@ final readonly class BuildRun
     public function parkedPayload(): string
     {
         return json_encode(['project' => $this->project, 'task' => (string) $this->task, 'run' => $this->id], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    // The head a session of this run pushed when a limit stopped it, because the pull request shows that one since and a question or a hold on the older head would belong to none.
+    public function pullRequestHeadAfter(object|string|null $result): ?PullRequestHead
+    {
+        $pushed = $result instanceof BuildJobOutcome ? $result->pushedHead : null;
+
+        return $this->pullRequestHead instanceof PullRequestHead && null !== $pushed ? new PullRequestHead($this->pullRequestHead->change, new CommitId($pushed)) : $this->pullRequestHead;
     }
 
     // Only in a rework, because a first build has no head that could wait; the build job's row stays failed, so an older release reads it as before.

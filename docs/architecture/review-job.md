@@ -8,7 +8,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 ## In short
 
-- **Login:** one input file, for `claude_code` or `codex`, put into the CLI's environment (`claude_code`) or its own `CODEX_HOME` (`codex`) and redacted from all that is stored or posted.
+- **Login:** a `claude_code` login stays in the job's proxy, whose gateway signs the CLI in. A `codex` login is an input file, put into its own `CODEX_HOME`; the model gets no tool that returns it ([What a model can read of the login](#what-a-model-can-read-of-the-login)). Both are redacted from all that is stored or posted.
 - **Stage:** a failure says whether it came before or after the CLI. Anything that shows the CLI (its start or exit line, or an answer) counts as after; so does an output that cannot be read.
 - **Usage:** a failure after the CLI carries what the events report, so the call can be settled.
 - **Reads:** `readFiles` (every successful read), `completelyReadFiles` (a read whose own result shows the whole file, uncut) and a `codex` job's whole diff reads through the diff reader (`showsAWholeDiffRead()`) come from the CLI's own events, never from the model's text.
@@ -17,7 +17,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 ## The job
 
-`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` or `UnreadableJobAnswer` (both `ReportableFailure`s). Only `ReviewJobFailure` is a `ReviewJobFailed`, recorded as a reviewer failure in fixed words; `ReviewerInJob` turns an unreadable answer from a CLI that exited cleanly into a key-safe `VerdictUnreadable`, which the vendor tries again in a new job (see [Review flow](review-flow.md)).
+`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` or `UnreadableJobAnswer` (both `ReportableFailure`s). Only `ReviewJobFailure` is a `ReviewJobFailed`, recorded as a reviewer failure in fixed words unless the job ended on [an account error](#account-errors-of-a-job); `ReviewerInJob` turns an unreadable answer from a CLI that exited cleanly into a key-safe `VerdictUnreadable`, which the vendor tries again in a new job (see [Review flow](review-flow.md)).
 
 The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5), the name of the diff file when the prompt cut the diff (`ReviewJobRequest::$diffFile`, [The cut diff as a file](#the-cut-diff-as-a-file)), the review's probes (`ReviewJobRequest::$probes`, a `JobProbes`, [The probe tool](#the-probe-tool)) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
@@ -41,13 +41,17 @@ A context line does not count, also when its number in the changed file is the n
 
 `SymfonyAiVendor::jobReadOrRefused()`, through `JobVerdict::counted()`, counts a `codex` job's approval only then, and otherwise turns it into `Verdict::uncitedApproval()`: an unread approval with the reason that it cited no added or removed line. A `claude_code` job keeps the plain form and its proof, the confirmed read.
 
-The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`), never another account's. `AccountLogins::claudeCode()` or `AccountLogins::codex()` gives `ReviewerInJob` the account the call runs on, which `LoginPick` chooses by the same ranking by measured room and cooldowns for both providers.
+A job signs in with one credential: the login its request carries (`ReviewJobRequest::$login`), never another account's. `AccountLogins::claudeCode()` or `AccountLogins::codex()` gives `ReviewerInJob` the account the call runs on, which `LoginPick` chooses by the same ranking by measured room and cooldowns for both providers. The retry of a failed catch-up review leaves out the account that failed (`ReviewRequest::$accounts`, [Review rounds](review-rounds.md)).
 
 For `codex` the pick is among the enabled accounts with a kept login. `CodexLogins::handedOver()` refreshes the login and writes the read-only copy in the app, under the account's lock, as `handOver()` does, and the job gets the contents written under that lock, never the call home read again; the job never refreshes. A refresh refused with HTTP 401 takes the account out (`coolDownRejected()`), as in the app's own process.
 
+Tier selection counts the same accounts (#6105, [Capability tiers](capability-tiers.md)). When the only account with a login is spent, the substitute reviews, although another listed account without a login never cools down.
+
 An access token the backend expires early is refreshed by the app and the job run once more (Expired Codex token, below).
 
-It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job; a failed removal leaves it for the sweep in step 4), which `review.sh` puts into the CLI's environment only for `claude_code`, and for `codex` into `auth.json` of a `CODEX_HOME` of its own (below).
+A `claude_code` login is in no input, argument or variable of the job (#5975). `ReviewJob` puts it on the job's egress (`JobEgress::signedInWith()`), as a build does, so the job's proxy holds it and signs the CLI's requests in ([The login gateway](job-containers.md#the-login-gateway)). The CLI gets the gateway's address and a random pass that ends with the job.
+
+A `codex` login is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job; a failed removal leaves it for the sweep in step 4), which `review.sh` puts into `auth.json` of a `CODEX_HOME` of its own (below).
 
 Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. A `codex` login is a whole `auth.json`, so `ReviewJobRequest::withoutLogin()` redacts each string under its `tokens` and its `OPENAI_API_KEY` on its own as well as the whole text; a `codex` login that is no JSON, and every `claude_code` login, is redacted as a whole.
 
@@ -60,18 +64,19 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 3. **Checkout:** resolved with `realpath`; a path that is no folder is an `InvalidArgumentException`. It must be a clone with a `.git` folder of its own (a worktree's `.git` file is refused by the script), made read-only by the job's mount.
 4. **Prompt:** written to a file of its own, `var/prompts/review-<random>.md`, removed after the job, also when it throws, and at once when writing it fails; a failed removal leaves it. Its mode is 0600, as the login file's, under the usual umask 022; `var/prompts/` is created with mode 0700. A umask that takes the owner's read or write away leaves a file the worker cannot open, so the job fails before it starts.
 
-   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*`, `review-*`, `reader-*` and `probes-*` files in `var/prompts/` (a `probes-*` file with its `.d` folder) that are older than a job's longest time limit (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`).
+   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*`, `review-*`, `reader-*`, `probes-*` and `build-login-*` files in `var/prompts/` (a `probes-*` file with its `.d` folder, `build-login-*` from a build job of an earlier release) that are older than a job's longest time limit (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`).
 
    The worker holds that lock until its job is over, also while the engine is still starting it, and a lock dies with its process. A file that cannot be opened counts as in use.
 
-5. **Job** (`JobRunner::run()`): the image; read-only inputs: `/input/checkout`, `/input/prompt.md`, `/input/login` for any request with a login, the reader `/input/read-review-diff.mjs` only for a `codex` request with a diff file, and the probe folder `/input/probes` for a request with probes. Then the script's text, read from the project per job; the allowlist of step 1, the same with probes as without; 4 GiB of memory, 2 CPUs and the request's time limit.
+5. **Job** (`JobRunner::run()`): the image; read-only inputs: `/input/checkout`, `/input/prompt.md`, `/input/login` for a `codex` request with a login, the reader `/input/read-review-diff.mjs` only for a `codex` request with a diff file, and the probe folder `/input/probes` for a request with probes. Then the script's text, read from the project per job; the allowlist of step 1, the same with probes as without; 4 GiB of memory, 2 CPUs and the request's time limit.
 
-   The command is `/bin/sh -c <docker/job/review.sh> intakt-review /input/checkout <head> /input/prompt.md <provider> <model> [/input/login] [<diff file name> [/input/read-review-diff.mjs [/input/probes]]]`. A request with probes fills the login, diff file name and reader slots, each empty when it has none ([The cut diff as a file](#the-cut-diff-as-a-file), [The diff reader for Codex](#the-diff-reader-for-codex), [The probe tool](#the-probe-tool)).
+   The command is `/bin/sh -c <docker/job/review.sh> intakt-review /input/checkout <head> /input/prompt.md <provider> <model> [/input/login] [<diff file name> [/input/read-review-diff.mjs [/input/probes [<login gateway> <pass>]]]]`. A request with probes fills the login, diff file name and reader slots, each empty when it has none ([The cut diff as a file](#the-cut-diff-as-a-file), [The diff reader for Codex](#the-diff-reader-for-codex), [The probe tool](#the-probe-tool)).
    - The job id is `review-<first 40 hex digits of the SHA-256 of the length-prefixed project, head, reviewer and provider>`, so a second run of the same reviewer on the same head while one runs is refused as already running.
    - The time limit is at most 1800 seconds (`JobReview::LONGEST_SECONDS`, builder's choice until T60). `SymfonyAiVendor` lowers it to the time left in the reviewer's hold (`ReviewCeiling::SECONDS` since the start of `review()`) minus a setup margin of 300 seconds for the clone and the work around the job, and starts no retry once only the margin is left.
    - The first attempt reads the time left once, before it reserves its usage. A retry checks it before its reservation and reads it again after it: that reading is the job's limit, and at 0 or less no job starts, the reservation is settled with no usage and the first failure stands.
    - The 300-second margin bounds nothing: the clone and checkout commands have time limits of their own and can take longer.
-   - A job with a login has the login as a third read-only input, at `/input/login`, which is also the script's last argument.
+   - A `codex` job with a login has it as a third read-only input, at `/input/login`, which is also the script's sixth argument.
+   - A `claude_code` job with a login gets `http://egress-proxy:3129` (`EgressLogin::GATEWAY`) and its pass as the tenth and eleventh arguments, behind the four slots before them, each empty when unused.
 
 6. **Outcome**, read from the job's output only:
    - `The review job ran out of memory.` or `ran out of time.` when the engine stopped it, and `left an output the runner refuses to read.` for `JobOutputRefused`, whatever the output says. A stopped job's `ReviewJobFailure::$stage` is `before_the_cli` only when there is a `review.log` and nothing shows the CLI (the script's `<provider> started` or `<provider> exited with <status>` line, or anything in `answer`, which only the CLI writes to), and `after_the_cli` otherwise;
@@ -105,21 +110,51 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      A refusal, a missing CLI or an output the runner refuses keeps its own reason in its message. When the read check itself fails, the read counts as not confirmed and the usage still settles the call.
 
-     Each failure also has fixed words, `ReviewJobFailure::keySafeInWords()` (from `Review/Contract/ReviewJobFailed`), such as `the review job ran out of time` or `the review job refused to run the reviewer`, which name no project, exit code or log text. The review flow records only these words as the reviewer's failure, also while offline, and runs no second job ([Review flow](review-flow.md#where-a-reviewer-runs)).
+     Each failure also has fixed words, `ReviewJobFailure::keySafeInWords()` (from `Review/Contract/ReviewJobFailed`), such as `the review job ran out of time` or `the review job refused to run the reviewer`, which name no project, exit code or log text. For a failure without an account error, the review flow records only these words as the reviewer's failure, also while offline, and runs no second job ([Review flow](review-flow.md#where-a-reviewer-runs)).
 
-**Codex account errors.** When a `codex` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJob` reads the messages of the CLI's own `error` and `turn.failed` events (`ReviewJobAnswer::codexErrorsIn()`, redacted, never an agent message). It hands each to `Ai/Contract/CodexAccountErrors::coolDownAfter()` until one counts.
+**Claude Code errors.** When a `claude_code` job ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, and the last `result` event of `answer` has `is_error: true` and a `result` text that is not blank, `ReviewJobWarnings` logs that text at warning level: `reason`, with the `project`, the `reviewer` and the failure (`ReviewJobAnswer::claudeCodeErrorIn()`, the login redacted). The failure's message and recorded words stay as they are, so only the log tells a missing login from an outage.
 
-**Expired Codex token.** The backend can expire an access token about 50 hours after its refresh, well before the seven-day age rule. When one of those messages is `unexpected status 401 Unauthorized: ` followed by a JSON body whose `error.code` is `token_expired` (`ReviewJobAnswer::anExpiredCodexTokenAmong()`), `ReviewJob` cools nothing down and throws `CodexTokenExpired`. It holds the job's failure, the login and the redacted messages. Any other 401, a nested code or a body that is no JSON stays a lost login.
+What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule as for a call in Intakt's own process ([AI providers](ai-providers.md)). As for Codex below, a line that is no event is skipped, and a logger that throws is ignored.
 
-**Refused Codex refresh.** A CLI whose token expired tries to refresh it itself, and the job's egress refuses that `CONNECT`. Before it reads any message, `ReviewJob` asks `JobResult::refusedATunnelTo()` for `CodexAccountErrors::refreshTarget()` (`auth.openai.com:443`, derived by `CodexTokenRefresh::connectTarget()` from its endpoint; the host compared without case).
+### Account errors of a job
 
-It then throws `CodexTokenExpired::afterARefusedRefresh()` with the same three parts, because the CLI's message after that refusal can read as a lost login. Claude Code jobs and jobs without a login ignore refusals.
+**Spent Claude Code plan** (#5990). When a `claude_code` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `JobAccountErrors::after()` asks `ReviewJobAnswer::showsASpentClaudeCodePlan()`, which reads the last `result` event of `answer`. Only `is_error` true together with `api_error` `usage_limit_reached` counts, as in a captured result (`tests/Core/Review/Infrastructure/fixtures/claude-code-spent-plan.jsonl`). The text, the `subtype` (`success` here too) and the HTTP status alone decide nothing.
+
+It then logs `Account {account} failed.` at warning level, cools the account until the plan resets (`AccountCooldowns::coolDownUntilPlanResets()`) and adds a `RateLimitExceededException` to the job's failure. It hands on the result's text, which can name the reset. Any other error of that CLI, a lost login too, cools nothing and fails the reviewer.
+
+**Codex account errors.** When a `codex` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `JobAccountErrors::after()` reads the messages of the CLI's own `error` and `turn.failed` events (`ReviewJobAnswer::codexErrorsIn()`, redacted, never an agent message). It hands each distinct message to `Ai/Contract/CodexAccountErrors::coolDownAfter()` until one counts.
+
+**A spent plan is no failed reviewer** (#5982). For both CLIs the error is typed as the platform's own (for Codex by `coolDownAfter()`), and `ReviewJobFailure::onAccountError()` adds it to the job's failure (`ReviewJobFailed::accountError()`) beside the job's usage and stage. An `UnreadableJobAnswer` becomes a failure here too, so the vendor tries no new job on the same account.
+
+`SymfonyAiVendor` first settles the call, then throws that error instead of the job's failure (`TypedProviderFailure`). `AccountLimitedVendor` handles it as for a call in the app's own process ([Vendor](vendor.md)):
+
+- **Spent plan:** with a substitute on the tier or another free account of the provider, the reviewer starts again at once in the same round; a substitute waits for the other reviewers' answers, is skipped beside a rejection ([Review rounds](review-rounds.md)) and owes a catch-up review. Otherwise it waits until an account is free, and the round stays open.
+- **Lost login, or a model outside the plan (Codex only):** `EveryKeyRejected` when every Codex account is rejected, `KeyRejected` when another account is free, or `EveryAccountCoolingDown` when another one only cools down. So the reviewer goes to a substitute or the free account, or waits; with neither, it fails as `ProviderRejectedTheKey`.
+- **No stored cooldown:** when the cooldown cannot be stored, the failure carries no account error and fails the reviewer in its fixed words, because a new start would meet the same account at once.
+
+**How long a spent plan cools the account** (#5983). `AccountCooldowns::coolDownUntilPlanResets()` gets the CLI's message and the moment `ReviewJob::run()` started the job. The cooldown lasts until the reset of a window the measured readings show as spent, else until the date in that message, else 60 seconds, and at most a day.
+
+Both CLIs can leave the day out, and the job may be read after midnight or after the time itself. So the day is taken from the job's start, not from the reading (#6086). Only Claude Code's 5-hour limit is dated by the reading, because its reset is never further ahead than five hours.
+
+Another Claude Code time that passed while the job ran may be the reset that came or tomorrow's; then the account cools down for ten minutes. [AI providers](ai-providers.md) has the rules and what they cost.
+
+A date that cannot be read, or that is not ahead, counts as missing. Codex names its date without a zone, so `review.sh` runs the CLI in UTC and Intakt reads it as UTC. Claude Code names the zone itself. [AI providers](ai-providers.md) lists the forms that are read.
+
+**Expired Codex token.** The backend can expire an access token about 50 hours after its refresh, well before the seven-day age rule. When one of those messages is `unexpected status 401 Unauthorized: ` followed by a JSON body whose `error.code` is `token_expired` (`ReviewJobAnswer::anExpiredCodexTokenAmong()`), `ReviewJob` cools nothing down and throws `CodexTokenExpired`. It holds the job's failure, the login, the redacted messages and the job's start. Any other 401, a nested code or a body that is no JSON stays a lost login.
+
+**Refused Codex refresh.** A CLI whose token expired tries to refresh it itself, and the job's egress refuses that `CONNECT`. Whatever the CLI's messages say, `JobAccountErrors::after()` first asks `JobResult::refusedATunnelTo()` for `CodexAccountErrors::refreshTarget()` (`auth.openai.com:443`, derived by `CodexTokenRefresh::connectTarget()` from its endpoint; the host compared without case).
+
+The job's spec carries the login's secret values (`ReviewJobRequest::heldLogin()`, for Codex each token of its `auth.json` too), so a refused request that holds one is recorded without it ([Egress](job-containers.md#egress)).
+
+A refused refresh throws `CodexTokenExpired` with the same four parts, because the CLI's message after that refusal can read as a lost login. Claude Code jobs and jobs without a login ignore refusals.
 
 An `UnreadableJobAnswer` (the CLI exited with 0) becomes `ReviewJobFailure::tokenExpired()` with its usage, so neither end below lets the vendor try again in a new job.
 
 `ReviewerInJob` then asks `AccountLogins::codexRefreshed()` for the same account's login. `CodexLogins::handedOverAfterExpiry()` refreshes the kept login under the account's lock whatever its age, unless its access token already differs from the expired copy's, because another caller refreshed it first; then it hands that one over unrefreshed. The reviewer runs the same request once more with the new copy (`ReviewJobRequest::withLogin()`), on the same clone and with the same time limit, and redacts the answer by the new login.
 
-A refresh refused with HTTP 401 takes the account out as at the pick, and the reviewer fails with the first job's failure without another job. A second `CodexTokenExpired` goes through `ReviewJob::failureAfterARepeatedExpiry()`, which cools the account down as for any account error and returns that job's failure. The job's egress stays `chatgpt.com`; only the orchestrator refreshes.
+A refresh refused with HTTP 401 takes the account out as at the pick, and no other job runs on the login. `ReviewJob::failureAfterARefusedRefresh()` asks `CodexAccountErrors::rejectionOfTakenOut()` for the account error, typed as for a lost login above. So the first job's failure moves the reviewer or lets it wait by the same rules, and carries none when the cooldown was not stored.
+
+A second `CodexTokenExpired` goes through `ReviewJob::failureAfterARepeatedExpiry()`, which cools the account down as for any account error and returns that job's failure with the error. The job's egress stays `chatgpt.com`; only the orchestrator refreshes.
 
 As in the app's own process, a line of the answer that is no event is skipped, and once a `turn.completed` event reported its usage no error counts. A cooldown that cannot be written is logged at warning level and not thrown, and a logger that throws on that warning is ignored, so the job's own failure, with its usage and stage, still reaches the caller.
 
@@ -127,13 +162,13 @@ As in the app's own process, a line of the answer that is no event is skipped, a
 
 ## In the container
 
-`docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder>]]]]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`, and `node` for a `codex` job given a diff file and for a job given a probe folder) runs as the job's command after the [start check](job-containers.md#start-check).
+`docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder> [<login gateway> <pass>]]]]]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`, and `node` for a `codex` job given a diff file and for a job given a probe folder) runs as the job's command after the [start check](job-containers.md#start-check).
 
 It writes `review.log` (each refusal as `refused: <reason>`, git's errors, `<provider> started` just before the CLI runs, the CLI's errors, then `<provider> exited with <status>`) and `answer` (the CLI's standard output as it wrote it) into `INTAKT_JOB_OUTPUT`.
 
 Each of the script's lines starts after a line end of its own, because git or the CLI may have left its last error without one.
 
-Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status (with 1 when its exit line cannot be written), so the CLI can never end the job with the code of a refused checkout. Five to nine arguments are needed (`refused: usage: ...` otherwise).
+Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status (with 1 when its exit line cannot be written), so the CLI can never end the job with the code of a refused checkout. Five to eleven arguments are needed (`refused: usage: ...` otherwise).
 
 When the log cannot be opened or the `<provider> started` line cannot be written, the script exits with 1 too and runs no CLI; the log then holds no reason.
 
@@ -141,9 +176,9 @@ The start line is the last step before the CLI. After the checks below and befor
 
 The prompt and `answer` are opened once, and the CLI gets what was opened; the script appends to the log for each of its lines.
 
-The sixth, `<login file>`, is optional and for `claude_code` or `codex`; it may be empty only when a seventh, `<diff file name>`, follows. `ReviewJobRequest` refuses a login unless both the reviewer's model and the login's account have that provider. After the checkout checks the script reads it with `cat` into an unexported variable; a failed or empty read is `the login cannot be read`, before the CLI runs.
+The sixth, `<login file>`, is optional and for `codex` alone (`a login file is given to codex alone`); it may be empty only when a seventh, `<diff file name>`, follows. `ReviewJobRequest` refuses a login unless both the reviewer's model and the login's account have the same provider, `claude_code` or `codex`. After the checkout checks the script reads the file with `cat` into an unexported variable; a failed or empty read is `the login cannot be read`, before the CLI runs.
 
-The CLI gets the content as `CLAUDE_CODE_OAUTH_TOKEN`, set on its own command, so no other command of the script sees it.
+The last two, `<login gateway>` and `<pass>`, are for `claude_code` alone (`a login gateway is given to claude_code alone`) and come together: `the login gateway has no address` or `has no pass` otherwise, before the CLI runs. The CLI's own command gets the address as `ANTHROPIC_BASE_URL`, the pass as `CLAUDE_CODE_OAUTH_TOKEN` and the gateway's host as `NO_PROXY` and `no_proxy`, because Squid opens tunnels to the allowlist only.
 
 For `codex` the script makes the folder `codex-home` under the job's tmpfs work area (mode 0700) and writes the content there as `auth.json` (mode 0600), refusing with `the codex login cannot be placed` before the CLI runs.
 
@@ -159,9 +194,11 @@ Then the script sets `nounset` and `noglob`. A shell with `noexec`, or with `one
 
 What the CLI itself writes to its errors stays in the raw log, of which `ReviewJob` reports a refusal's reason only, redacted.
 
-1. **Environment.** Every exported `GIT_*` variable is unset before the first git call (the image may set `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT` and the like), and so is `NODE_OPTIONS`, which would load code into the CLI (`BASH_ENV` is unset above). Only `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_ATTR_NOSYSTEM=1` are set, so git reads no global or system settings and no system attributes file.
-2. **Proxy only.** `NO_PROXY`, `no_proxy`, `ALL_PROXY` and `all_proxy` are unset, so no request of the CLI bypasses the proxy. `HTTPS_PROXY` must be set, and `https_proxy`, `HTTP_PROXY` and `http_proxy` must equal it (`the job has no egress proxy`); `INTAKT_JOB_EGRESS` must not be empty (`the job has no egress allowlist`); and a job in its reduced mode is refused (`the start check failed: <INTAKT_REDUCED_MODE>`). The job's internal network has no way out but its proxy, which lets through only the allowlist.
-3. **Provider and prompt.** `claude_code` or `codex`; any other value is `no reviewer CLI for the provider <provider>`. The prompt file must be a readable regular file (`the prompt cannot be read`), and a given login file a readable one that is not empty (`the login cannot be read`); with a login, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `CLAUDE_CODE_OAUTH_TOKEN` of the image are unset before the CLI (for `codex` with a login, `OPENAI_API_KEY`, `CODEX_API_KEY`, `OPENAI_BASE_URL` and `CODEX_HOME`).
+1. **Environment.** Every exported `GIT_*` variable is unset before the first git call (the image may set `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT` and the like), and so is `NODE_OPTIONS`, which would load code into the CLI (`BASH_ENV` is unset above). Only `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_ATTR_NOSYSTEM=1` are set, so git reads no global or system settings and no system attributes file. `TZ` is set to `UTC` whatever the image sets, because a Codex limit names its reset in local time.
+2. **Proxy only.** `NO_PROXY`, `no_proxy`, `ALL_PROXY` and `all_proxy` are unset, so only the requests to the login gateway, in the same proxy container, bypass Squid.
+
+   `HTTPS_PROXY` must be set, and `https_proxy`, `HTTP_PROXY` and `http_proxy` must equal it (`the job has no egress proxy`); `INTAKT_JOB_EGRESS` must not be empty (`the job has no egress allowlist`); and a job in its reduced mode is refused (`the start check failed: <INTAKT_REDUCED_MODE>`). The job's internal network has no way out but its proxy, which lets through only the allowlist.
+3. **Provider and prompt.** `claude_code` or `codex`; any other value is `no reviewer CLI for the provider <provider>`. The prompt file must be a readable regular file (`the prompt cannot be read`), and a given login file a readable one that is not empty (`the login cannot be read`); with a login gateway, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `CLAUDE_CODE_OAUTH_TOKEN` of the image are unset before the CLI (for `codex` with a login, `OPENAI_API_KEY`, `CODEX_API_KEY`, `OPENAI_BASE_URL` and `CODEX_HOME`).
 4. **Git 2.40 or later.** `git --version` must print `git version <major>.<minor>...` with 2.40 or later (`the checkout checks need git 2.40 or later, found: <what it printed>`), because step 8 runs `status --attr-source`, which an older git refuses as an unknown option. Debian 12 (git 2.39) and Ubuntu 22.04 (git 2.34) install an older git, so a review image whose last stage is one of them is refused for every review; Debian 13 and Ubuntu 24.04 install 2.40 or later.
 5. **Read-only.** `<checkout>` must not be a link (`the checkout is a link`), because `find` does not descend into a link it is given, so a link to a folder would hide every writable entry in it; the job mounts a real folder. `<checkout>/.git` must be a folder, not a link (`the checkout has no .git folder of its own`), and no file or folder in the checkout, its `.git` included, may be writable for the job's user (`the checkout is writable`), as on a read-only mount: `find <checkout> -exec` tests each entry with `[ -w ]`, which follows a link to its target, and an entry `find` cannot read refuses the checkout too. A writable file stays writable inside a read-only folder, so checking the two folders alone is not enough.
 6. **Clone settings only.** `.git/commondir`, `.git/config.worktree`, `.git/objects/info/alternates` and `.git/info/attributes` are refused (`the checkout has .git/<file>`); `git clone` writes none of them, and attributes such as `ident` would let a changed file compare equal to the head. And `.git/config` must be a regular file. `git config --file .git/config --list` may hold only what `git clone` or `git init` writes on Linux: `core.repositoryformatversion` 0 or 1, `core.filemode=true`, `core.bare=false`, `core.logallrefupdates=true`, `extensions.objectformat` `sha1` or `sha256`, `remote.origin.url`, `remote.origin.fetch`, `branch.<name>.remote` and `branch.<name>.merge`; any other setting or value (an fsmonitor, a hooks path, a filter, an include, `core.filemode=false`) is `the checkout has a setting a clone does not write`, and git never runs it. A non-empty `.git/info/exclude` is not refused, because `git clone` writes one with comment lines.
@@ -176,7 +213,7 @@ What the CLI itself writes to its errors stays in the raw log, of which `ReviewJ
 9. **The CLI** runs in the checkout (entered after the prompt is opened and the output folder's path is made absolute, so relative paths keep naming the same files) with the prompt file on its standard input:
    - `claude_code`: `claude -p --model <model> --output-format stream-json --verbose --tools Read,Grep,Glob --permission-mode dontAsk --allowedTools 'Read(//input/checkout/**)' --disallowedTools <rules> --setting-sources '' --strict-mcp-config --no-session-persistence`, with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: only reads of the checkout, and no user, project or local settings and no MCP server but the probe tool when a probe folder is given (`--mcp-config` naming `intakt_probe` alone and a second allow rule, `mcp__intakt_probe__run_probe`, [The probe tool](#the-probe-tool)).
 
-     A read rule covers `Grep` and `Glob` too, and `dontAsk` refuses what no rule allows, a committed link out of the checkout included. The `--disallowedTools` rules are `Read` rules for the login and prompt files, the output folder, `HOME`, `/proc`, `/dev` and `/sys`.
+     A read rule covers `Grep` and `Glob` too, and `dontAsk` refuses what no rule allows, a committed link out of the checkout included. The `--disallowedTools` rules are `Read` rules for `/input/login` (which this job does not have) and the prompt file, the output folder, `HOME`, `/proc`, `/dev` and `/sys`. The CLI enforces them on itself, so they are the second fence.
 
      `stream-json` with `--verbose` writes each event as a line, so the answer shows the CLI's `Read` calls and their results, and the usage of its final `result`.
    - `codex`: `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --disable <feature>... --model <model> --config web_search="disabled" -`, the same features switched off as for the in-process Codex reviewer (`IsolatedCodexCli`): `shell_tool`, `unified_exec`, `apps`, `plugins`, `browser_use`, `in_app_browser`, `computer_use`, `multi_agent`, `image_generation`, `view_image` and `hooks`.
@@ -184,6 +221,29 @@ What the CLI itself writes to its errors stays in the raw log, of which `ReviewJ
      With a diff file, four `--config` settings before the `-` add the diff reader as an MCP server ([The diff reader for Codex](#the-diff-reader-for-codex)); with a probe folder, five more add the probe tool ([The probe tool](#the-probe-tool)); with neither it has no MCP server.
 
 `HOME` and `TMPDIR` are the job's own tmpfs work area.
+
+## What a model can read of the login
+
+The rule is the build job's: nothing the model runs may read the login of the account the job runs on (#5975). Each way a model has into a file or a process:
+
+| Path | Where the login is | What the model gets of it |
+|---|---|---|
+| Claude Code's `Read`, `Grep`, `Glob` | in the proxy container, not in the job | nothing; the job's pass is behind the deny rule for `/proc` |
+| The probe tool under Claude Code | the same | nothing; it takes a name and a content, never a path to read |
+| Codex's own tools | `/input/login` and `auth.json`, readable by the CLI's user | no content: the shell and every tool that shows a file are off |
+| The diff reader and the probe tool under Codex | the same, readable by their process | nothing; neither takes a path to read |
+| The code of a probe | in no place its sandbox shows | nothing |
+
+**What is not closed.** A Codex login is in the job, so only the CLI's switches keep it from the model. A command it started would find it. The gateway does not help: it signs in to Claude Code's vendor, for two of that API's operations.
+
+Beyond the switched-off features, Codex 0.179.0 still offers `apply_patch`, `tool_search` and three tools for MCP resources, which neither server has. `apply_patch` opens the file a patch names. It refuses every change here and never returns content, but its error tells whether a line the model guessed is in the file.
+
+Both pinned CLIs ran through the real script outside the tests, with a made-up login and a local stand-in for the vendor that asked for these reads:
+
+- Claude Code 2.1.354 signed in through the gateway. It refused `Bash`, `/proc/self/environ`, `/input/login`, the prompt, `HOME`, a `Grep` in `/proc/self` and a `Glob` outside the checkout, and read a file of the checkout.
+- Codex 0.179.0 answered `shell`, `shell_command`, `exec_command` and `view_image` with `unsupported call`, and refused to update, move, delete or overwrite `auth.json`. It ran with a made-up API key as its login, because the stand-in does not serve its ChatGPT account check.
+
+The login was in no tool's result, answer or log, and in the environment of neither probe tool.
 
 ## The cut diff as a file
 
@@ -236,6 +296,8 @@ So the tool uses the one way the app already sees the running job: its output fo
    Its `ProbeTarget` pins the round's head as `BootAt` and the round's base commit as the harness, as the canary after a boot runs with main's; the repository comes from the round's `review_started` (`ReviewStarted::$repository` and `$base`).
 
    A round without one gets no target, and neither does a round whose head's author is not trusted (a trust check that throws counts as untrusted), because a probe runs the head's code as a boot does: a review job never probes an untrusted author's head. Every probe is then refused as unavailable.
+
+   A catch-up review gets its `JobReview` from `JobReviews::ofLanded()`: at the landed commit, with main before the landing as the harness and a `JobProbes` of the run's own. Trust is still asked for the head the round reviewed.
 
    An install without an engine has no `JobReview`, so its reviewers in the app's own process have no probe tool.
 
@@ -305,7 +367,9 @@ These are decided by the runner's issue (part 2 of #1650), not here: whether `--
 
 `tests/Core/Review/ReviewScriptTest.php` runs the real `docker/job/review.sh` with `sh -c` on a temporary clone made read-only by removing every write permission bit (skipped for the superuser, who ignores them), with scripted `claude` and `codex` on the path. It covers the CLI's arguments, folder, input and answer for each provider (the Codex features compared with `IsolatedCodexCli`'s list), each refusal above with the CLI not running, a stand-in `git` reporting 2.39.5, 1.50.0 or no version (refused) and 2.40.0 or 3.0.1 (allowed), a writable tracked file and a writable folder inside a read-only checkout, a link to a read-only checkout holding a writable tracked file, `* ident` in `info/attributes`, carriage returns under `* text eol=lf` in `$XDG_CONFIG_HOME/git/attributes` and a changed `$Id: ... $` under `* ident` in `$HOME/.config/git/attributes`, executable `post-index-change` and `post-checkout` hooks in `.git/hooks` that never run (the review allowed), a changed `$Id: ... $` under the head's own `* ident` and carriage returns under its own `eol=lf` (an unchanged checkout under `eol=lf` allowed, one under `* ident` refused), a replace ref for the head pointing at a commit whose tree matches a changed checkout, `*` in `info/exclude` with a planted untracked file, a planted self-ignoring `.gitignore`, a `skip-worktree` flag hiding a change, a head with a submodule (an unchanged clone allowed, also with a space and a non-ASCII letter in the submodule's path; refused: a repository planted in the submodule folder, whose fsmonitor command never runs, a planted file, a link in place of the folder, a missing folder, and a path git quotes), an fsmonitor whose command never runs, exported git variables that do not reach git, and the CLI's environment without `GIT_*` variables (but the three settings), `NODE_OPTIONS` or a proxy bypass.
 
-For the diff file it covers the file read by the CLI, also with a login before it and under a head whose `.gitignore` hides `*.diff`.
+For the login it covers a Claude Code CLI that gets the gateway, its pass and no login of the image, and the refusal of a login file for `claude_code`, a gateway for `codex` and a gateway without its address or pass. The real diff reader and probe tool, in a Codex job with a login, answer no call with any of it.
+
+For the diff file it covers the file read by the CLI, also with a login gateway behind it and under a head whose `.gitignore` hides `*.diff`.
 
 It refuses a name Intakt does not give (a tracked path, `../`, uppercase, too few or too many digits, another suffix, a line break, an empty name), a missing file, a link (also hidden by `.gitignore`), a folder, a tracked path of that name, a second untracked file, a file of another valid name, an untracked diff file the job was not told about, and an empty login slot without a name.
 
@@ -349,7 +413,7 @@ It also covers a canary the job's time limit cut short and one stopped at its ow
 
 `ReviewerInJobTest` covers evidence replaced by the recorded run and evidence naming no run that showed the head dropped; `ReviewInJobOrInProcessTest` covers the target from the round's repository, none without one, a budget per reviewer and the same budget after `within()`.
 
-`ReviewJobTest` covers the reader's mount: its copy under `var/prompts/` while the job runs and its removal, the eighth argument after the name, none for `codex` without a file or for `claude_code`, and the sweep of an old `reader-*` file.
+`ReviewJobTest` covers the reader's mount: its copy under `var/prompts/` while the job runs and its removal, the eighth argument after the name, none for `codex` without a file or for `claude_code`, and the sweep of an old `reader-*` file. It also shows an old `build-login-*` file removed, a fresh one kept, and an old one kept while its lock is held.
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command names it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
 
@@ -358,6 +422,10 @@ A diff at the ceiling (for `claude_code` and `codex`) and a cut task alone get n
 `HeadClonesTest` covers the name's form, two names in one clone and a clone the file cannot be created in; `PromptCutTest`, `FencedTextTest` and `ReviewJobTest` cover the note and the command.
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` also runs a scripted `codex` through the real script for a `codex` reviewer: its command, the account's login in its `CODEX_HOME` and not in its arguments, the account and usage handed on, an `approve` with no read, and the fenced diff and the citing schema in its prompt.
+
+It also searches from the CLI's own place, with a dummy login: its environment, every process, the job's inputs and its work area. A command of a `claude_code` review finds the login nowhere, while the local stand-in for the vendor gets the request signed in through the proxy's real gateway. The same search in a `codex` review finds it in the input and in `CODEX_HOME`, and the CLI is started with its command tools off.
+
+`ReviewJobInContainerTest` shows a `claude_code` job's container definition without the login and its proxy's with it. `ProbeInReviewJobTest` shows that the sandbox is asked to run nothing that holds the login, and `ProbeRunTest` that a probe finds neither provider's login of the install.
 
 For the citation it covers a cited added line and the removed line of a deletion-only diff (counted), a cited context line or none (not counted), and an unchanged line cited or named by a finding under the number of a removed line (not counted).
 
@@ -369,20 +437,34 @@ A `claude_code` job's prompt keeps the plain schema, and its answer with `cited`
 
 A `codex` job that approves uncited is asked once more, told to cite: a cited approval on the retry counts (`testACodexJobThatApprovesUncitedIsAskedOnceMoreAndItsCitedApprovalCounts`), and a second uncited one is `blocked` (`testACodexJobThatApprovesUncitedTwiceIsBlockedAsAnUnreadApprovalAfterTheRetry`). It also covers the routing: with a job a `codex` reviewer runs in it, without one in the app's own process.
 
-`EnvironmentAccountLoginsOfCodexTest` covers the pick and hand-over of a Codex login, `CodexLoginsTest` that the job gets the contents written under the lock though the call home changes afterwards. `CodexCliAccountErrorsTest` covers a spent plan, which waits for the plan's reset, and a lost login, which takes the account out.
+`EnvironmentAccountLoginsOfCodexTest` covers the pick and hand-over of a Codex login, `CodexLoginsTest` that the job gets the contents written under the lock though the call home changes afterwards. `CodexCliAccountErrorsTest` covers a spent plan, which waits for the plan's reset, and a lost login or a model outside the plan, which takes the account out.
 
 `tests/Core/Review/Infrastructure/ReviewJobTest.php` runs `ReviewJob` with a stubbed `JobRunner`, because the build sandbox has no Docker daemon: the inputs, command, image, allowlist per provider, job id (also that `ab`/`c` and `a`/`bc` give two ids), the prompt file's removal, and each failure above. `ReviewJobInContainerTest` runs `ReviewJob` through the real `ContainerJobRunner`, `DockerEngine` client and `EgressProxy` against the scripted engine `tests/Core/Job/FakeDockerEngine.php`: the checkout is a read-only bind mount under a read-only root, the job sits only on its internal network, its proxy's Squid configuration allows `api.anthropic.com` alone and denies the rest, and a refused tunnel to another host in the proxy's log is recorded as `JobEgressRefused`. `ReviewJobAnswerTest` covers each answer shape refused for both CLIs, `ReviewJobConfigurationTest` the configuration tree and the images, and `tests/Application/ProjectTiersTest.php` the `review_job` section through the booted container. No review job has run against a live engine yet.
 
 With probes, `ReviewJobInContainerTest` also shows that the proxy still allows the vendor alone and the probe folder is a read-only mount, and that a probe the running job writes is handed to the sandbox and answered in that folder.
 
-For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in the CLI's events cools the login's account down, also with a line that is no event beside it; an agent message quoting one, or a turn that completed after it, cools nothing; a cooldown that cannot be written is logged, and the job's failure keeps its usage and stage, also when the warning fails too. The lost login is covered by `CodexCliAccountErrorsTest`.
+For Claude Code errors, `ReviewJobTest` shows the reason logged with the project, the reviewer and the unchanged failure, also with a line that is no event beside it and when the CLI exited with 0. The login is redacted from it, a result without a reported error logs nothing, and the failure keeps its usage and stage when the logger throws.
+
+For a spent Claude Code plan, `ReviewJobAnswerTest` recognizes the captured result and refuses each near miss (the limit's text alone, another API error, an error flag that is not true, an earlier result). `ReviewJobTest` shows the cooldown and the limit beside the unchanged words, usage and stage, also when the CLI exited with 0. A job without a login, another error and a cooldown that was not stored carry no limit.
+
+For the reset a CLI names, `CliPlanResetTest` covers each form of both CLIs and the texts that name none. `AccountCooldownWindowsTest` covers the end of the cooldown: a date ahead, one past the cap, one in the past, an unreadable one, none, and a measured reset beside it. `ReviewScriptTest` shows the CLI in UTC under an image that sets another zone.
+
+`PlanResetPassedDuringAReviewJobTest` moves the clock while the job runs: past midnight for a Codex time, and past a Claude Code time of the weekly and of the 5-hour limit. It reads the end of the cooldown from the ledger.
+
+For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in the CLI's events cools the login's account down, also with a line that is no event beside it; an agent message quoting one, or a turn that completed after it, cools nothing; a cooldown that cannot be written is logged, and the job's failure keeps its usage and stage, also when the warning fails too, and carries no account error.
+
+It also shows that a stopped job and one whose CLI exited with 0 carry the limit. `CodexCliAccountErrorsTest` covers the lost login, the model outside the plan and the type each gets with one account, a free second one and a limited second one.
+
+`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits until the reset the CLI names, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute.
+
+With a spent Codex account beside a listed one without a login, the substitute reviews at the next delivery (#6105). `JobReviewVendorTest` covers the settled usage and the thrown types.
 
 For an expired token, `ReviewJobTest` shows that a `token_expired` 401 throws `CodexTokenExpired` and cools nothing, that another 401 still cools the account, and that an agent message quoting the expiry asks for no refresh. `ReviewJobAnswerTest` pins which messages count.
 
 For a refused refresh, `ReviewJobTest` shows that a refused `CONNECT` to the refresh target throws `CodexTokenExpired` and cools nothing, whatever the case of its host. Another host, another port or a plain request still cools the account, and a Codex job without a login or a Claude Code job fails as before. `JobResultTest` pins which refusals match.
 
-`ReviewerInJobTest` runs the real script with a scripted `codex` and a mocked token endpoint: one refresh and a second job with the new copy that approves (`testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin`), a second expiry that fails the reviewer and cools the account once, and a refused refresh that starts no second job.
+`ReviewerInJobTest` runs the real script with a scripted `codex` and a mocked token endpoint: one refresh and a second job with the new copy that approves (`testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin`), a second expiry that ends the job as failed and cools the account once, and a refused refresh that starts no second job. After a refused refresh the failure names the rejection by the other accounts (one free, one cooling down), and names none when the cooldown is not stored.
 
-With a stubbed runner that adds the egress refusal to the job's result, the same holds for a refresh the job's egress refused: one refresh and an approving second job, and a second refusal that fails the reviewer and cools the account once (`testACodexReviewerWhoseRefreshTheJobEgressRefused...`).
+With a stubbed runner that adds the egress refusal to the job's result, the same holds for a refresh the job's egress refused: one refresh and an approving second job, and a second refusal that ends the job as failed and cools the account once (`testACodexReviewerWhoseRefreshTheJobEgressRefused...`).
 
-Both ends are also run with a `codex` that exits with 0 and still fail the reviewer, not as an unreadable verdict. `CodexLoginsTest` covers the forced refresh under the lock and the second caller that gets the login the first one refreshed.
+Both ends are also run with a `codex` that exits with 0 and are still a job failure, not an unreadable verdict. `CodexLoginsTest` covers the forced refresh under the lock and the second caller that gets the login the first one refreshed.

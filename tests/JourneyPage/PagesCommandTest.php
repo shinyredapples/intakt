@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Finder\Finder;
 use Symfony\Component\Process\Process;
 
 #[CoversNothing]
@@ -16,6 +17,7 @@ final class PagesCommandTest extends TestCase
     private const string BIN = __DIR__.'/../../bin';
     private const string FIXTURES = __DIR__.'/Fixtures';
     private const string JOURNEY_PAGE = __DIR__.'/../../docs/journey.md';
+    private const string PAGE_SOURCES = __DIR__.'/../../docs/pages';
     private const string HEAD = "<link rel=\"icon\" href=\"assets/favicon-32.png\">\n<script src=\"assets/theme.js\"></script>\n<link rel=\"stylesheet\" href=\"assets/site.css\">\n";
     private const array FRONT_PAGE = [
         'index.html' => "<!doctype html>\n<title>Front</title>\n".self::HEAD,
@@ -23,9 +25,13 @@ final class PagesCommandTest extends TestCase
         'assets/site.css' => "body { color: #111; }\n",
         'assets/theme.js' => "document.documentElement.dataset.theme = 'light';\n",
         'assets/favicon-32.png' => "png\n",
+        'assets/cook-light.webp' => "light cook\n",
+        'assets/cook-dark.webp' => "dark cook\n",
     ];
-    private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png'];
-    private const array DRAWINGS = ['tokens-by-lane', 'tokens-by-account', 'tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
+    private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png', 'assets/cook-light.webp', 'assets/cook-dark.webp'];
+    // The merges chart runs to the real clock's day, so only its presence is checked here; JourneyPageTest checks its numbers with a fixed clock.
+    private const array DRAWINGS = ['merges-per-week', ...self::PINNED_DRAWINGS];
+    private const array PINNED_DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open'];
 
     private string $root = '';
 
@@ -47,7 +53,7 @@ final class PagesCommandTest extends TestCase
         $build = self::fixtureBuild();
 
         self::assertStringContainsString('| Clock | done |', $build['site']['highlights/index.md']);
-        self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its milestones, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $build['site']['highlights/index.md']);
+        self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its merges, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $build['site']['highlights/index.md']);
     }
 
     public function testTheJourneyPageShowsEveryDrawingAsAnImageAndHoldsNoPathOnlyDocsResolves(): void
@@ -63,15 +69,37 @@ final class PagesCommandTest extends TestCase
         }
 
         self::assertStringNotContainsString('](journey/', $page);
-        self::assertStringNotContainsString('```mermaid', $page, 'Pages cannot render Mermaid');
-        self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $page);
+    }
+
+    public function testThePublishedJourneyPageShowsItsPicturesFromTheCopiedAssets(): void
+    {
+        $site = self::fixtureBuild()['site'];
+
+        preg_match_all('/(?:src|srcset)="([^"]*)"/', $site['journey/index.md'], $pictures);
+
+        self::assertSame(['../assets/cook-dark.webp', '../assets/cook-light.webp'], $pictures[1]);
+
+        foreach ($pictures[1] as $picture) {
+            self::assertArrayHasKey(substr($picture, strlen('../')), $site, $picture);
+        }
+    }
+
+    public function testThePublishedJourneyPageHoldsTheWeekLineTheWeeklyMergesAndTheDaysOfTheTokenFigures(): void
+    {
+        $page = self::fixtureBuild()['site']['journey/index.md'];
+
+        self::assertMatchesRegularExpression('/^\*\*Where we are this week\*\* \(from Monday \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}\): pull requests merged: \d+ counted /m', $page);
+        self::assertStringContainsString('<th>Pull requests merged (counted)</th></tr><tr><td>11-01</td><td>3</td></tr>', $page);
+        self::assertStringContainsString('merges, both from 2026-10-26 to 2026-10-28', $page);
     }
 
     public function testEveryDrawingLiesBesideTheJourneyPage(): void
     {
         $build = self::fixtureBuild();
 
-        foreach (self::DRAWINGS as $name) {
+        self::assertStringContainsString('<title>Pull requests merged per week (counted)</title>', $build['site']['journey/merges-per-week.svg']);
+
+        foreach (self::PINNED_DRAWINGS as $name) {
             self::assertSame($this->expected($name), $build['site']['journey/'.$name.'.svg'], $name);
         }
     }
@@ -139,6 +167,19 @@ final class PagesCommandTest extends TestCase
             self::assertMatchesRegularExpression('/^[^\/]+\.svg$/', $target, 'bin/pages copies only docs/journey/*.svg beside the page, so journey/'.$target.' would not resolve on the site');
             self::assertContains(basename($target, '.svg'), self::DRAWINGS, 'the site holds no drawing journey/'.$target);
         }
+    }
+
+    public function testNoPublishedHtmlPageOfTheRepositoryHoldsALiquidOpening(): void
+    {
+        $openings = [];
+        foreach (new Finder()->files()->in(self::PAGE_SOURCES)->depth(0)->name('*.html')->sortByName() as $page) {
+            preg_match_all('/\{[{%]/', $page->getContents(), $found);
+            $openings[$page->getFilename()] = $found[0];
+        }
+
+        self::assertArrayHasKey('index.html', $openings);
+        self::assertArrayHasKey('team.html', $openings);
+        self::assertSame([], array_filter($openings), 'Jekyll would run these as Liquid once the page has front matter');
     }
 
     public function testWithoutAnyIssueStateTheHighlightsPageKeepsEveryStatusAsWrittenAndStatesNoRule(): void
@@ -469,7 +510,7 @@ final class PagesCommandTest extends TestCase
     {
         yield 'the highlights page' => ['docs/highlights.md', 'pages/index.html'];
         yield 'the journey page' => ['docs/journey.md', 'pages/index.html'];
-        yield 'a drawing' => ['docs/journey/timeline.svg', '../pages/index.html'];
+        yield 'a drawing' => ['docs/journey/tokens-per-merge.svg', '../pages/index.html'];
     }
 
     #[DataProvider('hardLinkedGeneratorOutputs')]
@@ -494,7 +535,7 @@ final class PagesCommandTest extends TestCase
     {
         yield 'the highlights page' => ['docs/highlights.md'];
         yield 'the journey page' => ['docs/journey.md'];
-        yield 'a drawing' => ['docs/journey/timeline.svg'];
+        yield 'a drawing' => ['docs/journey/tokens-per-merge.svg'];
     }
 
     public function testASiteFileHardLinkedToASourceIsReplacedAndTheSourceKeepsItsPlainLinks(): void
@@ -570,7 +611,7 @@ final class PagesCommandTest extends TestCase
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         self::assertSame("<!doctype html>\n<title>Team</title>\n", $this->site('team.html'));
-        self::assertSame($this->expected('timeline'), $this->site('journey/timeline.svg'));
+        self::assertSame($this->expected('tokens-per-merge'), $this->site('journey/tokens-per-merge.svg'));
     }
 
     public function testAMissingFrontPageSourceExitsNamingTheFileAndWritesNoIndexHtml(): void

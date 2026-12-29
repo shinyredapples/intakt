@@ -1,0 +1,494 @@
+From: Intakt builder <builder@intakt.invalid>
+Date: Tue, 15 Dec 2026 21:09:57 +0000
+Subject: [PATCH] [Messenger] Release the fetched messages a stopped worker did not start handling in the MongoDB transport
+
+Combined diff of the 2 commits of symfony/symfony#69520 as filed,
+e2c7651b6a6 and 23f9d936c20 on 8.3 4eed4982205. This header was added in
+Intakt: the subject is the title of the pull request and the date is the
+author date of the last commit. The diff below is unchanged.
+---
+
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/CHANGELOG.md b/src/Symfony/Component/Messenger/Bridge/MongoDb/CHANGELOG.md
+index e7695020dfd91..883b33e52e2e8 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/CHANGELOG.md
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/CHANGELOG.md
+@@ -1,6 +1,11 @@
+ CHANGELOG
+ =========
+ 
++8.3
++---
++
++ * Make `MongoDbReceiver` and `MongoDbTransport` implement `ReleasableReceiverInterface`
++
+ 8.2
+ ---
+ 
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/ConnectionTest.php b/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/ConnectionTest.php
+index ec768b54b8cfe..35aef1520d418 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/ConnectionTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/ConnectionTest.php
+@@ -884,6 +884,37 @@ public function testKeepaliveWrapsMongoExceptions()
+         $connection->keepalive((string) new ObjectId());
+     }
+ 
++    public function testReleaseMakesAMessageItClaimedAvailableAgain()
++    {
++        $collection = $this->createMock(Collection::class);
++        $connection = new Connection($collection, 'queueName', 100);
++        $objectId = new ObjectId();
++
++        $collection->expects($this->once())
++            ->method('updateOne')
++            ->with(
++                $this->equalTo(['_id' => $objectId, 'deliveredTo' => $connection->getUniqueId()]),
++                $this->equalTo(['$unset' => ['deliveredTo' => '', 'deliveredAt' => '']]),
++                $this->equalTo(['writeConcern' => new WriteConcern(WriteConcern::MAJORITY)])
++            );
++
++        $connection->release((string) $objectId);
++    }
++
++    public function testReleaseWrapsMongoExceptions()
++    {
++        $collection = $this->createStub(Collection::class);
++        $collection->method('updateOne')
++            ->willThrowException(new RuntimeException('Foo bar baz'));
++
++        $connection = new Connection($collection, 'queueName', 100);
++
++        $this->expectException(TransportException::class);
++        $this->expectExceptionMessage('Foo bar baz');
++
++        $connection->release((string) new ObjectId());
++    }
++
+     public function testGetMessageCount()
+     {
+         $collection = $this->createMock(Collection::class);
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbReceiverTest.php b/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbReceiverTest.php
+index 7293f8c8c5231..11858d4f920e5 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbReceiverTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbReceiverTest.php
+@@ -25,6 +25,7 @@
+ use Symfony\Component\Messenger\Exception\LogicException;
+ use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+ 
+@@ -302,6 +303,28 @@ public function testKeepalive()
+         $receiver->keepalive(new Envelope(new DummyMessage('Hi'), [new MongoDbReceivedStamp('some_id')]), 30);
+     }
+ 
++    public function testRelease()
++    {
++        $connection = $this->createMock(Connection::class);
++        $connection->expects($this->once())->method('release')->with('some_id');
++
++        $receiver = new MongoDbReceiver($connection, $this->createStub(SerializerInterface::class));
++
++        $this->assertInstanceOf(ReleasableReceiverInterface::class, $receiver);
++
++        $receiver->release(new Envelope(new DummyMessage('Hi'), [new MongoDbReceivedStamp('some_id')]));
++    }
++
++    public function testReleaseThrowsWithoutStamp()
++    {
++        $receiver = new MongoDbReceiver($this->createStub(Connection::class), $this->createStub(SerializerInterface::class));
++
++        $this->expectException(LogicException::class);
++        $this->expectExceptionMessage('No MongoDbReceivedStamp found on the Envelope.');
++
++        $receiver->release(new Envelope(new DummyMessage('Hi')));
++    }
++
+     public function testKeepaliveThrowsWithoutStamp()
+     {
+         $receiver = new MongoDbReceiver($this->createStub(Connection::class), $this->createStub(SerializerInterface::class));
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbTransportIntegrationTest.php b/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbTransportIntegrationTest.php
+index 8f2646167273d..817fd3f1e1e89 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbTransportIntegrationTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbTransportIntegrationTest.php
+@@ -18,22 +18,28 @@
+ use MongoDB\Driver\Monitoring\CommandStartedEvent;
+ use MongoDB\Driver\Monitoring\CommandSubscriber;
+ use MongoDB\Driver\Monitoring\CommandSucceededEvent;
++use MongoDB\Model\BSONDocument;
+ use PHPUnit\Framework\Attributes\Group;
+ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+ use PHPUnit\Framework\TestCase;
+ use Symfony\Component\Clock\MockClock;
++use Symfony\Component\EventDispatcher\EventDispatcher;
+ use Symfony\Component\Messenger\Bridge\MongoDb\Stamp\MongoDbReceivedStamp;
+ use Symfony\Component\Messenger\Bridge\MongoDb\Stamp\MongoDbSessionStamp;
+ use Symfony\Component\Messenger\Bridge\MongoDb\Tests\Fixtures\DummyMessage;
+ use Symfony\Component\Messenger\Bridge\MongoDb\Transport\Connection;
+ use Symfony\Component\Messenger\Bridge\MongoDb\Transport\MongoDbTransport;
+ use Symfony\Component\Messenger\Envelope;
++use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
++use Symfony\Component\Messenger\EventListener\StopWorkerOnMessageLimitListener;
+ use Symfony\Component\Messenger\Exception\BatchSendFailedException;
+ use Symfony\Component\Messenger\Exception\TransportException;
++use Symfony\Component\Messenger\MessageBus;
+ use Symfony\Component\Messenger\Stamp\DelayStamp;
+ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
++use Symfony\Component\Messenger\Worker;
+ 
+ #[RequiresPhpExtension('mongodb')]
+ #[Group('integration')]
+@@ -195,6 +201,169 @@ public function testKeepaliveThrowsWhenTheIntervalIsLongerThanTheRedeliverTimeou
+         $consumer->keepalive($envelopes[0], 10);
+     }
+ 
++    public function testReleaseMakesTheMessagesAvailableAgain()
++    {
++        $clock = new MockClock();
++        $consumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++        $this->sendMessages($consumer, $clock, 'first', 'second', 'third');
++        $envelopes = iterator_to_array($consumer->get(3));
++        $this->assertCount(3, $envelopes);
++
++        $consumer->release($envelopes[1]);
++        $consumer->release($envelopes[2]);
++
++        $this->assertArrayHasKey('deliveredAt', $this->findDocument($envelopes[0]));
++        foreach ([$envelopes[1], $envelopes[2]] as $envelope) {
++            $document = $this->findDocument($envelope);
++            $this->assertArrayNotHasKey('deliveredAt', $document);
++            $this->assertArrayNotHasKey('deliveredTo', $document);
++        }
++        $otherConsumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++        $this->assertSame(['second', 'third'], $this->getMessages($otherConsumer->get(3)));
++    }
++
++    public function testReleaseMakesAMessageReceivedFromAnotherQueueAvailableAgain()
++    {
++        $bar = Connection::fromDsn('mongodb://localhost/'.self::DATABASE, ['queue_name' => 'bar'], $this->client);
++        $bar->deleteAll();
++
++        try {
++            (new MongoDbTransport($bar, new PhpSerializer()))->send(new Envelope(new DummyMessage('from-bar')));
++
++            // the transport under test is bound to the "default" queue
++            $envelopes = iterator_to_array($this->transport->getFromQueues(['bar']));
++            $this->assertCount(1, $envelopes);
++            $this->assertSame(0, iterator_count($this->transport->getFromQueues(['bar'])));
++
++            $this->transport->release($envelopes[0]);
++
++            $document = $this->findDocument($envelopes[0]);
++            $this->assertSame('bar', $document['queueName']);
++            $this->assertArrayNotHasKey('deliveredAt', $document);
++            $this->assertArrayNotHasKey('deliveredTo', $document);
++            $otherConsumer = new MongoDbTransport(Connection::fromDsn('mongodb://localhost/'.self::DATABASE, [], $this->client), new PhpSerializer());
++            $this->assertSame(['from-bar'], $this->getMessages($otherConsumer->getFromQueues(['bar'])));
++        } finally {
++            $bar->deleteAll();
++        }
++    }
++
++    public function testReleaseLeavesAMessageThatAnotherConsumerReceivedSince()
++    {
++        $clock = new MockClock();
++        $consumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++        $otherConnection = $this->createConnection($clock);
++
++        $consumer->send(new Envelope(new DummyMessage('Hi')));
++        $envelopes = iterator_to_array($consumer->get());
++        $this->assertCount(1, $envelopes);
++
++        $clock->sleep(6);
++        $this->assertNotNull($otherConnection->get());
++        $reclaimedAt = new UTCDateTime($clock->now());
++
++        $consumer->release($envelopes[0]);
++
++        $document = $this->findDocument($envelopes[0]);
++        $this->assertSame($otherConnection->getUniqueId(), $document['deliveredTo']);
++        $this->assertEquals($reclaimedAt, $document['deliveredAt']);
++        $this->assertNull($this->createConnection($clock)->get());
++    }
++
++    public function testReleasingAMessageTwiceDoesNotReleaseItsNextDelivery()
++    {
++        $otherConnection = Connection::fromDsn('mongodb://localhost/'.self::DATABASE, [], $this->client);
++        $this->transport->send(new Envelope(new DummyMessage('Hi')));
++        $envelopes = iterator_to_array($this->transport->get());
++        $this->assertCount(1, $envelopes);
++        $this->transport->release($envelopes[0]);
++
++        $this->assertNotNull($otherConnection->get());
++
++        $this->transport->release($envelopes[0]);
++
++        $this->assertSame($otherConnection->getUniqueId(), $this->findDocument($envelopes[0])['deliveredTo']);
++        $this->assertSame(0, iterator_count($this->transport->get()));
++    }
++
++    public function testReleaseAfterAKeepalive()
++    {
++        $clock = new MockClock();
++        $consumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++
++        $consumer->send(new Envelope(new DummyMessage('Hi')));
++        $envelopes = iterator_to_array($consumer->get());
++        $this->assertCount(1, $envelopes);
++
++        $clock->sleep(4);
++        $consumer->keepalive($envelopes[0]);
++        $consumer->release($envelopes[0]);
++
++        $this->assertArrayNotHasKey('deliveredAt', $this->findDocument($envelopes[0]));
++        $this->assertNotNull($this->createConnection($clock)->get());
++    }
++
++    public function testReleaseDoesNothingForAcknowledgedAndRejectedMessages()
++    {
++        $clock = new MockClock();
++        $consumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++        $this->sendMessages($consumer, $clock, 'first', 'second', 'third');
++        $envelopes = iterator_to_array($consumer->get(3));
++        $this->assertCount(3, $envelopes);
++        $consumer->ack($envelopes[0]);
++        $consumer->reject($envelopes[1]);
++
++        foreach ($envelopes as $envelope) {
++            $consumer->release($envelope);
++        }
++
++        $this->assertNull($this->findDocument($envelopes[0]));
++        $this->assertNull($this->findDocument($envelopes[1]));
++        $this->assertSame(['third'], $this->getMessages($consumer->all()));
++    }
++
++    public function testAWorkerThatStopsInTheMiddleOfABatchLeavesTheRestAvailable()
++    {
++        $clock = new MockClock();
++        $consumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++        $this->sendMessages($consumer, $clock, 'first', 'second', 'third');
++        $dispatcher = new EventDispatcher();
++        $dispatcher->addSubscriber(new StopWorkerOnMessageLimitListener(1));
++
++        (new Worker(['mongodb' => $consumer], new MessageBus(), $dispatcher))->run(['sleep' => 0, 'fetch_size' => 3]);
++
++        $otherConsumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++        $this->assertSame(['second', 'third'], $this->getMessages($otherConsumer->get(3)));
++    }
++
++    public function testAWorkerThatFailsInTheMiddleOfABatchKeepsTheMessageItFailedOnHidden()
++    {
++        $clock = new MockClock();
++        $consumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++        $this->sendMessages($consumer, $clock, 'first', 'second', 'third');
++        $dispatcher = new EventDispatcher();
++        $dispatcher->addListener(WorkerMessageHandledEvent::class, static function (WorkerMessageHandledEvent $event) {
++            if ('second' === $event->getEnvelope()->getMessage()->getMessage()) {
++                throw new \LogicException('A listener failed.');
++            }
++        });
++
++        try {
++            (new Worker(['mongodb' => $consumer], new MessageBus(), $dispatcher))->run(['sleep' => 0, 'fetch_size' => 3]);
++            $this->fail('The worker should fail.');
++        } catch (\LogicException) {
++        }
++
++        $documents = $this->client->getCollection(self::DATABASE, 'messenger_messages')->find(['queueName' => 'default'], ['sort' => ['availableAt' => 1]])->toArray();
++        $this->assertCount(2, $documents);
++        $this->assertStringContainsString('second', $documents[0]['body']);
++        $this->assertArrayHasKey('deliveredAt', $documents[0]);
++        $this->assertStringContainsString('third', $documents[1]['body']);
++        $this->assertArrayNotHasKey('deliveredAt', $documents[1]);
++        $otherConsumer = new MongoDbTransport($this->createConnection($clock), new PhpSerializer());
++        $this->assertSame(['third'], $this->getMessages($otherConsumer->get(3)));
++    }
++
+     public function testAllAndFind()
+     {
+         $this->transport->send(new Envelope(new DummyMessage('First')));
+@@ -380,6 +549,32 @@ public function testSetupCreatesTheIndex()
+         $this->assertContainsEquals(['availableAt' => 1, 'queueName' => 1, 'deliveredAt' => 1], $indexKeys);
+     }
+ 
++    /**
++     * Sends the messages with distinct availableAt values, as MongoDB does not guarantee an order between equal sort keys.
++     */
++    private function sendMessages(MongoDbTransport $transport, MockClock $clock, string ...$messages): void
++    {
++        foreach ($messages as $message) {
++            $transport->send(new Envelope(new DummyMessage($message)));
++            $clock->sleep(1);
++        }
++    }
++
++    /**
++     * @param iterable<Envelope> $envelopes
++     *
++     * @return list<string>
++     */
++    private function getMessages(iterable $envelopes): array
++    {
++        return array_map(static fn (Envelope $envelope) => $envelope->getMessage()->getMessage(), iterator_to_array($envelopes, false));
++    }
++
++    private function findDocument(Envelope $envelope): ?BSONDocument
++    {
++        return $this->client->getCollection(self::DATABASE, 'messenger_messages')->findOne(['_id' => new ObjectId($envelope->last(MongoDbReceivedStamp::class)->getId())], ['typeMap' => ['root' => BSONDocument::class]]);
++    }
++
+     private function createConnection(MockClock $clock): Connection
+     {
+         return Connection::fromDsn('mongodb://localhost/'.self::DATABASE, ['redeliver_timeout' => 5], $this->client, $clock);
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbTransportTest.php b/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbTransportTest.php
+index 9816803233f12..a25616384e84e 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbTransportTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/Tests/Transport/MongoDbTransportTest.php
+@@ -24,6 +24,7 @@
+ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+ use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Sender\BatchSenderInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+ 
+@@ -79,6 +80,18 @@ public function testKeepalive()
+         $transport->keepalive(new Envelope(new DummyMessage('Hi'), [new MongoDbReceivedStamp('some_id')]), 30);
+     }
+ 
++    public function testRelease()
++    {
++        $connection = $this->createMock(Connection::class);
++        $connection->expects($this->once())->method('release')->with('some_id');
++
++        $transport = new MongoDbTransport($connection, $this->createStub(SerializerInterface::class));
++
++        $this->assertInstanceOf(ReleasableReceiverInterface::class, $transport);
++
++        $transport->release(new Envelope(new DummyMessage('Hi'), [new MongoDbReceivedStamp('some_id')]));
++    }
++
+     private function createDocument(): BSONDocument
+     {
+         return new BSONDocument(['_id' => new ObjectId()]);
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/Connection.php b/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/Connection.php
+index 33b7e7fed8878..9f159fade7651 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/Connection.php
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/Connection.php
+@@ -325,6 +325,24 @@ public function keepalive(string $id, ?int $seconds = null): void
+         }
+     }
+ 
++    /**
++     * Makes a message that get() returned available again, unless another consumer claimed it since, e.g. after the redeliver timeout.
++     *
++     * @throws TransportException
++     */
++    public function release(string $id): void
++    {
++        try {
++            $this->collection->updateOne(
++                ['_id' => new ObjectId($id), 'deliveredTo' => $this->uniqueId],
++                ['$unset' => ['deliveredTo' => '', 'deliveredAt' => '']],
++                $this->getWriteOptions(),
++            );
++        } catch (MongoDriverException $exception) {
++            throw new TransportException($exception->getMessage(), 0, $exception);
++        }
++    }
++
+     /**
+      * @throws TransportException
+      */
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/MongoDbReceiver.php b/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/MongoDbReceiver.php
+index c5a572fa179ba..54aceb0ea50d7 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/MongoDbReceiver.php
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/MongoDbReceiver.php
+@@ -21,12 +21,13 @@
+ use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+ 
+ /**
+  * @author Alessandro Lai <alessandro.lai85@gmail.com>
+  */
+-class MongoDbReceiver implements MessageCountAwareInterface, ListableReceiverInterface, QueueReceiverInterface, KeepaliveReceiverInterface
++class MongoDbReceiver implements MessageCountAwareInterface, ListableReceiverInterface, QueueReceiverInterface, KeepaliveReceiverInterface, ReleasableReceiverInterface
+ {
+     public function __construct(
+         private Connection $connection,
+@@ -35,7 +36,7 @@ public function __construct(
+     }
+ 
+     /**
+-     * Fetches one message at a time, so a batch of $fetchSize messages is claimed as the worker consumes it, not before.
++     * Fetches one message at a time, with a single server request per claimed message.
+      *
+      * @return iterable<Envelope>
+      */
+@@ -78,6 +79,11 @@ public function keepalive(Envelope $envelope, ?int $seconds = null): void
+         $this->connection->keepalive($this->findReceivedStamp($envelope)->getId(), $seconds);
+     }
+ 
++    public function release(Envelope $envelope): void
++    {
++        $this->connection->release($this->findReceivedStamp($envelope)->getId());
++    }
++
+     /**
+      * @return iterable<Envelope>
+      */
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/MongoDbTransport.php b/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/MongoDbTransport.php
+index d459b81141d17..66314f6b31ab7 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/MongoDbTransport.php
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/Transport/MongoDbTransport.php
+@@ -16,6 +16,7 @@
+ use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\QueueReceiverInterface;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Sender\BatchSenderInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+ use Symfony\Component\Messenger\Transport\SetupableTransportInterface;
+@@ -24,7 +25,7 @@
+ /**
+  * @author Alessandro Lai <alessandro.lai85@gmail.com>
+  */
+-class MongoDbTransport implements TransportInterface, BatchSenderInterface, SetupableTransportInterface, MessageCountAwareInterface, ListableReceiverInterface, QueueReceiverInterface, KeepaliveReceiverInterface
++class MongoDbTransport implements TransportInterface, BatchSenderInterface, SetupableTransportInterface, MessageCountAwareInterface, ListableReceiverInterface, QueueReceiverInterface, KeepaliveReceiverInterface, ReleasableReceiverInterface
+ {
+     private MongoDbReceiver $receiver;
+     private MongoDbSender $sender;
+@@ -60,6 +61,11 @@ public function keepalive(Envelope $envelope, ?int $seconds = null): void
+         $this->getReceiver()->keepalive($envelope, $seconds);
+     }
+ 
++    public function release(Envelope $envelope): void
++    {
++        $this->getReceiver()->release($envelope);
++    }
++
+     public function send(Envelope $envelope): Envelope
+     {
+         return $this->getSender()->send($envelope);
+diff --git a/src/Symfony/Component/Messenger/Bridge/MongoDb/composer.json b/src/Symfony/Component/Messenger/Bridge/MongoDb/composer.json
+index b6accbcfd7766..bb8b2d57bd425 100644
+--- a/src/Symfony/Component/Messenger/Bridge/MongoDb/composer.json
++++ b/src/Symfony/Component/Messenger/Bridge/MongoDb/composer.json
+@@ -19,7 +19,10 @@
+         "php": ">=8.4.1",
+         "ext-mongodb": "^1.21|^2.0",
+         "mongodb/mongodb": "^1.21|^2.0",
+-        "symfony/messenger": "^8.2"
++        "symfony/messenger": "^8.3"
++    },
++    "require-dev": {
++        "symfony/event-dispatcher": "^7.4|^8.0"
+     },
+     "autoload": {
+         "psr-4": { "Symfony\\Component\\Messenger\\Bridge\\MongoDb\\": "" },

@@ -17,6 +17,7 @@ use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\Diff;
 use Intakt\Plugin\Forge\Contract\FileContent;
 use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
+use Intakt\Plugin\Forge\Contract\FilesAtCommit;
 use Intakt\Plugin\Forge\Contract\FileStatus;
 use Intakt\Plugin\Forge\Contract\Forge;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
@@ -37,13 +38,12 @@ use JsonException;
 use NoDiscard;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetween
+final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetween, FilesAtCommit
 {
     // An HTML comment, so the token is invisible on the pull request while the orchestrator can still match it.
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
-    // Public, because GitHubOwnerApprovals counts only an owner's approval posted after the verdict comment this marker finds.
+    // Public, because GitHubPublishedAnswers finds a posted verdict comment by the same marker.
     public const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
-    private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s %s part %d -->';
     private const string JSON = 'application/vnd.github+json';
     private const string DIFF = 'application/vnd.github.diff';
     private const string RAW = 'application/vnd.github.raw+json';
@@ -110,11 +110,13 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     public function fileAtHead(Change $change, string $path): FileContent
     {
         $head = $change->commits->head;
-        $address = PullRequestAddress::of($change->id);
-        $segments = array_map(rawurlencode(...), explode('/', $path));
-        $content = $this->get($address->repositoryPath().'/contents/'.implode('/', $segments), self::RAW, ['ref' => $head->hash]);
 
-        return null === $content ? throw FileNotFoundAtHead::at($path, $head) : FileContent::ofBytes($path, $head, $content);
+        return $this->fileIn(PullRequestAddress::of($change->id)->repositoryPath(), $head, $path) ?? throw FileNotFoundAtHead::at($path, $head);
+    }
+
+    public function fileAt(string $project, CommitId $commit, string $path): ?FileContent
+    {
+        return $this->fileIn($this->repositories->addressOf($project)->path(), $commit, $path);
     }
 
     public function changedFilesBetween(string $project, CommitRange $commits): ?ChangedFiles
@@ -137,11 +139,12 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
             throw RoundStale::on($change);
         }
 
-        $this->post(PullRequestAddress::of($change->id)->pullRequestPath().'/reviews', [
+        $address = PullRequestAddress::of($change->id);
+        $this->post($address->pullRequestPath().'/reviews', [
             // Pinned to the reviewed head, so a push between the check and the post cannot attach the review to a head it did not see.
             'commit_id' => $change->commits->head->hash,
             'event' => 'COMMENT',
-            'body' => $body."\n\n".sprintf(self::TOKEN_MARKER, $comment->token->value),
+            'body' => $address->otherProjectLinks()->unlinked($body)."\n\n".sprintf(self::TOKEN_MARKER, $comment->token->value),
         ]);
     }
 
@@ -149,6 +152,14 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     public function publishVerdict(string $project, ChangeId $change, PublishedVerdict $verdict): bool
     {
         return $this->app->whenConfigured(fn (): bool => $this->publishAsTheApp($change, $verdict));
+    }
+
+    private function fileIn(string $repositoryPath, CommitId $commit, string $path): ?FileContent
+    {
+        $segments = array_map(rawurlencode(...), explode('/', $path));
+        $content = $this->get($repositoryPath.'/contents/'.implode('/', $segments), self::RAW, ['ref' => $commit->hash]);
+
+        return null === $content ? null : FileContent::ofBytes($path, $commit, $content);
     }
 
     private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): bool
@@ -161,24 +172,14 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
+        // Every text before the first post, although each post is checked again, because a refused later part would leave the earlier ones on the pull request.
+        OwnerOnlyWrites::refuseTexts(...$comments, ...$verdict->ownerAsks);
+
         // The comment before the status, so a head never shows Intakt's status without the comment that explains it; a retry finds the comment by its marker and posts it once.
-        $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
+        $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments];
 
         // Held from the read of the comments, the statuses and the pull request to the last post, because those reads decide whether anything is posted.
         return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $verdict, $marked));
-    }
-
-    // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; the marker names a digest of the whole ask, so a retry whose protected paths changed posts the ask it records instead of finding the old one.
-    /**
-     * @return array<string, list<string>>
-     */
-    private function askPartsOf(PublishedVerdict $verdict): array
-    {
-        $asks = [...$verdict->ownerAsks];
-        $digest = hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
-        $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->token->value, $digest, $part + 1), array_keys($asks));
-
-        return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
     }
 
     // The comments and the statuses are read before the pull request's state, so the state is the last read before the first post, and a merge during the slower read of the comments still stops the verdict.
@@ -188,14 +189,14 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     private function publishWhileOpen(ChangeId $change, PublishedVerdict $verdict, array $marked): bool
     {
         $address = PullRequestAddress::of($change);
-        $bodies = $this->comments->bodiesNotYetPosted($address, $marked, $verdict->statusPublication);
+        $bodies = [...$this->comments->bodiesNotYetPosted($address, $marked, $verdict->statusPublication), ...$this->comments->asksNotYetPosted($address, $verdict)];
         // Decided apart from the comments, so a delivery cut off between the comment and the status posts only the status, and one that finds the status but not the comment posts only the comment.
         $statuses = $this->statuses->notYetPublished($address, $verdict);
 
         return $this->whileOpen->postedWhileOpen($change, $verdict, function () use ($address, $verdict, $bodies, $statuses): void {
             $this->postEach($address->issuePath().'/comments', array_map(static fn (string $body): array => ['body' => $body], $bodies));
             // Before the status, so a head never shows the approval without the findings it leaves open.
-            $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
+            $this->openFindings->write($address, $verdict);
             $this->postEach($address->repositoryPath().'/statuses/'.$verdict->head->hash, $statuses);
         });
     }
@@ -337,20 +338,6 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     }
 
     /**
-     * @return array<mixed>
-     */
-    private function decode(string $body): array
-    {
-        try {
-            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $invalid) {
-            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
-        }
-
-        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
-    }
-
-    /**
      * @param array<string, int|string> $query
      */
     private function get(string $path, string $accept, array $query = []): ?string
@@ -374,6 +361,20 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         }
 
         throw new ForgeReadFailed(sprintf('GitHub answered %d to a read.', $status), previous: RefusedCredentials::STATUS === $status ? new ForgeCredentialsRefused() : null);
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function decode(string $body): array
+    {
+        try {
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
+        }
+
+        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
     }
 
     /**

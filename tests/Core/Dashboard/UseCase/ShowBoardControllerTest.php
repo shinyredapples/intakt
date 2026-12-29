@@ -18,6 +18,7 @@ use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\BoardColumnPage;
 use Intakt\Core\Dashboard\Domain\Character;
+use Intakt\Core\Dashboard\Domain\CheckDurations;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\HeadFault;
 use Intakt\Core\Dashboard\Domain\Headline;
@@ -34,6 +35,8 @@ use Intakt\Core\Dashboard\Domain\WorkingCard;
 use Intakt\Core\Dashboard\Domain\WorkStep;
 use Intakt\Core\Dashboard\Infrastructure\HeadBannerLines;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
+use Intakt\Core\Dashboard\Infrastructure\LedgerMainChecks;
+use Intakt\Core\Dashboard\Infrastructure\LedgerPullRequestChecks;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\RefuseForeignHost;
@@ -42,7 +45,11 @@ use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
+use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Server\Contract\EndpointDown;
@@ -58,6 +65,7 @@ use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use PDO;
@@ -73,6 +81,9 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(Board::class)]
+#[UsesClass(CheckDurations::class)]
+#[UsesClass(LedgerMainChecks::class)]
+#[UsesClass(LedgerPullRequestChecks::class)]
 #[UsesClass(BoardColumn::class)]
 #[UsesClass(BoardColumnPage::class)]
 #[UsesClass(Character::class)]
@@ -109,9 +120,13 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(ForgeConnectionVerdict::class)]
 #[UsesClass(RememberedForgeVerdict::class)]
 #[UsesClass(DrainNotice::class)]
+#[UsesClass(AdvisoryAlert::class)]
+#[UsesClass(LedgerAdvisoryAlerts::class)]
 final class ShowBoardControllerTest extends DashboardPageTestCase
 {
     use RemovedTeamNames;
+
+    private const string SEVEN = 'https://github.com/acme/widget/pull/7';
 
     /**
      * @var list<OutageNotice|DrainNotice>
@@ -706,6 +721,27 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('beta', $card->filter('.card .pname')->text());
     }
 
+    public function testACardExplainsByItsTrustNoticeWhyTheLatestRoundLeftTheTitleAndDescriptionOut(): void
+    {
+        $this->ledger->startRoundWithPublishedTextLeftOutOf('42', 'round-1', 1);
+
+        $card = $this->column($this->browser->request('GET', '/'), 'In review')->filter('a.card');
+
+        self::assertSame(['The pull request title and description were left out, because the author or the account that pushed the head is not trusted, or the check could not answer.'], $card->filter('.blocker')->each(static fn (Crawler $notice): string => $notice->text()));
+    }
+
+    public function testANewerTrustedRoundClearsTheTrustNoticeFromTheCard(): void
+    {
+        $this->ledger->startRoundWithPublishedTextLeftOutOf('42', 'round-1', 1);
+        $this->ledger->judgeRound('round-1');
+        $this->ledger->startRecordedRoundOf('42', 'round-2', 2);
+
+        $card = $this->column($this->browser->request('GET', '/'), 'In review')->filter('a.card');
+
+        self::assertCount(1, $card);
+        self::assertStringNotContainsString('left out', $card->text());
+    }
+
     public function testACardLinksToTheReviewOfItsLatestRound(): void
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);
@@ -1201,6 +1237,41 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame(['1 decision', 'Oldest since 12:00 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
     }
 
+    public function testAStalledBlockerIsADecisionOnNeedsYouAndTheYouBadge(): void
+    {
+        self::clockAt('2026-10-28T13:00:00+00:00');
+        $this->noticesAre();
+        $this->ledger->stallBlocker('2026-10-28T11:30:00+00:00');
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertSame(['1 decision', 'Oldest since 11:30 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
+    }
+
+    public function testAFiledAdvisoryBlockerIsADecisionOnNeedsYouAndTheYouBadge(): void
+    {
+        self::clockAt('2026-10-28T13:00:00+00:00');
+        $this->noticesAre();
+        self::getContainer()->set(WatchedRepositories::class, new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertSame(['1 decision', 'Oldest since 11:30 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
+    }
+
+    public function testAnEndedAdvisoryAlertLeavesNoNeedsYouCardAndNoYouBadge(): void
+    {
+        $this->noticesAre();
+        self::getContainer()->set(WatchedRepositories::class, new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
+        $this->ledger->closeAdvisoryBlocker('alpha', 5);
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertCount(0, $page->filter('.needs-you, .rail a.nav[data-k="waiting"] .count'));
+    }
+
     public function testAnOutageAndAHandedOverTaskAreTwoDecisionsSinceTheOlderOne(): void
     {
         self::clockAt('2026-11-01T12:00:00+00:00');
@@ -1280,6 +1351,48 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Quiet · nobody working', $this->browser->request('GET', '/')->filter('a.status-line')->text());
     }
 
+    public function testTheStatusLineShowsMainsRecentCheckDurationsNewestFirst(): void
+    {
+        $this->checkMeasured(LedgerEventKind::MainCheckMeasured, ['project' => 'alpha', 'run' => 2, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 1150]);
+        $this->checkMeasured(LedgerEventKind::MainCheckMeasured, ['project' => 'alpha', 'run' => 1, 'completed_at' => '2026-10-28T11:00:00+00:00', 'seconds' => 64]);
+
+        self::assertSame(['alpha main: 1m 04s, 19m 10s'], $this->checkTimesIn($this->browser->request('GET', '/')));
+    }
+
+    public function testTheStatusLineShowsEachOpenPullRequestsDurationsUnderItsProject(): void
+    {
+        $this->checkMeasured(LedgerEventKind::MainCheckMeasured, ['project' => 'alpha', 'run' => 1, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 600]);
+        $this->checkMeasured(LedgerEventKind::PullRequestCheckMeasured, ['project' => 'alpha', 'change' => self::SEVEN, 'run' => 2, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 700]);
+        $this->checkMeasured(LedgerEventKind::PullRequestCheckMeasured, ['project' => 'beta', 'change' => 'https://github.com/acme/gadget/pull/8', 'run' => 3, 'completed_at' => '2026-10-28T11:00:00+00:00', 'seconds' => 0]);
+
+        self::assertSame(['alpha main: 10m 00s', 'alpha #7: 11m 40s', 'beta #8: 0s'], $this->checkTimesIn($this->browser->request('GET', '/')));
+    }
+
+    public function testAClosedPullRequestLeavesTheStatusLine(): void
+    {
+        $this->checkMeasured(LedgerEventKind::PullRequestCheckMeasured, ['project' => 'alpha', 'change' => self::SEVEN, 'run' => 2, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 700]);
+        $this->checkMeasured(LedgerEventKind::HeadForgotten, ['project' => 'alpha', 'change' => self::SEVEN]);
+
+        self::assertSame([], $this->checkTimesIn($this->browser->request('GET', '/')));
+    }
+
+    public function testAReopenedPullRequestComesBackToTheStatusLineWithItsRecordedDurations(): void
+    {
+        $this->checkMeasured(LedgerEventKind::PullRequestCheckMeasured, ['project' => 'alpha', 'change' => self::SEVEN, 'run' => 2, 'completed_at' => '2026-10-28T10:00:00+00:00', 'seconds' => 700]);
+        $this->checkMeasured(LedgerEventKind::HeadForgotten, ['project' => 'alpha', 'change' => self::SEVEN]);
+        $this->checkMeasured(LedgerEventKind::HeadReopened, ['project' => 'alpha', 'change' => self::SEVEN]);
+
+        self::assertSame(['alpha #7: 11m 40s'], $this->checkTimesIn($this->browser->request('GET', '/')));
+    }
+
+    public function testWithoutRecordedChecksTheStatusLineKeepsItsSummaryAndLink(): void
+    {
+        $line = $this->browser->request('GET', '/')->filter('a.status-line');
+
+        self::assertCount(0, $line->filter('.check-times'));
+        self::assertSame(['Quiet · nobody working', '/lanes'], [$line->text(), $line->attr('href')]);
+    }
+
     public function testABoardWithoutFailingHeadsShowsNoBanner(): void
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);
@@ -1308,6 +1421,17 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertCount(1, $banner);
         self::assertSame('alpha', $banner->attr('data-project'));
         self::assertSame('Main of alpha does not boot. Reviews go ahead without the boot gate until it boots again: No status.', $banner->filter('p')->text());
+    }
+
+    public function testAMainWhoseDownloadWasRefusedShowsNoBootBannerBesideAMainThatFailsForGood(): void
+    {
+        $this->ledger->refuseMainsDownload('alpha', 'a');
+        $this->ledger->failMainBoot('beta', 'No status.');
+
+        $banners = $this->browser->request('GET', '/')->filter('.banner');
+
+        self::assertSame(['beta'], $banners->each(static fn (Crawler $banner): ?string => $banner->attr('data-project')));
+        self::assertStringStartsWith('Main of beta does not boot.', $banners->filter('p')->text());
     }
 
     public function testAHeadTheCloneHasNotFetchedIsAQuietBannerWithTheTimeItStartedWaiting(): void
@@ -1615,6 +1739,24 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $forge = self::createStub(ForgeConnection::class);
         $forge->method('run')->willReturnCallback(fn (): ForgeConnectionVerdict => $this->forge ?? ForgeConnectionVerdict::passed());
         self::getContainer()->set(ForgeConnection::class, $forge);
+    }
+
+    /**
+     * @param array<string, int|string> $payload
+     */
+    private function checkMeasured(LedgerEventKind $kind, array $payload): void
+    {
+        $measured = LedgerEventKind::HeadForgotten === $kind || LedgerEventKind::HeadReopened === $kind ? [] : ['attempt' => 1, 'head' => str_repeat('a', 40)];
+
+        self::assertTrue($this->ledger->append(new LedgerEvent($kind, (string) json_encode($payload + $measured)))->succeeded());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function checkTimesIn(Crawler $page): array
+    {
+        return $page->filter('a.status-line .check-times .check-time')->each(static fn (Crawler $time): string => $time->text());
     }
 
     private function column(Crawler $page, string $name): Crawler

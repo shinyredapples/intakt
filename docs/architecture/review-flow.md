@@ -10,6 +10,7 @@ Worth knowing:
 
 - A round is refused before it opens when a tier it needs is not mapped.
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
+- While the engine lacks this release's egress proxy image, a round with a reviewer that would run in a container is refused before it opens, and such a queued reviewer waits ([The proxy image](job-containers.md#the-proxy-image)).
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
 - A finding whose `search_target` is set (kind `name`, `file` or `test`) skips the quote check, because its quote is the target it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
@@ -65,7 +66,7 @@ flowchart TD
     verdictStep -->|failed for good| failed[("DispatchOnFailureStamp: RecordFailedVerdictStep, round stays complete")]
     failed --> outFailed["intakt:review ends blocked: the judging failed"]
     wait -->|upper wait passed| outLate["intakt:review ends blocked: no outcome in time"]
-    verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App or once the pull request is merged or closed); an approved protected head handed to Intakt is pending and asks the owner"]
+    verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App or once the pull request is merged or closed); an approved protected head handed to Intakt is pending and asks the owner once it needs nothing else"]
 ```
 
 A built head reaches this flow only after its hand-back round ([Hand-back checks](hand-back.md#the-round)): `intakt:hand-back:check` checks the bundle and the pull request text, and a refusal goes back to the builder once with its fixed reason (`hand_back_sent_back`) and hands the task over the second time in a row (`hand_back_handed_over`), so no review is spent on it. Today nothing connects the two: the build lane (T56) will run the round, push an accepted head and send the reason to the builder or the hand-over to the maintainer agent. Before a push, `intakt:build:task` updates the project's mirror again, then runs the pre-push [check job](check-job.md) on the head merged into current main whenever main moved since the branch last merged it, with main as the first parent as in CI's merge. Current main is the mirror's `HEAD` when the job clones the mirror: the commit that update fetched, or a newer one when another update of the same mirror ran between that update and the clone. So while main stays at the commit the job cloned, the pre-push check and CI check the same merged tree; main that moves after the clone (while the check runs, or before CI starts) is not in the check, and CI checks the merge with the newer main. A conflict with current main ends the build at that check, and so does a merge that fails without git reporting a conflict, with a reason of its own.
@@ -94,7 +95,7 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 `RoundLedger::judgeDone()` records the counted decision of each reviewer that gave a verdict under `votes` in `judge_done` (reviewer id to `approve`, `changes` or `blocked`).
 
-`ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result.
+`ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result. It also holds the vote of a reviewer without a verdict, and `publishedFromRows()` gives the [task report](task-report.md#the-other-loops-tasks) a round's published verdict from its rows.
 
 The Review callers (those two and the round budget in `DecidedRounds`) decide a round through `UseCase\ReviewChange\RoundDecision`: `votesOf()` turns each reviewer into a vote (blocked without a verdict, the counted vote else, the given verdict for a round judged before votes were counted) and `of()` gives `blocked` for a replay or a round without a quorum, else `ChangeDecision` over the quorum.
 
@@ -161,7 +162,7 @@ The other tests:
 
 **A split vote converges from the second reviewed head** (#4609, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the counted votes, `JudgedRounds` passes them to `Domain\CountedVotes::withSplitApproval()` with the round's reviewed-head position, each Code reviewer's verdict as given and the act list.
 
-The position (`ReviewRounds::reviewedHeadPosition()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
+The position (`ReviewedHeads::positionOf()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
 
 From position 2, exactly one Code vote short of approval becomes `approve`: a `changes` whose findings are all P2 or P3 and none tagged (`Finding::isTagged()`: a `tags` entry or the `security` kind). It needs a Code reviewer whose own verdict is `approve`, every Code reviewer voting and no P1 or tagged finding on the act list.
 
@@ -173,11 +174,13 @@ The P2 entries of the act list, merged one per place and cause by `OnePerPlace` 
 
 Tests: `CountedVotesTest` covers both sides of each condition, each tag and the `security` kind. `OpenFindingsSectionTest` and `PullRequestOpenFindingsTest` cover the section appended, replaced or left alone, markers in a fenced example ignored, an unclosed fence closed before the appended section (at the opener's indent inside a list item), a push right after the write that leaves the text alone, a text overwritten right after the write on the same head that fails, and a refused or unreachable write that fails.
 
+`PullRequestOpenFindingsTest` also covers an edit, a push or a person's own copy of the section right before the write: each stops the write, and none leaves a record that the section is Intakt's.
+
 `PublishVerdictTest` covers the split asking for changes on the first head and approving on the second, with the P2 in the text read back through `ChangeTexts`. It also shows that a second round on one head does not converge, that a retry replaces its section and that a head the pull request moved past leaves the text alone.
 
 <a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting.
 
-Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
+Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`ReviewedHeads::codeReviewerVoted()`).
 
 For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when an open finding of the round is tagged: one on `DecidedFindings::$actList` or wrapped in `$followUps` (the deferred ones), with the tags a repeat inherits. A P3 the verdict step marked `reject` or left unmarked is on neither list, so its tag does not extend the budget.
 
@@ -193,7 +196,65 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
+A `merge` hands its head to landing by itself (`UseCase\HandBudgetHeadToLanding`, #6056). The judging queues `HandBudgetHeadToLanding` on `async` in its own transaction. The handler holds the change's publication, round and change locks and calls `Merge\Contract\LandingQueue::handListedHead()` with the pull request as `ListedHeads::lastReadOf()` gives it: the address the forge lists, the head and the update time. It passes the round's id too, for the follow-up task below. Landing then makes every check it makes of an approved head.
+
+It leaves a head out when:
+
+- the project is reviewer-for-loop, or the round's verdicts were withdrawn;
+- the listing holds another head or none, or a newer round exists;
+- an owner P1 or P2 is open and no approval of the owner stands on the head, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
+- an escalation still has no outcome an hour after the judging;
+- the message is handled 55 minutes or more after the publication, because the send-back may be about to start;
+- nothing was published, and the owner's decision on the newest listed change is still unread (asked last, so any other reason is the one recorded). The limit is an hour after the judging and after that change, and at the latest three hours after the judging, however often the pull request changes.
+
+Owner findings come from two places: the head's `owner_findings_published` line and the round's own act list, because a verdict that is not published writes no line. A standing approval settles both, so `LandingExclusions` reads it first. An approval the forge voided settles neither, and no approval lifts another exclusion.
+
+The head is ready as of the watcher's last read of the pull request, not as of the hand-over (#6113), so landing refuses every change that read did not see ([The landing step](merge.md#the-landing-step)). `Watcher\Contract\LastRead` holds that read. The message comes back every minute (`HandOffNotDue`) until the read is far enough:
+
+- **The verdict is in it.** A published verdict's comment and label are changes too. So where verdicts are published, the watcher's listing must begin a minute or more after the publication (`LastRead::beganAtOrAfter()`). When nothing is published an hour after the judging, the handler stops waiting for a publication. A later one counts as an edit.
+- **The owner's decision is in it.** A listing shows that something changed, not what. So the status pass must have read the owner's decision at exactly the listed update time (`LastRead::coversTheOwnersDecision()`), in a read that began two minutes or more after it: a send-back can share the listed second. One it finds leaves the head out.
+
+An edit of the text that this read did see does not stop the landing. The watcher stores both times with its [listing](forge-contract.md#what-the-watcher-last-read).
+
+One `budget_head_settled` ledger line per round records `handed_to_landing` or why the head was left out, so a repeated delivery does nothing, also after landing refused the head. A queue that refuses the hand-over writes no line, and Messenger retries the message.
+
+Each wait raises Messenger's own retry count, so failures have one of their own. `RetryFailedHandOff`, a `command.bus` middleware, counts them in a `FailedHandOffs` stamp and asks `CountedRetries` for the `async` transport's next delay ([Review rounds](review-rounds.md)). However long a hand-over waited, a failure (a refusal of the landing queue, a database lock) gets all of `max_retries`; then the message is parked in `failed` with its own cause.
+
+`HandOffRetried` carries that count too, and `KeepFailedHandOffsForRetry` puts it back on the message, because a parallel worker process (`--concurrency`) loses the stamp. Tests: `HandOffRetryInParallelWorkerTest` and `RetryFailedHandOffTest`.
+
+`StoredChangeRequests::areAskedOn()` answers no for a `merge` head in two cases: its hand-off has no line yet, for at most an hour after the publication, or landing has it, waiting or holding the slot. It reads the `budget` of the head's newest published round and the project's board (`Merge\Contract\LandingBoards`, [Merge](merge.md)). The pull request matches by `ChangeAddress::sameChange()`, the commit exactly.
+
+A head left out, or one that leaves the queue while its pull request stays open (refused, released, past the wait ceiling), is sent back as before. A rejected head without the `merge` outcome is sent back also while landing has it. Tests: `HandBudgetHeadToLandingTest` and `BudgetHeadInLandingTest`, on SQLite.
+
+**A later round on a queued head** (#6156). The newest judgment of a commit decides, also before its verdict is published. `Infrastructure\StoredHeadJudgments` implements `Contract\HeadJudgments::mergeWithdrawnAt()`. It takes the judged rounds of exactly that commit, newest first, in every spelling of the change, and returns the time of the newest `judge_done` row when that judgment:
+
+- is a `hand_over`, whoever handed the head to landing;
+- has any other outcome than `merge` (also an approval or a blocked round), and an earlier round of the commit had `merge`, or its judgment is lost or cannot be read;
+- cannot be decoded, because it may be the `hand_over`.
+
+When no `judge_done` row names the newest judged round (the row is lost, is not valid JSON or has no readable `round`), the judgment counts as made at the moment of asking. So it refuses the head also after a person hands it over again, until a later round of the commit can be read.
+
+A round whose recorded identity cannot be read is passed over, because it cannot show which commit it judged.
+
+Landing then [refuses the head](merge.md#a-head-a-newer-judgment-no-longer-merges) as `review_changed`. Tests: `NewerJudgmentTest`.
+
+Once a `merge` head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the round that message names in `sentByRound` and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
+
+That is the round that sent the head to landing (#6157), so a round that judges the head again before the message is handled changes nothing, whether it approves or merges.
+
+The handler reads the latest decided round of the reviewed head when the landing names no round (a person handed the head over, or the release before queued it or [started its attempt again](merge.md#the-tables) after a rollback), or names a round of another head.
+
+The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The secret scan also reads them before that cut, and a hit files nothing (#6147). The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
+
+The task goes only to the repository whose pull request landed (#6158). On every delivery, before any forge call, `LandedRepository` compares `ConfiguredRepositories::nameOf()` with the pull request's `ChangeAddress::repository()`, case aside. When the project names another repository by then, or none, the handler files nothing and fails with `Project "alpha" names acme/gadget now, not the repository <pull request> landed in.` A repository renamed since the landing counts as another one.
+
+A rate limit brings the filing back at the reset. Any other failed call and a repository that does not match bring it back every minute for an hour after the landing, with the reason in the worker's log; then the message reaches the failure transport with that reason. Tests: `FileBudgetFollowUpTest`.
+
+The owner reads the completed merges on the dashboard's `/reviews` ([Dashboard](dashboard.md)). `Contract\LandedBudgetMerges` takes the changes of the rounds whose `judge_done` says `merge` and picks their landings from `Merge\Contract\CompletedLandings::in()`: the project's `landing_attempt` rows with the outcome `landed`, each with the commit the reviewers saw. A landing is listed when the latest judged round of that commit is one of those rounds. So a later round that approves the landed head takes it off the list, although its follow-up task is filed.
+
+The list has no limit, because the owner sees every such merge. So each project's landings, merges of main and judged rounds are read once, however many merges it has. `LatestJudgedRounds::idsAt()` picks the latest rounds from columns, in the order of `ReviewRounds::latestJudgedAt()`, and loads no diff (`LatestDecidedRoundTest`).
+
+The listing does not wait for the follow-up task, and it writes nothing. Tests: `BudgetMergesPageTest`.
 
 Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3 (a rejected or unmarked one does not extend), the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
 
@@ -245,7 +306,49 @@ In a third round the verdict step links two findings of one change at lines 12 a
 
 The cause links are covered by `VerdictStepAgentTest` (a kept link, a link to an id not given or to the finding itself), `CausesInOneHunkTest`, `DiffHunksTest`, `DecideRoundTest` (the recorded entry and `same_cause`, two findings without a link stay two entries, no link across hunks or to a dropped finding, the far finding of a chain of links past five lines kept as its own entry) and `RoundLedgerReadingTest` (read back, none in an older row).
 
-Each call a reviewer makes goes out with the output limit of the reviewer's tier (`max_output` in the project's tier mapping, set by `TierPlatform`), so a full verdict fits; see [Capability tiers](capability-tiers.md). A review the provider stops at that limit (`MaxOutputTokensException`) is run once more by `SymfonyAiVendor` with twice the limit (twice `Tier::defaultMaxOutput()` when the mapping carries none), in a new conversation, because the stored one refuses a second start under its id; the stopped call is left unsettled and the retry reserves its own usage row. A second stop reaches `ReviewWithReviewerHandler` as the exception, which records `reviewer_failed` with `MaxOutputTokensException` as its failure. Tests: `tests/Core/Review/UseCase/RunReviewRound/OutputLimitRetryTest.php` and `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTest.php`. An answer that cannot be read as a verdict (`VerdictUnreadable`, see [Reviewer agent](reviewer-agent.md)) takes the same retry, except that its call is settled with its tokens; a second one is recorded as `reviewer_failed` with `VerdictUnreadable` as its failure, or with its key-safe reason in words when it has one (`VerdictUnreadable::keySafeInWords()`, below), so it reaches neither the verdicts nor the judge and never counts as `changes` or `approve` (`tests/Core/Review/UseCase/RunReviewRound/UnreadableAnswerTest.php`: a readable retry, a failed reviewer blocking a panel of one, and panels of two under the `all` policy). A verdict that withholds approval names at least one finding: a `changes` or `blocked` verdict with none (`Verdict::withholdsApprovalWithoutFinding()`) is not a valid verdict, so `SymfonyAiVendor` settles its call, throws `Review\Contract\ChangesWithoutFindings` and runs the review once more at the same limit in a new conversation marked `ReviewerConversation::$askedToNameFindings`, for which `ReviewerPrompt` adds `ReviewerPrompt::NAME_FINDINGS_OR_APPROVE` as the last user message (Intakt's own fixed text, so it is not fenced): it says the earlier answer's `findings` list was empty, shows one complete finding object (`ReviewerPrompt::EXAMPLE_FINDING`, with every field the schema asks for) and asks the reviewer to put every problem into `findings` or approve; a second such verdict reaches `ReviewWithReviewerHandler` as that exception and is recorded as `reviewer_failed`, so it never reaches the judge as a rejection that names nothing, and a `blocked` verdict without findings reads as a failed reviewer like a `changes` one instead of as an answered `blocked` with 0 findings (`tests/Core/Review/UseCase/RunReviewRound/ChangesWithoutFindingsRetryTest.php` and `tests/Plugin/SymfonyAiVendor/ReviewerRetryVendorTest.php`, which replays the recorded verdict-only answer `{"verdict":"changes","findings":[],...}` and reads the example finding as a finding; an approval without findings and a `changes` verdict with one are not asked again, and a retry stopped at the output limit fails the reviewer with `MaxOutputTokensException` without a third call at twice the limit). A reviewer call that cannot reach the model endpoint (an HTTP client `TransportExceptionInterface`: a failed DNS lookup, a refused or dropped connection, a timeout) is left unsettled, typed by `SymfonyAiVendor::typed()` as `Plugin\Vendor\Contract\ProviderUnreachable` (the judge's calls are typed the same way) and run once more at the same limit in a new conversation; the retry reserves its own usage row, so it counts against the review's budget like any call, and a second unreachable call reaches `ReviewWithReviewerHandler` as `ProviderUnreachable` and is recorded as `reviewer_failed` (`tests/Plugin/SymfonyAiVendor/ReviewerRetryVendorTest.php`, which also covers the request to name findings). A reviewer call whose stream ends before its answer is complete (`IncompleteStreamException` without a previous `RetryableExceptionInterface`) is left unsettled and run once more by `SymfonyAiVendor` without streaming, in a new conversation, on a `TierRoutedPlatform` that answers with `UnstreamedModelCatalog`, so `ReviewerAgent` sends no `stream`; the retry reserves its own usage row. A second cut keeps the first cut's reason and ends the reviewer as `Verdict::incompleteStream()` (blocked), as before the retry, with the first cut's provider, model, raiser, chunk count and last chunks as the finding's evidence (see [Vendor](vendor.md)); a rate limit or a server error of the retry reaches `AccountLimitedVendor` as `ProviderRateLimited` or `ProviderFailedTransiently`. The retry is not retried in turn, because `retriedOnce()` catches only the first try's failure: a retry stopped at the output limit fails the reviewer at once with `MaxOutputTokensException` (no call at twice the limit), and a retry whose answer is no verdict or a `changes` or `blocked` verdict without findings fails it with `VerdictUnreadable` or `ChangesWithoutFindings` (`CutStreamRetryVendorTest`). Every retry runs in a conversation marked `ReviewerConversation::$askedAgain`, so the live view shows where it starts (see [Live updates](live-updates.md)). A transient error or a limit after the first answer delta, which `StreamedAnswer` turns into an `IncompleteStreamException` with the provider's exception as the previous one, is not retried: the account has cooled down by then, so the reviewer ends blocked at once, as before the retry rule. A provider whose `Provider::streams()` is false (the subscription CLIs) never streams, so its cut is not retried (`tests/Core/Review/UseCase/RunReviewRound/CutStreamRetryTest.php` and `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTest.php`). `ReviewChange` turns the recorded class into plain words through `Review\Contract\FailureInWords` (the output limit reads "stopped at its output limit", an unreadable answer "the reviewer's answer could not be read as a verdict", a `changes` or `blocked` verdict without findings "gave no approval without naming a finding", an unreachable endpoint "the model endpoint could not be reached", an unknown class "failed with an unexpected error"), so the round's `reasons` hold `<role> reviewer failed, <words>` and the console prints it as a `reason:` line; no class name reaches the console. A reviewer in the `blocked` state (no provider left, a stopped worker, a failed message) is named `<role> reviewer blocked, <reason>` instead, and so is one whose recorded verdict is a `blocked` verdict Intakt gave, with `Verdict::blockedReason()` (the text of its one finding) as the reason, so every blocked reviewer has a `reason:` line (#2758, `ReviewChangeTest`, `BlockedReviewerReasonPageTest`). Only a `VerdictUnreadable` built with `becauseKeySafe()` is recorded as words instead of its class, `the reviewer's answer could not be read as a verdict: <reason>` (cut to the 255 bytes of the `failure` column, ending in `...` when cut, by `RoundReviewer::recordFailure()`), which `FailureInWords` passes through: the reason is Intakt's own wording, as for a malformed tool call, the round limit, ids marked both resolved and repeat (all open ids), finding ids reserved for failed reviews (Intakt's own constants, `Verdict::claimedFailureIds()`), ids that were not open when each has a ledger id's shape (a capital letter and at most 9 digits), and a broken constraint in `VerdictParser` when its path holds only property names and list positions and its message template keeps no placeholder once numbers are filled in. Every other reason (a serializer or JSON message, an unknown field, an id of any other shape) can echo the model's answer, so it stays in the exception's message and the class is recorded (`LongRunTest`, `UnreadableAnswerTest`, `ReviewerVerdictTest`, `VerdictParserTest`, `VerdictUnreadableTest`, `RoundReviewerFailureTest`). A reviewer without a verdict still votes as blocked in `Review\Contract\ChangeDecision`, so a failed reviewer never helps a quorum: beside a reviewer asking for changes the round is `changes`, beside an approval it is `blocked` (`ReviewChangeTest`). The dashboard's review page uses the same two classes: the failed reviewer's note is the same words, and a judged round shows the outcome `ChangeDecision` gives for the `quorum` recorded on `review_started`, over all the round's reviewers, a failed or unstarted one voting as blocked, beside how many failed; `tests/Core/Dashboard/UseCase/FailedReviewerPageTest.php` runs a round through `ReviewChange` with a reviewer stopped at the limit and finds the console's decision on the page (see [Dashboard](dashboard.md)).
+Each call a reviewer makes goes out with the output limit of the reviewer's tier (`max_output` in the project's tier mapping, set by `TierPlatform`), so a full verdict fits; see [Capability tiers](capability-tiers.md).
+
+A review the provider stops at that limit (`MaxOutputTokensException`) is run once more by `SymfonyAiVendor` with twice the limit (twice `Tier::defaultMaxOutput()` when the mapping carries none), in a new conversation, because the stored one refuses a second start under its id; the stopped call is left unsettled and the retry reserves its own usage row.
+
+A second stop reaches `ReviewWithReviewerHandler` as the exception, which records `reviewer_failed` with `MaxOutputTokensException` as its failure. Tests: `tests/Core/Review/UseCase/RunReviewRound/OutputLimitRetryTest.php` and `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTest.php`.
+
+An answer that cannot be read as a verdict (`VerdictUnreadable`, see [Reviewer agent](reviewer-agent.md)) takes the same retry, except that its call is settled with its tokens. A second one is recorded as `reviewer_failed` with `VerdictUnreadable::keySafeInWords()` as its failure ([What an unreadable answer records](#what-an-unreadable-answer-records)).
+
+So it reaches neither the verdicts nor the judge and never counts as `changes` or `approve` (`tests/Core/Review/UseCase/RunReviewRound/UnreadableAnswerTest.php`: a readable retry, a failed reviewer blocking a panel of one, and panels of two under the `all` policy).
+
+A verdict that withholds approval names at least one finding: a `changes` or `blocked` verdict with none (`Verdict::withholdsApprovalWithoutFinding()`) is not a valid verdict, so `SymfonyAiVendor` settles its call, throws `Review\Contract\ChangesWithoutFindings` and runs the review once more at the same limit in a new conversation marked `ReviewerConversation::$askedToNameFindings`.
+
+For it, `ReviewerPrompt` adds `ReviewerPrompt::NAME_FINDINGS_OR_APPROVE` as the last user message (Intakt's own fixed text, so it is not fenced). It says the earlier answer's `findings` list was empty, shows one complete finding object (`ReviewerPrompt::EXAMPLE_FINDING`, with every field the schema asks for) and asks the reviewer to put every problem into `findings` or approve.
+
+A second such verdict reaches `ReviewWithReviewerHandler` as that exception and is recorded as `reviewer_failed`, so it never reaches the judge as a rejection that names nothing, and a `blocked` verdict without findings reads as a failed reviewer like a `changes` one instead of as an answered `blocked` with 0 findings.
+
+An approval without findings and a `changes` verdict with one are not asked again, and a retry stopped at the output limit fails the reviewer with `MaxOutputTokensException` without a third call at twice the limit. Tests: `tests/Core/Review/UseCase/RunReviewRound/ChangesWithoutFindingsRetryTest.php` and `tests/Plugin/SymfonyAiVendor/ReviewerRetryVendorTest.php`, which replays the recorded verdict-only answer `{"verdict":"changes","findings":[],...}` and reads the example finding as a finding.
+
+A reviewer call that cannot reach the model endpoint (an HTTP client `TransportExceptionInterface`: a failed DNS lookup, a refused or dropped connection, a timeout) is left unsettled, typed by `SymfonyAiVendor::typed()` as `Plugin\Vendor\Contract\ProviderUnreachable` (the judge's calls are typed the same way) and run once more at the same limit in a new conversation.
+
+The retry reserves its own usage row, so it counts against the review's budget like any call, and a second unreachable call reaches `ReviewWithReviewerHandler` as `ProviderUnreachable` and is recorded as `reviewer_failed` (`tests/Plugin/SymfonyAiVendor/ReviewerRetryVendorTest.php`, which also covers the request to name findings).
+
+A reviewer call whose stream ends before its answer is complete (`IncompleteStreamException` without a previous `RetryableExceptionInterface`) is left unsettled and run once more by `SymfonyAiVendor` without streaming, in a new conversation, on a `TierRoutedPlatform` that answers with `UnstreamedModelCatalog`, so `ReviewerAgent` sends no `stream`; the retry reserves its own usage row.
+
+A second cut keeps the first cut's reason and ends the reviewer as `Verdict::incompleteStream()` (blocked), as before the retry, with the first cut's provider, model, raiser, chunk count and last chunks as the finding's evidence (see [Vendor](vendor.md)); a rate limit or a server error of the retry reaches `AccountLimitedVendor` as `ProviderRateLimited` or `ProviderFailedTransiently`.
+
+The retry is not retried in turn, because `retriedOnce()` catches only the first try's failure: a retry stopped at the output limit fails the reviewer at once with `MaxOutputTokensException` (no call at twice the limit), and a retry whose answer is no verdict or a `changes` or `blocked` verdict without findings fails it with `VerdictUnreadable` or `ChangesWithoutFindings` (`CutStreamRetryVendorTest`).
+
+Every retry runs in a conversation marked `ReviewerConversation::$askedAgain`, so the live view shows where it starts (see [Live updates](live-updates.md)). A transient error or a limit after the first answer delta, which `StreamedAnswer` turns into an `IncompleteStreamException` with the provider's exception as the previous one, is not retried: the account has cooled down by then, so the reviewer ends blocked at once, as before the retry rule.
+
+A provider whose `Provider::streams()` is false (the subscription CLIs) never streams, so its cut is not retried (`tests/Core/Review/UseCase/RunReviewRound/CutStreamRetryTest.php` and `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTest.php`).
+
+`ReviewChange` turns the recorded failure into plain words through `Review\Contract\FailureInWords`, so the round's `reasons` hold `<role> reviewer failed, <words>`, the console prints it as a `reason:` line, and no class name reaches the console. A failure recorded in words, as an unreadable answer is, passes through.
+
+A recorded class has words of its own: the output limit reads "stopped at its output limit", a `changes` or `blocked` verdict without findings "gave no approval without naming a finding", an unreachable endpoint "the model endpoint could not be reached", and an unknown class "failed with an unexpected error".
+
+A reviewer in the `blocked` state (no provider left, a stopped worker, a failed message) is named `<role> reviewer blocked, <reason>` instead, and so is one whose recorded verdict is a `blocked` verdict Intakt gave, with `Verdict::blockedReason()` (the text of its one finding) as the reason, so every blocked reviewer has a `reason:` line (#2758, `ReviewChangeTest`, `BlockedReviewerReasonPageTest`).
+
+A reviewer without a verdict still votes as blocked in `Review\Contract\ChangeDecision`, so a failed reviewer never helps a quorum: beside a reviewer asking for changes the round is `changes`, beside an approval it is `blocked` (`ReviewChangeTest`).
+
+The dashboard's review page uses the same two classes, `FailureInWords` and `ChangeDecision`. The failed reviewer's note is the same words, and a judged round shows the outcome `ChangeDecision` gives for the `quorum` recorded on `review_started`, over all the round's reviewers, a failed or unstarted one voting as blocked, beside how many failed.
+
+`tests/Core/Dashboard/UseCase/FailedReviewerPageTest.php` runs a round through `ReviewChange` with a reviewer stopped at the limit and finds the console's decision on the page (see [Dashboard](dashboard.md)).
 
 The output limit above and its retry at twice the limit are only for providers that take one. The subscription CLIs (`claude_code`, `codex`) get no output limit, because `Provider::limitsOutput()` is false for them.
 
@@ -262,6 +365,35 @@ An `approve` from a reviewer in Intakt's own process that does not read the chec
 A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one in Intakt's own process is not (only a `codex` job is, above).
 
 For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
+
+## What an unreadable answer records
+
+A reviewer whose second answer cannot be read either is recorded as failed with `the reviewer's answer could not be read as a verdict: <reason>` (`VerdictUnreadable::keySafeInWords()`). `RoundReviewer::recordFailure()` cuts that text to the 255 bytes of the `failure` column, ending in `...` when cut. The model's own text is never in it, because it can echo a key.
+
+`VerdictUnreadable::becauseKeySafe()` records its reason as it is, because the reason is Intakt's own wording:
+
+- a malformed tool call, the round limit, or a review job that left no answer Intakt can read;
+- ids marked both resolved and repeat (all open ids), or finding ids reserved for failed reviews (Intakt's own constants, `Verdict::claimedFailureIds()`);
+- ids that were not open, when each has a ledger id's shape (a capital letter and at most 9 digits);
+- a Technical writer's finding outside the docs pages, or an open finding it repeats as a proposal;
+- a broken constraint in `VerdictParser`, when its path holds only property names and list positions and its message template keeps no placeholder once numbers are filled in.
+
+`VerdictUnreadable::because()` takes any other reason, one that can quote the model's answer. That reason stays in the exception's message, and only a fixed text is recorded, the stage it is given (`VerdictUnreadableStage`, #5120):
+
+| Stage | Recorded text | When |
+|---|---|---|
+| `BrokenJson` | the answer's verdict JSON did not parse | prose, broken JSON, an empty answer, or a `json` block Intakt does not accept |
+| `NotOneText` | the answer was not a single text | a tool call read as the answer, or several parts with two texts or none |
+| `WrongType` | a verdict field had the wrong type or an unknown value | a value of another type, or one outside the field's set, such as a decision Intakt does not know |
+| `UnknownField` | the verdict had an unknown field | a field the schema does not name |
+| `MissingField` | the verdict left out a required field | a left-out field, also when the JSON is a string or `null` |
+| `NotMapped` | the answer's JSON could not be mapped to a verdict | any other failure of the serializer |
+| `FailedValidation` | a field failed validation (path withheld) | a broken constraint whose path or message can hold the model's text |
+| `NotLedgerIds` | the verdict named ids that are not ledger ids | ids that were not open, at least one without a ledger id's shape |
+
+`VerdictParser` tells the mapping stages apart by the classes in the exception's chain of causes, never by a message. `OpenFindingIds` gives `NotLedgerIds`. A round stored before the stages existed holds the class name `VerdictUnreadable` instead, which `FailureInWords` reads as the same words without a reason.
+
+Tests: `VerdictParserTest` (every stage but the last, each with no text of the model), `ReviewerVerdictTest` (the last one, and the ids' reasons), `VerdictUnreadableTest`, `UnreadableAnswerTest` (the stage in the ledger and in the round's `reasons`), `LongRunTest` and `RoundReviewerFailureTest`.
 
 ## The proof of an approval
 
@@ -311,9 +443,11 @@ It decides through `JobVerdict::counted()`, by the answering provider: for a `co
 
 **An empty answer is an unreadable verdict.** `ReviewJob` throws `UnreadableJobAnswer` when a CLI that exited cleanly left no answer it can read. `ReviewerInJob` keeps it as a key-safe `VerdictUnreadable` (`UnreadableJobAnswer::asUnreadableVerdict()`: Intakt's words and the provider's name, never the answer). The vendor's retry of an unreadable verdict then runs a new job while one still fits the reviewer's time, and a second one fails the reviewer with those words (`ReviewerInJobTest`, `FailedReviewJobTest`).
 
-When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the reviewer fails with `ReviewJobFailure::tokenExpired()` and no new job is tried.
+When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the job ends in `ReviewJobFailure::tokenExpired()` and no new job is tried on that login. It carries the rejected login as its account error when the account's cooldown was stored.
 
-**A failed job fails its reviewer.** `ReviewJobFailure` implements `Review/Contract/ReviewJobFailed`, which passes through the vendor unchanged and is never retried there. `ReviewWithReviewerHandler` catches it and calls `ReviewerLeases::recordFailure()` with `keySafeInWords()`: fixed words for each way a job ends, such as `the review job ran out of time`, never the job's log. It does not ask `Connectivity`, so a job that timed out fails also while offline (`FailedReviewJobTest`).
+**A job that ended on an account error does not fail its reviewer at once** (#5982, #5990). When a job's failure carries an account error (`ReviewJobFailed::accountError()`), the vendor throws that error typed, after the usage is settled. A spent `codex` or `claude_code` plan moves the reviewer to another account or the tier's substitute in the same round, or lets it wait; a rejected `codex` login takes the path of a rejected key ([Account errors of a job](review-job.md#account-errors-of-a-job)).
+
+**Any other failed job fails its reviewer.** `ReviewJobFailure` implements `Review/Contract/ReviewJobFailed`, which without an account error passes through the vendor unchanged and is never retried there. `ReviewWithReviewerHandler` catches it and calls `ReviewerLeases::recordFailure()` with `keySafeInWords()`: fixed words for each way a job ends, such as `the review job ran out of time`, never the job's log. It does not ask `Connectivity`, so a job that timed out fails also while offline (`FailedReviewJobTest`).
 
 **The in-process path** is `SymfonyAiVendor::verdictOn()` after the job check: `ReviewerAgent` through a `TierRoutedPlatform`. A provider with `Provider::readsTheCheckout()` true reads the checkout through its own toolbox. `ClaudeCode` and `Codex` are given the round's review server through `serverOptions()`, and `SymfonyAiVendor::readOrRefused()` counts a verdict that `Verdict::mayCountAsApproval()` accepts only when their own call shows a read through it. Without access to the server the vendor returns `Verdict::noTools()`.
 
@@ -321,7 +455,7 @@ When the `codex` events of such an answer show an expired token, the job runs on
 
 ## Checks a reviewer runs
 
-A head Intakt builds keeps its gating checks, as strict as before: the pre-push [check job](check-job.md) runs `bin/check --fast` (`PhpGateSteps::CHECK`), and CI runs the whole check on the pushed head. A local change has none; its author checks it.
+A head Intakt builds keeps its gating checks: the pre-push [check job](check-job.md) runs `bin/check --fast --skip=tests` (`PhpGateSteps::CHECK`), every gate of the fast check but the tests, and CI runs the whole check, tests included, on the pushed head. A local change has none; its author checks it.
 
 The check job records its result for the head it checked: the verdict, the duration and, when the output of its last step holds `bin/check`'s result line, the passed gates and the optional test count ([The recorded result](check-job.md#the-recorded-result)). Only the last step's output is read; a readable result line followed by other output still counts.
 
@@ -350,6 +484,8 @@ A reviewer's later review of a change is shown only the delta from the head it l
 - any git call fails, a lost commit included, or the round's identity cannot be read.
 
 `ReReviewScope::of()` also keeps the whole diff when the lane's part of the delta is empty, because an approval must cite a changed line, or not shorter than the whole diff. The Technical writer's docs part is cut from the delta the same way as from the whole diff.
+
+The options git writes the delta with are `Plugin/Forge/Contract/GitDiffFormat::PATCH`, the ones the local forge writes the whole diff with and a [catch-up review](review-rounds.md) reads the landed change with, so a reviewer reads one form.
 
 A delta shorter than the whole diff stays scoped, even when it is close in size. The delta has no size limit of its own: `ReviewerPrompt` cuts whichever diff the reviewer is shown with the same `PromptCut`.
 
@@ -428,7 +564,37 @@ A P1 or P2 repeat of such an open claim starts again under a new id at the revie
 
 ## The review size limit
 
-A project's `review_size_limit` (characters of diff) is split off in `config/packages/ai.php` like `review_job`, validated by `Infrastructure\ReviewSizeLimitConfiguration` (its own tree: a whole number of at least 1, default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS`, 200000; anything else stops boot with a message naming the key) and set for every configured project as the parameter `ReviewServices::SIZE_LIMITS` (plain whole numbers, because a container parameter cannot hold objects). `config/services.yaml` builds `Contract\ReviewSizeLimits` from it with the factory `ReviewSizeLimitConfiguration::sizeLimits()`, which turns each entry into a `Contract\ProjectSizeLimit` (the project name as text, also for a name of digits only such as `2024`, which PHP keeps as an integer key in the parameter, and its `ReviewSizeLimit` value); `Contract\ReviewSizeLimits` holds the list of them, and `Contract\ReviewSizeLimits::for(<project>)` returns the limit of the entry whose project equals the argument, the default for a project missing from the list. The service is not injected anywhere until part 2, so the container removes it from the debug tools; the size check and the size-limit hand-over still run as before and do not use the setting. The limit is filed under the key the projects tree gives the project, computed by one helper, `ReviewSizeLimitConfiguration::keyOf()`: its `name` attribute whenever that is set (in a list entry or under a mapping key; a text or an integer name as is, a float name as the tree exports it, a boolean name as 0 or 1), else the outer key. Each project's limit is validated alone by `limitsOf()`, under a fixed placeholder key, so a project named `0` or a name equal to another project's outer key cannot change how another limit is read; the parameter holds only configured projects. `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container) cover it.
+`SizePushedHead` compares the size of every pushed head, in characters, with the project's `review_size_limit` ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)). It asks `Contract\ReviewSizeLimits::for(<project>)`, which returns the default for a project without a limit of its own.
+
+A head at the limit proceeds. A head past it is handed to the Maintainer for a split: no round starts for it, it is not sent back and it is not held. Where Intakt publishes its reviews, the head gets the [published size hand-over](lanes.md#the-published-size-hand-over). A head that a rework pushed is measured again like any other.
+
+The setting is split off in `config/packages/ai.php` like `review_job` and validated by `Infrastructure\ReviewSizeLimitConfiguration`: a whole number of at least 1, by default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS` (200000). Anything else stops boot with a message naming the key.
+
+The limits of all configured projects are the parameter `ReviewServices::SIZE_LIMITS`, plain whole numbers because a container parameter cannot hold objects. `config/services.yaml` builds `ReviewSizeLimits` from it with `ReviewSizeLimitConfiguration::sizeLimits()`: one `Contract\ProjectSizeLimit` per entry, with the project name as text, because PHP keeps a name of digits such as `2024` as an integer key.
+
+`ReviewSizeLimitConfiguration::keyOf()` gives the key a limit is filed under, the one the projects tree gives the project: its `name` attribute when that is set (a text or an integer as is, a float as the tree exports it, a boolean as 0 or 1), else the outer key.
+
+`limitsOf()` validates each project's limit alone, under a fixed placeholder key. So a project named `0`, or a name equal to another project's outer key, cannot change how another limit is read.
+
+Tests: `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container).
+
+### The screening and the builder's size measure
+
+The builder's [size measure](build-job.md#the-builders-size-measure) (`precheck.sh size <target>`) counts the same change differently, so a head that passes one can fail the other. The numbers they compare with differ too: Intakt gives the script `DeveloperPrompt::TARGET_CHARACTERS` (120000), and the screening uses the project's limit.
+
+| Part of the change | `precheck.sh size` | The screening (`PushedHeadSize`) |
+| --- | --- | --- |
+| Code | the diff as text: file headers, hunk headings, unchanged context lines, change signs and line ends too | the text of the removed and added lines only |
+| Prose | `.md` files, as the text of a word diff: headers and unchanged words too | `.md` and `.txt` files, the removed and added words only |
+| Lines moved between pages under `docs/` | as removed and added, unless git sees a renamed file | left out in pairs; the lines that enclose them count whole |
+| A renamed file elsewhere that stays `.md`, or stays not `.md` | its header lines and its edits | all its lines, as removed and as added |
+| A binary file | its bytes as text | nothing |
+
+The script diffs `.md` paths apart from all others. A rename between the two, such as `README.txt` to `README.md`, therefore reaches it as a deletion and an addition, and both count with all their lines, under `docs/` too.
+
+Example: the head `d21035a879` of #5347 changes 61 files against its merge base `f9cf541e1`. The script counts 200065 characters (with object IDs of ten digits), the screening 107790. No text moved in it. The other way round, a code file that is only renamed, and not to or from `.md`, costs the script a few header lines and the screening twice its length.
+
+[Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head) says how a change too large for this count is treated. Tests: `PushedHeadSizeTest` and `ReviewSizeScriptTest`.
 
 ## Quote check
 
@@ -758,7 +924,7 @@ The queue retries it like any other failure (the `async` transport's `max_retrie
 
 `BoundTransientEscalationFailures`, a middleware of `command.bus` (`#[AsMessageMiddleware]`), counts those failures in its own stamp, `TransientEscalationFailures`, because the `RedeliveryStamp` also counts the forced retries.
 
-It asks the `async` transport's retry strategy (injected as `messenger.retry.multiplier_retry_strategy.async`) as if that count were the only retries: below the bound the failure becomes `EscalationLimited::retriedIn()`, forced, with the strategy's delay (about 1 and 2 seconds); at the bound it becomes an `UnrecoverableMessageHandlingException`, so the message is parked.
+Through `CountedRetries`, which the locked reviewer retries share ([Review rounds](review-rounds.md)), it asks the `async` transport's retry strategy (injected as `messenger.retry.multiplier_retry_strategy.async`) as if that count were the only retries: below the bound the failure becomes `EscalationLimited::retriedIn()`, forced, with the strategy's delay (about 1 and 2 seconds); at the bound it becomes an `UnrecoverableMessageHandlingException`, so the message is parked.
 
 `RecordRecurringP1s` queues each `EscalateRecurringP1` with a `DispatchOnFailureStamp` (Messenger 8.2) carrying `RecordFailedEscalation` (`round`, `finding`, `key`), routed to `async`.
 
@@ -770,9 +936,11 @@ Once the key's lock is free again, the handler reads `EscalationsOfChange::outco
 
 It asks `handedOver()` first without locks, then under the round's and the change's locks, and starts the re-review while holding them. The verdict step that writes a hand-over takes the change's lock, so none commits between the second check and the start.
 
-`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`. A start that stops because the pull request is merged or closed (`PullRequestClosed`) starts nothing more ([A closed pull request](#a-closed-pull-request)).
+`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository, base and left-out reason of its `review_started`. A start that stops because the pull request is merged or closed (`PullRequestClosed`) starts nothing more ([A closed pull request](#a-closed-pull-request)).
 
 `EscalateRecurringP1Handler` runs that start, together with the round's and the change's locks and their transaction, inside `Budget\Contract\DeployReviewAdmission::startWhileOpen()`, so the round-start lock is given back only after the re-review has committed. While a deploy that found the install idle holds rounds back, or the round-start lock is busy, it starts nothing and throws `ReReviewHeldBack`, a recoverable failure, so the escalation comes back later and starts the re-review once the drain is lifted ([Lanes](lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check)).
+
+When the re-review's own panel needs the release's proxy image and the engine lacks it, the round's start refuses. `ReReviewHeldBack` then holds the re-review back the same way ([The proxy image](job-containers.md#the-proxy-image)).
 
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
 It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
@@ -902,13 +1070,15 @@ The success path is unchanged: the `judge` transition queues `PublishVerdict` (`
 
 **Retrying an unpublished verdict** (issue #5351, part 1 of #5193). The same listener also calls `ReviewRound::armPublicationRetry()` in the judging transaction, so the round stores `publication_retry_at` (the clock plus 5 minutes) and `publication_retries` (0) with its judgement; migration `Version20261220110000` adds both columns, and a round judged before it has no deadline and reads as due.
 
-Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the hand-over recovery, so one failure stops none of the others).
+Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the three hand-over recoveries, so one failure stops none of the others).
 
-`RecoverVerdictPublication` acts only in `reviewer-for-loop` mode. It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and a round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
+`RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` without a recorded request to the owner is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until the owner is asked or a later round of the head is marked stale ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+
+It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and any other round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
 
 Two passes at one deadline therefore queue one retry, and a crash leaves either both the entry and the next deadline or neither.
 
-`PublishVerdictHandler` drops a retry (a command with a retry number, `PublishVerdict::isRetry()`) under the change's publication lock when the round's publication is recorded or `ListedHeads::headOf()` no longer names the round's head, besides the `judgedAfter()` guard every publication has.
+`PublishVerdictHandler` drops a retry (a command with a retry number, `PublishVerdict::isRetry()`) under the change's publication lock when the round's publication is recorded and owes the owner no request (`OwnerAsks::isStillOwedFor()`), or when `ListedHeads::headOf()` no longer names the round's head, besides the `judgedAfter()` guard every publication has.
 
 The check runs once, on entry: the re-publication that follows a stale mark committed during the write skips it, because it would see the publication that write just recorded and leave the approval on the forge.
 
@@ -916,11 +1086,27 @@ The check runs once, on entry: the re-publication that follows a stale mark comm
 
 Only a recorded publication counts: a refused write, or the `error` status of an unreviewable head, leaves a live round retried. A replay round is never retried, although its publication stays unrecorded too.
 
+Nor is an approval that published nothing because a later round of its head is marked stale. `ReviewRound::endPublicationRetries()` stores -1 as `publication_retries`, and the round is due again only once it is marked stale itself.
+
 Tests: `tests/Core/Review/UseCase/PublishVerdict/RecoverVerdictPublicationTest.php` (a refused status after the comment, a restart after judgment, the 5, 15, 45, 60, 60 minute schedule on a pinned clock, a replacement head, a retry after another worker's record, a stale mark during a retried approval, a message from the release before, an accepted `error` status, the queue entry inside the claim's transaction and a refused one, two passes, an unjudged round, a replay, live mode).
 
 The same file builds the application's Doctrine transport (`doctrine://default`) and shows the queue entry and the claim stored together, and both rolled back by a failure after the entry was queued.
 
 Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and `tests/Application/ReviewRoundPublicationRetryMigrationTest.php`.
+
+**Retrying a lost withdrawal** (issue #6176, part 1 of #6173). A round that ended without a judgment is never the newest judged round, so `RecoverVerdictPublication` looks for its withdrawal apart, after the verdict. A withdrawal the forge refused on every delivery is retried on the same schedule, by the same claim. Without it, a `pending` status of an earlier approval would go on saying that the owner will be asked.
+
+It takes the newest round of the listed head (`ofEverySpelling()`) that was judged or whose withdrawal is final. Final means marked stale, and either recorded as published or given up on (`UnjudgedRounds::endedUnjudged()`: the judging's failure is recorded, or the wait ceiling passed). It queues `PublishVerdict` only when that round is unjudged, its withdrawal is not recorded, it is no replay and its deadline has passed.
+
+All of this is checked again under the row lock, also that the round is still the newest such round of the head. When a newer one was judged or withdrawn for good between the read and the claim, the older round's deadline is not claimed and nothing is queued for it.
+
+So a newer judgment, or a newer recorded withdrawal, leaves an older lost one alone. A newer round that still runs does not, because it has not changed the status yet. Neither does one whose judging failed for good: its `error` is no recorded publication, so the withdrawal's `failure` replaces it.
+
+When the verdict before the withdrawal is due in the same pass, it is queued first, so the withdrawal's `failure` is meant to stay.
+
+A stale round that can still be reviewed or judged is left out, and its deadline is not claimed. `RecoverReviewRound` below shares that deadline and would otherwise find it taken. Such a round's judging queues the withdrawal again; a round that never gets there is taken here once its wait ceiling passed. A round past its ceiling is claimed here first, and goes back to `RecoverReviewRound` once the withdrawal is recorded.
+
+Tests: `RecoverVerdictPublicationTest` (two passes and an earlier one, live mode, a round one second before its ceiling, a round not withdrawn, a replay, a newer judgment, a newer recorded withdrawal, a newer running round, another head, and, forced between the read and the claim, its withdrawal recorded, a newer round judged, withdrawn or only started) and `FinalAskTest` ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 **Recovering a round stranded before judgment** (issue #5352, part 2 of #5193). `ReviewRounds::open()` arms the same deadline (`armPublicationRetry()`) when the round opens, and the judging arms it again, so one deadline and one counter serve a round until its verdict is published. Every watcher pass also calls `Review/Contract/ReviewRoundRecovery::recoverFor()` for each open change (`StatusMirrors`, a failure of its own).
 
@@ -928,9 +1114,11 @@ Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and 
 
 A round opening holds the change's lock until it commits, so a round of the same head opened after the first read is seen there and the older round is left alone.
 
-A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
+A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging), unless one ended with its replaced head ([Review rounds](review-rounds.md)). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
 
-On the Doctrine queue that reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
+The read is `Platform\Contract\QueuedMessages` (`AsyncQueuedMessages`), which the [check for stranded build claims](lanes.md#stranded-claims) uses too.
+
+On the Doctrine queue it reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A body stored as base64 (a retry that keeps bytes that are not UTF-8) is searched once decoded. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
 
 A complete round gets the stamped `DecideRound` again (`QueueVerdictStepOfCompletedRound::verdictStepOf()`), unless its judging failed for good (recorded in the ledger or parked, `FailedVerdictSteps::hasFailed()`) or still waits in the async queue, delayed by a retry or taken by a worker (`ReviewerMessagesInQueue::holdsJudgingOf()`, the same row read).
 
@@ -966,7 +1154,7 @@ After that transaction commits, `RecordFailedVerdictStepHandler` publishes the r
 
 The deadline is set from `ClockInterface::now()` before the first read of the round, and the last read happens at the deadline, so a round judged by then counts. A round that is neither judged nor failed in its verdict step by then, whatever held it up (no worker, a provider that keeps limiting the calls, a reviewer redelivered again and again), ends as `blocked` through `ChangeReview::blockedFor()`.
 
-Its reason is `no outcome in time` (`RoundEndReasons::NO_OUTCOME_IN_TIME`) and its end `RoundEnds::NoOutcomeInTime` (`ChangeReview::$end`). `RoundEnds`, in the Review contract, is the one set of ends: `judged`, `judging_failed`, `no_outcome_in_time`, and `ReviewChange` words the blocked ones through `RoundEndReasons`.
+Its reason is `no outcome in time` (`RoundEndReasons::NO_OUTCOME_IN_TIME`) and its end `RoundEnds::NoOutcomeInTime` (`ChangeReview::$end`). `RoundEnds`, in the Review contract, is the one set of ends: `judged`, `judging_failed`, `no_outcome_in_time` and `head_replaced`, worded through `RoundEndReasons`. `ReviewChange` returns the first three; `head_replaced` is read only from a stored round (below).
 
 The reason is followed by `: the round did not end within <seconds> seconds; if no worker runs, start one with "messenger:consume async", then review again`, and the act list is empty, so the command always ends, with exit code 11. Tests: `ReviewChangeTest` (a round that never reports ends at the upper wait with the reason; one the workers finish at the last poll is judged) and `UpperWaitTest` (the sum for a panel).
 
@@ -976,9 +1164,15 @@ That record is `judging_failed`, which `RecordFailedVerdictStepHandler` writes w
 
 Without a record, the round is `JudgingFailed` when `FailedVerdictSteps::parked()` finds it parked in the failure transport: a verdict step parked before that stamp, or one whose failure message could not be dispatched, so it still counts after an upgrade. The lookup lists the transport once, on the first round the ledger holds no record of, and only `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) parked messages, so with more such a round can show `NoOutcomeInTime` instead.
 
-A round is `NoOutcomeInTime` once its start plus `UpperWait::secondsForReviewers()` has passed, with the same `RoundEndReasons` words (see [Dashboard](dashboard.md)). The `RoundEnding` carries `endedAt`: the record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`), `null` for a parked verdict step without a record, or the end of the upper wait. The status lists such a round under `last_outcomes` with its `end` (see [Status read model](status.md)).
+A round whose verdict step did not fail is `HeadReplaced` when one of its reviewers ended with its replaced head (#5958, [Review rounds](review-rounds.md), On the dashboard). The lookup reads those rounds once, on the first round that needs them.
+
+Any other round is `NoOutcomeInTime` once its start plus `UpperWait::secondsForReviewers()` has passed, with the same `RoundEndReasons` words (see [Dashboard](dashboard.md)).
+
+The `RoundEnding` carries `endedAt`: the record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`), the end of the upper wait, or `null` for a parked verdict step without a record and for a replaced head, whose time is not stored. The status lists such a round under `last_outcomes` with its `end` (see [Status read model](status.md)).
 
 Tests: `StoredRoundEndingsTest` (a recorded failure and its time, one of another round, a parked verdict step without a record, the time of no outcome in time, one ledger read for a recorded and for a parked-only failure, one ledger read and one transport listing for many unjudged rounds, no transport listing when the ledger records every failure).
+
+For a replaced head it covers the end within and past the upper wait, a reviewer that is running, failed or blocked for another reason, another round's replaced head, and one read for many rounds.
 
 ## A replay
 
@@ -1004,15 +1198,35 @@ Under the lock the handler reads the round, publishes, then reads it again until
 
 So the last status written for a commit is the one of its latest decided round with that round's stale state, whatever order the writes interleave in. It drops a publication when `ReviewRounds::judgedAfter()` finds a decided round of the same project and change with a higher round number that reviewed the same head commit, because a forge status belongs to a commit and that later round's status is the one the commit stands at.
 
+An approval of a head that needs the owner also gives way to a later round marked stale before it was decided ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+
 A later decided round of another head does not drop it, so in the order A, B, A the returning A's withdrawal still replaces A's old `success`. The watcher's `SettleHead` sends `MarkVerdictsStale` for the round already started on a head that `BootGate` refuses (the head fails to boot while main boots), on every refusal; `BootGate` boots, and so refuses, only a head whose pull request author is trusted ([Boot step](boot-step.md#in-the-watcher)).
+
+When the forge refuses the withdrawal of a round that ended without a judgment on every delivery, the watcher's pass queues it again ([A verdict step that failed for good](#a-verdict-step-that-failed-for-good), Retrying a lost withdrawal).
 
 Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` and `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group; a stale round of a replay project keeps the replay `error`, the A, B, A order, a later round of the same head, and the forced order where a later round of the same head is decided, marked stale and withdrawn while the first approval is on the way).
 
-The refusal itself happens in the watcher, before any round of the head opens: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
+The refusal itself happens in the watcher, before a round of the head opens, or when a head with a round is listed again: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
+
+A withdrawal only takes the approval away, so it tells nobody to fix the head. Every head refused that way is therefore handed back to the Maintainer, with or without a round (issue #5418), unless it waits for its [retry](boot-step.md#the-boot-retries): `SettleHead::withdrawAndHandBack()` sends the owed withdrawal and, in a `finally`, calls `ReviewLaneQueue::handBackFailedBoot()` with the redacted reason, before the pending head is forgotten.
+
+A withdrawal Review refuses stays owed and is sent again on the next try, and the hand-back still happens.
+
+One transaction stores the reason on the lane entry, clears its finished mark and parks it for a year, so a failed write leaves the head pending and the next tick hands it back. The round start took the head's entry, so a head without one gets a new parked entry with the reason (issue #5419).
+
+It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). A push replaces the head, and `intakt:review:retry` [boots the same head again](boot-step.md#a-boot-someone-asks-for).
+
+Two failures of a green head are retried first: a boot without an answer within 30 seconds and with an empty server log once (issue #5401), and an install that ended on a [refused package download](boot-step.md#a-refused-download), one that was cut off included, up to three times (issue #5968). Such a head is withdrawn at once, but boots again after its wait, once a review slot is free.
+
+Only a boot that passes lets a fresh round start. When no retry is left, or a retry ends in anything else, the head is handed back with the reason before the last retry and what that retry said ([The boot retries](boot-step.md#the-boot-retries)).
+
+The old round's own completion publishes its stale `failure`, not its approval, and changes no lane entry. Red CI, cancelled CI and a rewritten text withdraw a round without a hand-back ([Boot step](boot-step.md#in-the-watcher)).
 
 The review lane's admission takes the same lock through `Review/Contract/PublicationHolds::tryToHold()` from its review cycle count until its choice commits, and again from its second count at the round start until that start commits ([The review cycle limit](lanes.md#the-review-cycle-limit)), so a publication meanwhile is refused as `PublicationBusy` too. The red-CI send-back takes it the same way from its `publishedRequests()` read until its row commits ([Sending red CI back](lanes.md#sending-red-ci-back)). Test: `tests/Core/Review/UseCase/PublishVerdict/PublicationHoldTest.php`.
 
 ## Red CI before a round
+
+The [size screening](lanes.md#size-screening-of-a-pushed-head) comes before the watcher reads a head's CI, so a head past [the review size limit](#the-review-size-limit) is handed over and not sent back, also when its CI is red.
 
 A head the review lane finds red never reaches a reviewer. After its red mark, a head an open blocker holds ([Holding red heads for an open blocker](lanes.md#holding-red-heads-for-an-open-blocker)) stays queued and `Failed`, with neither a rerun nor a send-back.
 
@@ -1022,13 +1236,21 @@ A match on a head with exactly one failed job asks the forge once to rerun the f
 
 A project whose `rerun_transient_ci` is `false` (another controller owns its reruns) gets no rerun from Intakt, and its red heads go back at once. Details, locking and tests: [Rerunning a transient failure once](lanes.md#rerunning-a-transient-failure-once).
 
+The rework of a red head that passed its own check before the push and lacks current main merges main first, because CI checks the head merged with main. Its prompt says so. A red head that holds current main is reworked without a merge ([Red CI behind main](build-rework.md#red-ci-behind-main)).
+
+A red-CI send-back counts toward the review cycle limit only when the head held main as its CI ran ([Sending red CI back](lanes.md#sending-red-ci-back)).
+
 ## Retrying a head
 
-`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` reads `ReviewRounds::ofEverySpelling()` (newest first) and takes the first round whose head is that commit and whose `publishedAt()` is set, so a later round of another head or an unpublished round of the same head hides nothing. With none, the head is unpublished; otherwise its `ReviewRound::publishedStatus()` is the status.
+`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::verdictAt()`, which reads from the database on every call. It selects each round's change address, recorded identity, stale mark and publication as columns, never its diff.
+
+The first published round of exactly that head decides, in the order of `ofEverySpelling()`: every spelling of the address, newest first. So a later round of another head or an unpublished round of the same head hides nothing. The identities of older rounds are not decoded once it is found. A recorded identity without its five parts matches no head. With no such round the head is unpublished; otherwise the round's kept status is the status.
 
 `HeadVerdict::allowsRetry()` is true only for an unpublished head or the status `error`. A publication without a kept status (before migration `Version20261212110000`, or written again by the release before) counts as published and is refused, because it may have been an approval.
 
-The watcher's `intakt:review:retry` asks this before it marks the head's round, and `StartedRounds` asks again inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group).
+`HeadVerdict::leavesAnAskedRetryOpen()` is also true when the deciding round's verdicts were withdrawn (`verdicts_stale`). It serves a retry asked before that withdrawal (issue #6132). The mark alone decides, whatever withdrew the round and whether or not the withdrawal's `failure` is published yet: the mark is never taken back, and the round publishes nothing but the withdrawal after it. A verdict a later round publishes is not withdrawn, so it ends the ask.
+
+The watcher's `intakt:review:retry` asks `allowsRetry()` before it marks the head's round. `StartedRounds` asks `leavesAnAskedRetryOpen()` inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). The command asks it too: before its tick for a request already on the row, and after the tick to say that a verdict stopped the round. Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
 
 ## A closed pull request
 
@@ -1050,7 +1272,7 @@ Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop`
 
 `GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write; for an answer that needs the current head, a moved head gets no write and a missing or malformed head fails as a write) and `EscalateRecurringP1Test`.
 
-`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
+`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again; a head waits unread while the proxy image that every panel needs is missing, and starts once it is there; a round refused for its own panel stores nothing, and the image's build is queued after the rollback.
 
 **An empty diff.** `LocalChangeReview::startAt()` reads the change at the pinned head. When `ChangeAddress::pullRequestNumber()` names a pull request and the trimmed patch is empty, it throws the reportable `Forge\Contract\ForgeReadFailed` before `panelFor()` and `keepSnapshotOf()`, so no snapshot or round is stored. The watcher records `head_failed` and backs the head off. A binary or mode-only change is not empty; a local branch keeps its path. Test: `WatchTickOverRecordedGitHubTest::testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding`.
 
@@ -1074,7 +1296,9 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
-The `Error` of a head the review lane handed over at its cycle limit belongs to no round, so it records nothing either ([The published hand-over](lanes.md#the-published-hand-over)).
+That holds when the blocked `Error` comes with the comment that names each reviewer's reason (every vote `blocked`, issue #5192): the comment has no verdict block, so the round stays unpublished and its retry applies.
+
+The `Error` of a head handed over at its [cycle limit](lanes.md#the-published-hand-over), for its [size](lanes.md#the-published-size-hand-over) or for a [failed boot](boot-step.md#the-published-boot-hand-over) belongs to no round, so it records nothing either.
 
 The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment (one microsecond later when the clock reads a whole second, see below), and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 
@@ -1104,23 +1328,29 @@ So a publication taken again with the same value (a Messenger retry, an owner as
 
 A recovery writes no line once a later round of the same change on the same head has been published (`ReviewRounds::recoverOwnerFindings()`), because the watcher takes the head's newest line as the one in force and an older round's line would replace the newer round's findings; the later round's own line, or its own recovery, stands for the head.
 
-The line is the boundary the watcher counts the owner's approval from ([Owner approvals](#owner-approvals)). A round whose open owner findings the recovery stored before this line existed has no line, so no approval is recorded for it until its next publication changes them.
+Without the line a round's owner findings wait for nobody ([Owner approvals](#owner-approvals)). A round whose open owner findings the recovery stored before this line existed has none until its next publication changes them.
 
-<a id="owner-approvals"></a>**Owner approvals** (issue #5040, part 3 of #4920). `Watcher/Contract/WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose open owner findings still wait on the owner at that head, or null. It reads the change's `owner_findings_published` and `owner_approved_head` lines in append order (every spelling, compared canonically, only that head).
+<a id="owner-approvals"></a>**Owner approvals and send-backs** (issues #5040 and #6023). The owner decides about a head, not about one review of it. `OwnerApprovedHeads::recordFor()` (`Watcher/UseCase/WatchPullRequests`) runs in the status pass of every watcher tick, for every open pull request, reviewed or not ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). It asks `OwnerApprovals::newestDecisionOn()` for the owner's newest decision on the listed head ([which words count](forge-contract.md#owner-decisions-are-read-per-head)).
 
-The newest publication line decides, so a later round or a withdrawal on the same head replaces the round before. An `owner_approved_head` line settles it only when it names that round and comes after its publication line, even in the same second.
+It then tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record. Under it, it compares the decision with the head's recorded one (`WatchedHeads::ownerDecisionOn()`) and appends a line only when the new one overrides it. So overlapping passes write one line, an older forge read that ends late replaces nothing, and a busy lock leaves the decision to the next pass.
 
-`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits (open owner findings, or an unapproved protected ask from `WatchedHeads::protectedAskAt()`, each by its own round), it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)).
+`WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text, so a reader that hands it to a model must fence it, as the [builder prompt](builder-prompt.md) does ([Prompt assembly](prompt-assembly.md)).
 
-On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, and reads both waits again under it: the open owner findings (`ownerFindingsOpenAt()`) and the protected ask (`protectedAskAt()`).
+The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays, with its note, when its comment is edited or deleted; a later one replaces it.
 
-It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::ownerApprovedHead()`) only when the same round still waits. When the forge read of one round fails, it still asks about the other round and rethrows the first failure afterwards.
+A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 
-So two overlapping passes record one line, a round published while the forge was read is not settled by the earlier round's approval, and a busy lock leaves the approval to the next pass. The shared status reads these lines at the pull request's listed head, so the label and the board show open owner findings as waiting on you until such a line or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+A send-back recorded before a voided approval stands again. An approval line of an earlier release names no time, so any void takes it too; when the owner's comment still counts, the watcher records it anew.
 
-Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/OwnerApprovedHeadsOnSqliteTest.php`, on SQLite with a fake forge reader that forces each order: an approval after the publication recorded once over two passes, an earlier round's approval that leaves a new round on the same head open, a round published during the forge read, two overlapping passes, a held lock, and a failed read of one round's approval that still records the protected ask's approval of another round.
+`WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose owner findings are open at that head, or null. The newest `owner_findings_published` line decides, so a later round or a withdrawal replaces the round before. A standing approval settles them all, also those published later; a send-back or a voided approval leaves them open.
 
-They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the newer round's approval), which changes neither.
+Lines of earlier releases name a `round` and have no `decided_at`. They still settle that round's findings and ask, and decide nothing about the head. The shared status reads all these lines at the listed head, so the label and the board stop waiting on you once a decision is recorded or a replacement head is listed, and wait again when the approval is voided ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+
+A send-back of a task's head makes it a sent-back rework, with the note fenced for the Developer ([Rework](build-rework.md#the-owners-send-back), issue #6024); one of the Maintainer's own pull request is recorded, and `intakt:maintainer:sent-back` prints it with the note fenced (issue #6025). Landing [refuses a sent-back head](merge.md#a-head-the-owner-sent-back) (issue #6098). A head that waited on the owner reads as in review while its send-back stands. A head without open owner findings or an owner ask keeps its status.
+
+Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, a voided approval (also one an older read still carries), and an earlier release's line. `OwnerDecisionsRecordedOverGitHubTest` drives recorded GitHub answers to these lines.
+
+They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the owner's approval), which changes neither. `OwnerDecisionReadsTest` covers when a head is read again.
 
 `WatchPullRequestsHandlerTest` runs it in a tick: an approval recorded beside the label, an approval read that fails for one pull request while the next is still approved and both labeled (logged, and rethrown at the end), and a label read that fails while the approval is still recorded and the label's failure is the one the tick reports.
 
@@ -1158,17 +1388,31 @@ It stays null when the forge took only an `Error` status for the round (a replay
 
 - `success` (a published approval, which waits for CI or the merge) is `ReviewStatus::Approved`;
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
-- `pending` (the owner ask on an approved protected head, [Handed to Intakt](handed-to-intakt.md)) says nothing alone: the ledger decides, as [below](#the-status-of-a-protected-head).
+- `pending` (an approved head that needs the owner, asked or not yet, [Handed to Intakt](handed-to-intakt.md)) says nothing alone: the ledger decides, as [below](#the-status-of-a-protected-head).
 
-<a id="the-status-of-a-protected-head"></a>**The status of a protected head (#4921, part 3 of #4889):** for a `pending` round, `StoredLatestRoundStatus` reads `WatchedHeads::protectedAskAt()` for the head the newest listing holds. The ask is the first `owner_asked` line of that head (the publisher records one per head), found by the head because the ask and the approval write the pull request address with different escaping.
+<a id="the-status-of-a-protected-head"></a>**The status of a protected head (#4921, part 3 of #4889):** for a `pending` round, `StoredLatestRoundStatus` reads `WatchedHeads::protectedAskStateAt()` for the head the newest listing holds. The ask is the first `owner_asked` line of that head (the publisher records one per head), found by the head because the ask and the approval write the pull request address with different escaping.
 
-No ask for the listed head (a replacement head, or an ask the ledger never took) is `InReview`; an ask without an `owner_approved_head` line naming its round after it is `WaitingOnYou`; with one it is `Approved`, like any approval. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
+Neither an ask nor a decision on the listed head (a head not ready for the owner yet, a replacement head, or an ask the ledger never took) is `InReview`; an ask the owner has not answered is `WaitingOnYou`.
 
-In the next watcher pass, `OwnerApprovedHeads` asks the forge whether the owner approved the ask's round at the listed head (as for owner findings, also when both are open on one head, each by its own round), records the line under the publication lock, and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
+Once the head's standing decision is an approval, given before or after the ask or without one, it is `Approved`, like any approval; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
+
+A decision without an ask counts only once a review of that head is published as `pending`, so an answer on a replacement head never uses the review of the head before.
+
+A later review that ended without a judgment (it failed for good or passed its wait ceiling, `UnjudgedRounds::endedUnjudged()`) no longer keeps an asked or answered head in review. The newest decided round of the listed head then gives the status, open owner findings and red CI included, when it was published as `pending` (`ReviewRounds::judgedPublicationAt()`).
+
+The head stays `InReview` while any later round of the change can still be judged, when it was neither asked about nor answered, and when that round was published as `success` or `failure`, the published withdrawal of the review the owner was asked about included. `ofRound()` still takes the newest round's id.
+
+It also stays `InReview` once a later round without a judgment has a publication of its own. Only a withdrawal gives it one (the head did not boot, for example), and the pull request then shows that `failure`, not the wait. Until the forge takes that withdrawal, the asked round goes on giving the status, also when a still later failed review already wrote its `error`.
+
+For this and the other two reads at the listed head (parked questions and owner findings, below), a listing at the merge of main the change's landing turn recorded counts as the approved head, so the status holds while it lands ([Merge](merge.md#the-landing-step)). Once that turn ends without landing, the merge is a replacement head.
+
+In the next watcher pass, `OwnerApprovedHeads` records the owner's newest decision on the listed head under the publication lock and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
 
 A parked question comes first of all, before the round's state (issue #5178): when a question `Build\Contract\ParkedQuestions` holds for the project names the pull request and the head the newest listing holds (its `PullRequestHead`, which only a rework run sets), the status is `ReviewStatus::WaitingOnYou`, also for a round not judged yet and over red CI. Clearing the row, or a replacement naming no head or another head, ends the wait ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).
 
-Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when `isListedHeadRedSince()` finds red CI of that head since that round. The latest round need not be that round, so a head listed again waits again; the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when the owner sent that head back or `isListedHeadRedSince()` finds red CI of it since that round.
+
+The latest round need not be that round, so a head listed again waits again; the owner's decision on the head or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
 <a id="red-ci-on-the-head"></a>Red CI on the head comes next (issue #4933): without open owner findings at the listed head, a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
 
@@ -1178,13 +1422,15 @@ The ledger keeps a line's time to the second, so only append order tells a red l
 
 So a newer pending line or queued round, even in the same second, replaces the red one, a failed boot replaces nothing, and a red line from before the round opened does not count, even in the same second.
 
-Without a parked question at the listed head, every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
+Without a parked question at the listed head, every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`, except one that ended without a judgment on [an asked head](#the-status-of-a-protected-head). So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
 
 Like an unpublished round, its card is then placed by the judge's call (Done), as before this change, until its next publication records the status. This is a one-time upgrade transition.
 
 `Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request (`RoundStatusLabel::of()` maps `InReview`, `WithBuilder` and `Approved` to `status:in-review` and only `WaitingOnYou` to `status:waiting-on-you`), and the dashboard reads the same status to place the pull request's card ([Dashboard](dashboard.md)). Every watcher tick reconciles the label, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
 
-After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
+`PublishVerdictHandler` also reconciles the label when it leaves out the `error` of a failed later round on a head that still waits for the owner ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+
+After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board and the project cards with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
 
 The queued message runs the step only once the outermost transaction committed, also when the watcher opens the round inside its own (`StartedRounds::startOnce()`), and a round that transaction rolls back takes its message with it, so it never leaves a label on a pull request without a round.
 
@@ -1210,7 +1456,9 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 
 The same test covers parked questions (#5178): one on the listed head waits before the first judged round and over red CI, one of a first build, another head, pull request 70, another project or an unlisted pull request does not, and clearing it, a replacement head or a replacement naming no head or another head ends the wait while a same-head replacement keeps it.
 
-The same test covers a protected ask at the listed head (waiting on you, approved by the owner's approval of its round and not by one of another head or round, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
+The same test covers a protected ask at the listed head (waiting on you, with the builder once the owner sent the head back and approved once they approve it later, an earlier release's approval that settles only its own round and head, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
+
+It also covers a later round that stalled on the head: red CI and open owner findings of an asked head, and in review for a head not asked about, a replacement head, a head published as `success` or `failure`, and one whose later round's withdrawal was published. `FinalAskTest` covers the label and the status of an asked and an approved head behind a failed, a stalled and a still open later round.
 
 The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, and back after a relisting even when the head between had a pending line, red CI or an approved round of its own.
 
@@ -1234,19 +1482,32 @@ It also checks that a change without rounds reads no other pull request's addres
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
-`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere.
+`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere. So does the round of a head the budget merges while [landing has it](#the-round-budget).
 
-Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped.
+Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped. So is a row whose `contained_main` is false: the head did not hold main when its CI ran, so the failure may be main's (#5862).
 
-`Domain\CycleTally` places each send-back after the `requests_before` requests for changes it saw published, never by time, so a publication and send-backs recorded in the same instant keep their order. Each request for changes is one cycle, two red-CI send-backs in a row are free and the third is one cycle. Every counted cycle starts a new row, so the allowance of two comes back after it. `publishedRequests()` gives the requests alone.
+`Domain\CycleTally` places each send-back after the `requests_before` requests for changes it saw published, never by time, so a publication and send-backs recorded in the same instant keep their order. Each request for changes is one cycle, two counted red-CI send-backs in a row are free and the third is one cycle. Every counted cycle starts a new row, so the allowance of two comes back after it. `publishedRequests()` gives the requests alone.
 
 An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit, and reads it again at the round start ([The review cycle limit](lanes.md#the-review-cycle-limit), issues #4590 and #4650); the rework run limit still counts its own runs.
+
+## What the demo prints while it waits
+
+`ReviewChange` reports a `RoundProgress` on its first read of the round and on every poll. `RoundProgress::$waitingOn` (`ReviewerNames`) holds the role names of the reviewers that have not finished, in panel order; `ReviewRound::progress()` fills it.
+
+`intakt:demo` hands `PrintedProgress` to the review. It prints a line only when the text differs from the last one, so a long wait keeps one line per state:
+
+- `Waiting for correctness, security: 0 of 2 Code reviewers finished.`
+- `Every Code reviewer finished: the verdict step is next.`
+
+The second line is left out when the round is judged by the poll that first sees every reviewer finished. It also shows when the last reviewer failed, so it can stand before the busy error below. A judged round prints no waiting line, because the report follows.
+
+Tests: `tests/Plugin/LocalGitForge/PrintedProgressTest.php` (each line, no repeat, a role name that looks like a console tag), `DemoReviewCommandTest.php` (the lines before the verdict), `ReviewChangeTest.php` (only unfinished reviewers are named) and the journey `DemoWaitingJourneyTest` ([Journeys](journeys.md)).
 
 ## A rate-limited demo reviewer
 
 `ReviewWithReviewerHandler` ends a reviewer of the demo project (`SampleChange::PROJECT`) at once instead of throwing `ReviewerRateLimited`, whose retry waits more than five minutes. `ReviewerLimits` asks whether every provider is limited, reading only `EveryAccountCoolingDown::$isRateLimited` and `ProviderOutage::$isRateLimited`. If so, the reviewer is recorded failed with `DemoProviderBusy::REASON`.
 
-`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints only its fixed `PROVIDER_BUSY` error and exits 1, before the report.
+`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints its fixed `PROVIDER_BUSY` error in place of the report and exits 1.
 
 `ReviewChange` reads the reason on every poll and stops waiting at the first reviewer that failed with it, without waiting for the queued verdict step. It ends the review `blocked` through `ChangeReview::blockedFor()` with `RoundEnds::NoOutcomeInTime` and the reason `RoundEndReasons::providerBusy()` ("no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for").
 

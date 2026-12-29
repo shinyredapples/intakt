@@ -109,6 +109,6 @@ final class AccountPlacesTest extends TestCase
 
     private function accountPlaces(ClockInterface $clock): AccountPlaces
     {
-        return new AccountPlaces($this->semaphores, self::KEY, self::CAP, new QuietQueue(InstanceDatabase::at($this->file, new PhpSerializer()), $clock, 90.0));
+        return new AccountPlaces($this->semaphores, self::KEY, self::CAP, new QuietQueue(InstanceDatabase::at($this->file, new PhpSerializer()), $clock, 90.0, static fn (): string => 'is still running'));
     }
 }

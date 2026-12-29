@@ -1,0 +1,2 @@
+## Found in the beta
+| Messenger, Redis transport: a worker that stops in the middle of a batch fetched with `--fetch-size` leaves the rest of the batch in its pending list, hidden from other consumers until `redeliver_timeout` | in progress | #5212 (part #5907), `upstream/messenger-redis-stopped-worker-hides-fetched-batch/` | filed as pull request `symfony/symfony#69519` against 8.3 on 2026-12-15, waiting for review; the Redis follow-up to `symfony/symfony#68358` (Doctrine); Intakt uses the Doctrine transport, so it is not affected |

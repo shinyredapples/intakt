@@ -1,0 +1,39 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Maintainer\Contract;
+
+use DateTimeImmutable;
+use Intakt\Core\Review\Contract\ChangeAddress;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
+#[Exclude]
+final readonly class StalledBlocker
+{
+    public function __construct(
+        public string $project,
+        public string $change,
+        public string $head,
+        public StallHold $hold,
+        public DateTimeImmutable $greenAt,
+        public DateTimeImmutable $since,
+    ) {
+    }
+
+    public function name(): string
+    {
+        return ChangeAddress::shortName($this->change);
+    }
+
+    public function isOf(string $project, string $change): bool
+    {
+        return $this->project === $project && ChangeAddress::sameChange($this->change, $change);
+    }
+
+    // Without the moments, because a later check of the same stall reads a later time and must not raise it again.
+    public function isTheSameStallAs(self $other): bool
+    {
+        return $this->isOf($other->project, $other->change) && $this->head === $other->head && $this->hold->isTheSameAs($other->hold);
+    }
+}

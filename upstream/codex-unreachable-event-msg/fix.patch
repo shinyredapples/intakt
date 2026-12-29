@@ -1,30 +1,29 @@
-From 52d90f9f5da2c57425201c1585adae0885724f22 Mon Sep 17 00:00:00 2001
+From d6c093540a9ba183feae88d4fde3d4cdcbbefc75 Mon Sep 17 00:00:00 2001
 From: Intakt builder <builder@intakt.invalid>
-Date: Sun, 29 Nov 2026 10:07:51 +0000
-Subject: [PATCH] [Platform][Codex] Remove unreachable event_msg tool call
- parsing
+Date: Tue, 8 Dec 2026 01:52:28 +0100
+Subject: [PATCH] [Platform][Codex] Remove tool call parsing for event_msg
+ lines
 
-RawProcessResult read tool calls from event_msg lines with an
-mcp_tool_call_start or mcp_tool_call_end payload, but the event stream
-of codex exec --json never contains such lines: its events are
-ThreadEvent lines (thread.*, turn.*, item.* and error). The only stdout
-output that can look like one is model-written text on an opt-in path
-(the final message with -o /dev/stdout), which the removed branch
-misread as a tool call. The event_msg line is the format
-of the session rollout files Codex writes to disk, and its MCP events
-are mcp_tool_call_begin and mcp_tool_call_end; mcp_tool_call_start
-never existed. MCP tool calls keep arriving as mcp_tool_call items in
-item.started and item.completed events, which the bridge still reads.
+RawProcessResult also read tool calls from event_msg lines with an
+mcp_tool_call_start or mcp_tool_call_end payload. codex exec --json
+writes only ThreadEvent lines to stdout (thread.*, turn.*, item.* and
+error). Lines of type event_msg with a payload are the format of the
+session files Codex writes in the user's home directory, where the MCP
+events are named mcp_tool_call_begin and mcp_tool_call_end.
+
+MCP tool calls keep arriving as mcp_tool_call items in item.started
+and item.completed events, which the bridge still reads. An event_msg
+line is now ignored like any other line type the bridge does not know.
 ---
  .../src/Bridge/Codex/RawProcessResult.php     | 37 +------------------
- .../Codex/Tests/RawProcessResultTest.php      | 37 -------------------
- 2 files changed, 1 insertion(+), 73 deletions(-)
+ .../Codex/Tests/RawProcessResultTest.php      |  8 ++--
+ 2 files changed, 4 insertions(+), 41 deletions(-)
 
 diff --git a/src/platform/src/Bridge/Codex/RawProcessResult.php b/src/platform/src/Bridge/Codex/RawProcessResult.php
-index f8532860..508b4389 100644
+index f8532860de..508b4389df 100644
 --- a/src/platform/src/Bridge/Codex/RawProcessResult.php
 +++ b/src/platform/src/Bridge/Codex/RawProcessResult.php
-@@ -218,7 +218,6 @@ final class RawProcessResult implements RawResultInterface
+@@ -218,7 +218,6 @@ private function extractToolCalls(array $events): array
  
              $toolCall = match ($type) {
                  'item.started', 'item.completed' => $this->extractLegacyToolCall($event),
@@ -32,7 +31,7 @@ index f8532860..508b4389 100644
                  default => null,
              };
              if (null === $toolCall) {
-@@ -227,7 +226,7 @@ final class RawProcessResult implements RawResultInterface
+@@ -227,7 +226,7 @@ private function extractToolCalls(array $events): array
  
              $key = '' !== $toolCall['id'] ? $toolCall['id'] : \sprintf('%s-%d', $toolCall['name'], $index);
  
@@ -41,7 +40,7 @@ index f8532860..508b4389 100644
                  $started[$key] = $toolCall;
                  continue;
              }
-@@ -279,40 +278,6 @@ final class RawProcessResult implements RawResultInterface
+@@ -279,40 +278,6 @@ private function extractLegacyToolCall(array $event): ?array
          ];
      }
  
@@ -83,53 +82,28 @@ index f8532860..508b4389 100644
       * @param array<string, mixed> $item
       */
 diff --git a/src/platform/src/Bridge/Codex/Tests/RawProcessResultTest.php b/src/platform/src/Bridge/Codex/Tests/RawProcessResultTest.php
-index d3004d4c..0cb2cdaa 100644
+index d3004d4ca6..bbb2336ad0 100644
 --- a/src/platform/src/Bridge/Codex/Tests/RawProcessResultTest.php
 +++ b/src/platform/src/Bridge/Codex/Tests/RawProcessResultTest.php
-@@ -126,43 +126,6 @@ final class RawProcessResultTest extends TestCase
+@@ -126,7 +126,7 @@ public function testGetDataCollectsMcpToolCallsThatUseToolField()
          $this->assertSame('symfony-ai-mate', $data['tool_calls'][0]['server']);
      }
  
 -    public function testGetDataCollectsEventMessageMcpToolCalls()
--    {
--        $jsonOutput = implode(\PHP_EOL, [
--            json_encode([
--                'type' => 'event_msg',
--                'timestamp' => '2026-04-28T12:06:44.510Z',
--                'payload' => [
--                    'type' => 'mcp_tool_call_end',
--                    'call_id' => 'call-I1oCGF',
--                    'invocation' => [
--                        'server' => 'symfony_ai_mate_local',
--                        'tool' => 'monolog-search',
--                        'arguments' => ['term' => 'service', 'level' => 'ERROR', 'limit' => 20],
--                    ],
--                    'result' => [
--                        'Ok' => [
--                            'content' => [['type' => 'text', 'text' => '{"entries":[]}']],
--                            'isError' => false,
--                        ],
--                    ],
--                ],
--            ]),
--            json_encode(['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => 'Final answer']]),
--        ]);
--
--        $process = new Process(['php', '-r', \sprintf('echo %s;', escapeshellarg($jsonOutput))]);
--        $process->start();
--
--        $rawResult = new RawProcessResult($process);
--        $data = $rawResult->getData();
--
++    public function testGetDataIgnoresSessionFileEventLines()
+     {
+         $jsonOutput = implode(\PHP_EOL, [
+             json_encode([
+@@ -157,10 +157,8 @@ public function testGetDataCollectsEventMessageMcpToolCalls()
+         $rawResult = new RawProcessResult($process);
+         $data = $rawResult->getData();
+ 
 -        $this->assertCount(1, $data['tool_calls']);
 -        $this->assertSame('call-I1oCGF', $data['tool_calls'][0]['id']);
 -        $this->assertSame('monolog-search', $data['tool_calls'][0]['name']);
 -        $this->assertSame(['term' => 'service', 'level' => 'ERROR', 'limit' => 20], $data['tool_calls'][0]['arguments']);
--    }
--
++        $this->assertSame('Final answer', $data['item']['text']);
++        $this->assertArrayNotHasKey('tool_calls', $data);
+     }
+ 
      public function testGetDataReturnsEmptyArrayWhenNoAgentMessage()
-     {
-         $jsonOutput = implode(\PHP_EOL, [
--- 
-2.47.3
-

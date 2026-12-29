@@ -17,6 +17,8 @@ final readonly class LandingHead
         public CommitId $head,
         public DateTimeImmutable $readyAt,
         public ?DateTimeImmutable $holdsSlotSince = null,
+        // The clean merge of main its current turn recorded, because the forge then shows that commit in place of the approved head.
+        public ?CommitId $merge = null,
     ) {
     }
 }

@@ -9,6 +9,7 @@ use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\CheckDurations;
 use Intakt\Core\Dashboard\Domain\Headline;
 use Intakt\Core\Dashboard\Domain\WhoIsWorking;
 use Intakt\Core\Dashboard\Infrastructure\BoardHeadlineRoundUpdates;
@@ -18,6 +19,8 @@ use Intakt\Core\Dashboard\Infrastructure\LiveBoardHeadline;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Override;
@@ -36,6 +39,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(Board::class)]
 #[UsesClass(Headline::class)]
+#[UsesClass(CheckDurations::class)]
 #[UsesClass(WhoIsWorking::class)]
 #[UsesClass(BoardHeadlineRoundUpdates::class)]
 #[UsesClass(LiveBoardHeadline::class)]
@@ -96,6 +100,17 @@ final class BoardHeadlineLiveUpdatesTest extends DashboardPageTestCase
 
         self::assertCount(1, $pushed);
         self::assertSame('Running smoothly · 1 reviewer working', trim($pushed->filter('#status-line')->text()));
+        $loaded = $this->browser->request('GET', '/');
+        self::assertSame(trim($loaded->filter('#status-line')->outerHtml()), trim($pushed->html()));
+    }
+
+    public function testThePushedStatusLineKeepsTheRecordedCheckDurationsOfAPageLoadedAfterIt(): void
+    {
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::MainCheckMeasured, (string) json_encode(['project' => 'alpha', 'run' => 1, 'attempt' => 1, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 1130])));
+
+        $pushed = new Crawler($this->pushedHeadlineAfterAReviewerStarted())->filter('turbo-stream[action="replace"][target="status-line"] template');
+
+        self::assertSame(['alpha main: 18m 50s'], $pushed->filter('.check-time')->each(static fn (Crawler $time): string => $time->text()));
         $loaded = $this->browser->request('GET', '/');
         self::assertSame(trim($loaded->filter('#status-line')->outerHtml()), trim($pushed->html()));
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\MergeMainCause;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
@@ -21,6 +22,7 @@ use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\HandOverTask\TaskNotHandedOver;
 use Intakt\Core\Build\UseCase\HandOverTask\UnfinishedHandOvers;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -86,9 +88,17 @@ final readonly class ReworkPullRequestCommand
             return Command::FAILURE;
         }
 
-        $io->writeln(sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
+        $io->writeln($decision->blockerMerge instanceof CommitId
+            ? sprintf('rework accepted: a merge of main that must bring in the blocker\'s merge commit %s, counted as no run', $decision->blockerMerge->hash)
+            : sprintf('rework accepted: run %d of %d', $decision->run, DecideRework::MAX_RUNS));
 
-        return $this->assembled($io, $input, $decision);
+        try {
+            return $this->ran($io, $input, $decision);
+        } finally {
+            // After the hand-over, because the lane hands over an accepted merge of main whose lock is free.
+            $decision->running?->release();
+            $decision->headLocks?->release();
+        }
     }
 
     // Before any check of the request, because a hand-over that stopped halfway must be finished even when the pull request is no longer open or has nothing left to rework (#4503, D1). The issues whose hand-overs it completed, or null when one stopped again, so the request ends there and the next one tries again first.
@@ -124,7 +134,7 @@ final readonly class ReworkPullRequestCommand
         return null === $remote ? null : 'rework not built: '.OutputFormatter::escape(PushRemoteRefused::because($remote)->getMessage());
     }
 
-    // On every refusal at the run limit or the review budget, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
+    // On every refusal at the run limit, the review budget or the split tier, not only the first, because a stop between the limit's notice and the hand-over leaves it to the next request, which only completes it.
     private function handOverAtTheLimit(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): ?HandedOverTask
     {
         $cause = $decision->handOverCause();
@@ -165,6 +175,25 @@ final readonly class ReworkPullRequestCommand
         $io->writeln(sprintf('handed over: issue %d is labelled %s and waits for you', $task->task, HandOverTask::LABEL));
 
         return true;
+    }
+
+    // A failed merge of main after a blocker is at its limit too, because its accepted row lets no later run merge main for it again.
+    private function ran(SymfonyStyle $io, ReworkPullRequestInput $input, ReworkDecision $decision): int
+    {
+        $status = $this->assembled($io, $input, $decision);
+
+        if (Command::SUCCESS === $status || !$decision->blockerMerge instanceof CommitId) {
+            return $status;
+        }
+
+        $io->writeln('the merge of main after the blocker pushed no head that carries its fix');
+        $handOver = $this->handOverAtTheLimit($io, new ReworkRequest($input->project, $input->number), $decision);
+
+        if ($handOver instanceof HandedOverTask) {
+            $this->reportedHandOver($io, $handOver);
+        }
+
+        return $status;
     }
 
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.
@@ -218,7 +247,9 @@ final readonly class ReworkPullRequestCommand
             (string) $input->directory,
             (string) $input->image,
             $assembled->sentBack,
-            mergeMain: $assembled->rework->mergeMain,
+            mergeMain: $assembled->rework->mergeMain instanceof MergeMainCause,
+            mustContain: $assembled->blockerMerge?->hash,
+            headClaim: $assembled->headClaim,
         );
 
         try {
@@ -232,13 +263,18 @@ final readonly class ReworkPullRequestCommand
         // Escaped, because git accepts "<" and ">" in a branch name, which the formatter would read as a tag.
         $reported = $this->reported($io, $outcome, sprintf('rework pushed: the new head is on %s, the branch of pull request %d', OutputFormatter::escape($request->branch), $input->number));
 
+        // Neither a question nor a hold is a pushed head, so the one merge of main failed then too.
+        if ($assembled->blockerMerge instanceof CommitId) {
+            return $outcome->parked() || $outcome->hold instanceof HoldReason ? Command::FAILURE : $reported;
+        }
+
         if (!$outcome->hold instanceof HoldReason) {
             return $reported;
         }
 
         // After the failed step's line, because that line stays true: the build job made no commit.
         try {
-            $this->holds->hold(new ReworkRequest($input->project, $input->number), $assembled->sentBack, $outcome->hold);
+            $this->holds->hold(new ReworkRequest($input->project, $input->number), $outcome->pullRequestHead ?? $assembled->sentBack, $outcome->hold);
         } catch (HoldNotRecorded $failure) {
             $io->writeln('rework not held: '.OutputFormatter::escape($failure->getMessage()));
 

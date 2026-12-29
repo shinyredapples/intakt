@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Lanes\Contract\BuildEnd;
+use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneTask;
@@ -39,6 +42,7 @@ use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
@@ -51,6 +55,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 #[CoversClass(LaneTask::class)]
 #[UsesClass(PassedOverTasks::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
+#[UsesClass(SlotClaim::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(FillBuildSlotHandler::class)]
 #[UsesClass(LaneTasks::class)]
@@ -194,6 +199,98 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         self::assertSame('building', $this->placeOf(7));
     }
 
+    #[TestWith([BuildEnd::Pushed, 'pushed'])]
+    #[TestWith([BuildEnd::Failed, 'failed'])]
+    public function testABuildThatEndedMovesItsTaskOnAndItsSlotTakesTheNextTask(BuildEnd $end, string $place): void
+    {
+        $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', null, null));
+        $this->fill(1);
+
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build ended', $end));
+        self::assertSame([], $this->heldBySlots());
+        $this->fillWhatWasQueued();
+
+        self::assertSame($place, $this->placeOf(7));
+        self::assertNull($this->whyWaits(7));
+        self::assertEquals([1 => 8], $this->heldBySlots());
+    }
+
+    #[TestWith([BuildEnd::Asked])]
+    #[TestWith([BuildEnd::NotStarted])]
+    public function testABuildThatAskedOrCouldNotStartParksItsTaskWithTheReason(BuildEnd $end): void
+    {
+        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->fill(1);
+
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build asked a question', $end));
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame('parked', $this->placeOf(7));
+        self::assertSame('the build asked a question', $this->whyWaits(7));
+    }
+
+    // Forced order: the slot took task 8 between the two releases, so the second one must leave it there.
+    public function testASecondReleaseOfAnEndedBuildLeavesTheTaskTheSlotTookSince(): void
+    {
+        $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', null, null));
+        $this->fill(1);
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build pushed its change', BuildEnd::Pushed));
+        $this->fillWhatWasQueued();
+
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build failed', BuildEnd::Failed));
+
+        self::assertEquals([1 => 8], $this->heldBySlots());
+        self::assertSame(['pushed', 'building'], [$this->placeOf(7), $this->placeOf(8)]);
+    }
+
+    // Forced order: the slot claimed the same task again before the release of its earlier claim arrived, microseconds apart because the slot stores its claim to the microsecond.
+    public function testAReleaseOfAnEarlierClaimLeavesTheSameTaskClaimedAgainInItsSlot(): void
+    {
+        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->fill(1);
+        $earlier = new DateTimeImmutable('2026-12-07T10:00:00Z');
+        $again = $earlier->modify('+250 microseconds');
+        self::assertTrue($this->slots()->release(1, 'demo', 7));
+        self::assertTrue($this->slots()->claim(Branch::of('demo', 7, null), new SlotClaim('demo', 7, 1, $again)));
+
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build failed', BuildEnd::Failed, $earlier));
+        self::assertEquals([1 => 7], $this->heldBySlots());
+        self::assertSame('building', $this->placeOf(7));
+
+        $this->handle(new ReleaseBuildSlot('demo', 1, 7, 'the build pushed its change', BuildEnd::Pushed, $again));
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame('pushed', $this->placeOf(7));
+    }
+
+    public function testAnEndThatIsNotStoredKeepsTheTaskBuildingInItsSlot(): void
+    {
+        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->fill(1);
+
+        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), self::createStub(EntityManagerInterface::class), self::getContainer()->get('state_machine.lane_task'), self::createStub(MessageBusInterface::class), $this->shares)(new ReleaseBuildSlot('demo', 1, 7, 'the build pushed its change', BuildEnd::Pushed));
+        $this->manager()->clear();
+
+        self::assertEquals([1 => 7], $this->heldBySlots());
+        self::assertSame('building', $this->placeOf(7));
+    }
+
+    // The same message without the end and the claim time, because that is the body an upgrade finds queued by the release before.
+    public function testAReleaseQueuedBeforeItNamedAnEndParksItsTask(): void
+    {
+        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->fill(1);
+        $body = str_replace(['":6:{', 's:3:"end";N;', 's:9:"claimedAt";N;'], ['":4:{', '', ''], serialize(new ReleaseBuildSlot('demo', 1, 7, 'The project image does not build.')));
+        self::assertDoesNotMatchRegularExpression('/"end"|"claimedAt"/', $body);
+        $queuedBefore = unserialize($body, ['allowed_classes' => [ReleaseBuildSlot::class]]);
+        self::assertInstanceOf(ReleaseBuildSlot::class, $queuedBefore);
+
+        $this->handle($queuedBefore);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame('parked', $this->placeOf(7));
+        self::assertSame('The project image does not build.', $this->whyWaits(7));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -219,6 +316,11 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
 
     private function release(int $slot, int $task, string $reason): void
     {
+        $this->handle(new ReleaseBuildSlot('demo', $slot, $task, $reason));
+    }
+
+    private function handle(ReleaseBuildSlot $release): void
+    {
         $bus = self::createStub(MessageBusInterface::class);
         $bus->method('dispatch')->willReturnCallback(function (object $message): Envelope {
             $this->queued[] = $message;
@@ -227,7 +329,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
             return new Envelope($message);
         });
 
-        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $bus, $this->shares)(new ReleaseBuildSlot('demo', $slot, $task, $reason));
+        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $bus, $this->shares)($release);
     }
 
     private function fillWhatWasQueued(): void

@@ -13,6 +13,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LiveBoardHeadline;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -53,6 +54,8 @@ final class BoardWatcherUpdatesTest extends KernelTestCase
 
     private BoardWatcherUpdates $updates;
 
+    private DashboardLedger $ledger;
+
     public function testAWatchTickThatRecordedRedCiPushesTheBoardOnlyOnceTheWorkerIsDone(): void
     {
         $this->status = ReviewStatus::WithBuilder;
@@ -85,6 +88,17 @@ final class BoardWatcherUpdatesTest extends KernelTestCase
         self::assertSame([], $this->live->events);
     }
 
+    public function testATickThatMeasuredAChecksDurationPushesTheStatusLineWithIt(): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::PullRequestCheckMeasured, (string) json_encode(['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/7', 'head' => str_repeat('a', 40), 'run' => 3, 'attempt' => 1, 'completed_at' => '2026-10-28T09:00:00+00:00', 'seconds' => 1190])))->succeeded());
+
+        $this->updates->noted(new WatcherLineRecorded(LedgerEventKind::PullRequestCheckMeasured));
+        $this->updates->published();
+
+        self::assertCount(1, $this->live->events);
+        self::assertSame(['alpha #7: 19m 50s'], new Crawler($this->live->events[0]->turboStream)->filter('turbo-stream[target="status-line"] template')->filter('.check-time')->each(static fn (Crawler $time): string => $time->text()));
+    }
+
     public function testALineNotedBeforeTheResetIsNotPushedByTheNextMessage(): void
     {
         $this->updates->noted(new WatcherLineRecorded(LedgerEventKind::HeadRed));
@@ -97,7 +111,7 @@ final class BoardWatcherUpdatesTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        $ledger = new DashboardLedger();
+        $this->ledger = $ledger = new DashboardLedger();
         $ledger->startRoundOf('feat/a', self::ROUND, 1);
         $ledger->judgeRound(self::ROUND);
         $statuses = self::createStub(LatestRoundStatus::class);

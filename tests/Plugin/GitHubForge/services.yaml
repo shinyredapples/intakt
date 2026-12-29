@@ -15,6 +15,19 @@ services:
     intakt.test.ci_gate_evidence:
         alias: Intakt\Plugin\Forge\Contract\CiGateEvidence
         public: true
+    # Public and by class, so the outgoing references test reaches GitHub's writers as the container wires them, because the test environment binds some of their contracts to recordings.
+    intakt.test.change_opening:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeOpener
+        public: true
+    intakt.test.forge_writes:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge
+        public: true
+    intakt.test.task_comments:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskComments
+        public: true
+    intakt.test.task_parts:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskParts
+        public: true
     # Public, so the marking test reaches the blocker marks as the container wires them, because the container keeps them private.
     intakt.test.blocker_marks:
         alias: Intakt\Plugin\Forge\Contract\BlockerMarks

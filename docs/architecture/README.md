@@ -63,6 +63,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Project memory](project-memory.md): what Intakt learned about a project, handed to reviewers.
 - [Ledger](ledger.md): the append-only event log that everything else reads.
 - [The weekly report: the loop's reviews and Intakt's](weekly-report.md): a weekly comparison of review results.
+- [The task report](task-report.md): a week's builds, send-backs, hand-overs by cause, cycles to merge and tokens of each task Intakt built, and another loop's beside them.
 
 ### Dashboard
 
@@ -90,7 +91,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [GitHub App identity](github-app-identity.md): how Intakt acts on GitHub as its App.
 - [Pull requests handed to Intakt](handed-to-intakt.md): how Intakt decides which pull requests are its own to review and publish on.
 - [Work intake from GitHub issues](work-intake.md): how labeled issues become tasks, and how `GitHubWorkSource` picks the next one.
-- [The Maintainer's flow report](maintainer.md): how plain code counts hand-overs, overdue milestones and the priority mix.
+- [The Maintainer's flow report, stall check and audit of main](maintainer.md): how plain code counts hand-overs, overdue milestones and the priority mix, raises an owner action naming what holds a stalled blocker, and audits current main itself when CI fails the audit on main or on two unchanged-input pull requests; also how the Maintainer gets the owner's send-back.
 - [Dependency policy](dependency-policy.md): the `language` plugin's Composer rules (what counts as a setting, what cannot be read), the upstream tag check, `intakt:dependencies:decide` against each merge base with main, and the owner's trusted vendors and package types.
 - [Workflow risk scan](workflow-risk-scan.md): how a change to the CI workflows is checked, and held for the owner when risky.
 
@@ -108,7 +109,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Full check runs per task](check-runs.md): `intakt:build:check-runs`, the number and total duration of a task's pre-push check jobs, read from its build step rows.
 - [Builder prompt](builder-prompt.md): what a builder is told, with every untrusted input fenced.
 - [Hand-back checks](hand-back.md): the checks on what a build returns before anything is pushed.
-- [Check job](check-job.md): the pre-push run of the project's checks in a fresh clone, and the pull request text rule (Evidence references, body cap).
+- [Check job](check-job.md): the pre-push run of the project's checks in a fresh clone, the same run on main's head, and the pull request text rule (Evidence references, body cap).
 - [The build lane](lanes.md): the state machine of a task in the lane, the build slots on Messenger (one task per branch), and when a new build may start (review cap and in-flight limit).
 - [When a build over its allowance stops](build-allowance.md): the progress stop, the runaway ceiling and the per-task total, with their causes; the build job keeps a stopped job's commits and carries its cause, and the watch of a running build stops one that makes no progress.
 - [Bare mirror](mirror.md): the local copy of each project's repository.
@@ -116,7 +117,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Retried network git calls](network-git.md): how a failed network git call is tried again.
 - [Branch push](branch-push.md): signing, pushing and opening the pull request.
 - [Protected paths of a head](protected-paths.md): the paths that need the owner's approval.
-- [Merge](merge.md): the landing slot of each project, the queue of heads ready to land, the ways a head gives the slot back, and the landing step with its re-reads and its merge of main before a hand-off (it pushes nothing yet).
+- [Merge](merge.md): the landing slot of each project, the queue of heads ready to land, the ways a head gives the slot back, the landing step (its re-reads, its merge of main into the branch, the wait for CI on it and the signed push to main), and what follows a landing: closing the task and deleting the branch.
 - [Watchdog over main](watchdog.md): the rules that check every new commit on main.
 
 ### Checks, CI and releases
@@ -135,6 +136,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [The demo with docker compose](demo-with-docker-compose.md): the one-command demo.
 - [The demo recording](demo-recording.md): recording a real review and playing it back in the demo.
 - [Container image](container-image.md): the image and its smoke test.
+- [Schedules across restarts](schedules.md): how the timed tasks keep their intervals when their process ends, and why it ends so often.
 - [Development setup](development-setup.md): the compose override that watches files and reloads the workers.
 - [Instance and probes](instance-and-probes.md): running an install, and probing it with network access cut.
 - [Connectivity check and outage state](outage.md): when Intakt counts itself as offline.

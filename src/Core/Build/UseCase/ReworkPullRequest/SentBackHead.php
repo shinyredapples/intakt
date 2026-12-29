@@ -5,17 +5,24 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\OwedRework;
 use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 
 // Only the pull request's current head counts, because a red run or a review of an older head says nothing about the work that is there now.
 final readonly class SentBackHead implements SentBackHeads
@@ -23,6 +30,9 @@ final readonly class SentBackHead implements SentBackHeads
     public function __construct(
         private HeadChecks $checks,
         private ChangeRequests $requests,
+        private BlockerMergeRequests $blockerMerges,
+        private CiGateEvidence $evidence,
+        private WatchedHeads $heads,
     ) {
     }
 
@@ -39,9 +49,48 @@ final readonly class SentBackHead implements SentBackHeads
         return array_map(static fn (string $name): FailedCheck => new FailedCheck($name), array_values($names));
     }
 
-    public function isSentBack(string $project, OpenChange $change): bool
+    // The merge of main before a change request, because DecideRework spends the hand-over before it counts a rework for one.
+    public function reworkOwedOn(string $project, OpenChange $change): ?OwedRework
     {
-        return [] !== $this->failedChecksOf($project, $change) || $this->isAskedToChange($project, $change);
+        if ($this->failsUnexcused($project, $change, $this->failedChecksOf($project, $change))) {
+            return OwedRework::SentBack;
+        }
+
+        if ($this->blockerMerges->isOutstanding($project, $change)) {
+            return OwedRework::MergeOfMain;
+        }
+
+        return null !== $this->ownerNoteOn($project, $change) || $this->isAskedToChange($project, $change) ? OwedRework::SentBack : null;
+    }
+
+    // One rule for the pick and the decision, because a handed-on head's red audit tested a main without the fix; any other failure is the head's own.
+    /**
+     * @param list<FailedCheck> $failedChecks
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function failsUnexcused(string $project, OpenChange $change, array $failedChecks): bool
+    {
+        if ([] === $failedChecks) {
+            return false;
+        }
+
+        $excused = $this->blockerMerges->excusedGateOf($project, $change);
+
+        try {
+            return null === $excused || $excused !== $this->evidence->soleFailedGateOf($project, $change->id, $change->head);
+        } catch (ChangeNotFound $failure) {
+            throw new ForgeReadFailed('The failed gates of a handed-on head could not be read: '.$failure->getMessage(), previous: $failure);
+        }
+    }
+
+    // Null while the owner's newest decision on this head is no send-back; an empty note is one without a word. From the watcher's record and not the forge, because only that record compares the owner's decisions of one head (docs/design/05-architecture/08-merge.md).
+    public function ownerNoteOn(string $project, OpenChange $change): ?string
+    {
+        $decision = $this->heads->ownerDecisionOn(new ListedHead($project, $change->id->value, $change->head->hash));
+
+        return OwnerDecisionKind::Changes === $decision?->kind ? $decision->note : null;
     }
 
     /**

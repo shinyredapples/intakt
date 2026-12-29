@@ -42,12 +42,14 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Plugin\Forge\CommitIdCheckThatThrows;
 use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -309,6 +311,25 @@ final class GitHubForgeTest extends TestCase
         $forge->fileAtHead($change, 'src/Missing.php');
     }
 
+    public function testItReadsAProjectsFileAtTheGivenCommitWithoutAPullRequest(): void
+    {
+        $file = $this->forge()->fileAt('widgets', new CommitId(self::HEAD), 'composer.lock');
+
+        self::assertSame(self::fixture('contents_widget.txt'), $file?->content);
+        self::assertSame(['GET '.self::API.'/contents/composer.lock?ref='.self::HEAD], $this->requested);
+    }
+
+    public function testAFileTheCommitDoesNotHoldIsNullAndAFailedReadIsNot(): void
+    {
+        $missing = $this->forge($this->contentsAnswer(new MockResponse(self::fixture('not_found.json'), ['http_code' => 404])));
+        self::assertNull($missing->fileAt('widgets', new CommitId(self::HEAD), 'composer.lock'));
+
+        $refused = $this->forge($this->contentsAnswer(new MockResponse('', ['http_code' => 403])));
+        $this->expectException(ForgeReadFailed::class);
+
+        $refused->fileAt('widgets', new CommitId(self::HEAD), 'composer.lock');
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -474,6 +495,34 @@ final class GitHubForgeTest extends TestCase
         self::assertCount(1, array_keys($this->requested, self::POST_REVIEW, true));
     }
 
+    #[TestWith(['approve '])]
+    #[TestWith(['changes '])]
+    public function testAReviewWhoseTextIsAnOwnersDecisionIsNeverPosted(string $command): void
+    {
+        $forge = $this->forge();
+        $change = $forge->change(new ChangeId(self::PULL));
+
+        $refused = $this->failureOfPost($forge, $change, $this->comment($command.self::HEAD));
+
+        self::assertInstanceOf(ForgeWriteFailed::class, $refused);
+        self::assertStringStartsWith('The text is an owner\'s decision on a head', $refused->getMessage());
+        self::assertNotContains(self::POST_REVIEW, $this->requested);
+    }
+
+    public function testAPostedReviewPutsAnotherProjectsReferenceInBackticksAndKeepsItsTokenMarkerLast(): void
+    {
+        $forge = $this->forge();
+        $optedIn = 'Reported as symfony/ai#12 <!-- upstream-link: reply for its maintainers -->';
+
+        $forge->postReview('widgets', $forge->change(new ChangeId(self::PULL)), $this->comment("Same cause as symfony/symfony#68358, see acme/widgets#3.\n".$optedIn));
+
+        self::assertSame([
+            'commit_id' => self::HEAD,
+            'event' => 'COMMENT',
+            'body' => "Same cause as `symfony/symfony#68358`, see acme/widgets#3.\n".$optedIn."\n\n<!-- intakt-review-token: ".self::TOKEN.' -->',
+        ], json_decode($this->postedBody(), true, flags: JSON_THROW_ON_ERROR));
+    }
+
     public function testItPostsNothingWhenTheHeadMovedBeforeThePost(): void
     {
         $forge = $this->forge();
@@ -636,7 +685,7 @@ final class GitHubForgeTest extends TestCase
         $calls = new GitHubCalls($http, $readings, $tokens);
         $checked = new CheckedInstallationTokens($readBack, $tokens);
 
-        return new GitHubForges()->over($calls, $checked);
+        return new GitHubForges()->watching(new WatchedRepositories(['widgets' => ['github' => 'acme/widgets']]))->over($calls, $checked);
     }
 
     /**

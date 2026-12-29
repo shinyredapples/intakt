@@ -1,0 +1,8 @@
+﻿2026-11-02T09:31:46.1000000Z ##[group]Run set -eu
+2026-11-02T09:31:46.1010000Z set -eu
+2026-11-02T09:31:46.1020000Z   "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh bin/check "$@"
+2026-11-02T09:31:46.1030000Z ##[endgroup]
+2026-11-02T09:32:10.2000000Z {"gate":"cs","ok":true,"findings":[],"omitted":0}
+2026-11-02T09:39:10.4000000Z {"gate":"tests","ok":true,"findings":[],"omitted":0,"slowest":[{"file":"tests/Gates/TestsGateWorkersTest.php","seconds":72.318},{"file":"tests/Application/InstanceTest.php","seconds":46}]}
+2026-11-02T09:39:11.5000000Z {"result":"pass","failed":[]}
+2026-11-02T09:39:12.0000000Z Cleaning up orphan processes

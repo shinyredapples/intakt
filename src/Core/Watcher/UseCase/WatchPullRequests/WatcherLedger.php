@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -29,6 +30,8 @@ use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -55,7 +58,7 @@ final readonly class WatcherLedger
     ) {
     }
 
-    // Skipped for a green head because the round it starts is recorded instead.
+    // Skipped for a green head because the round it starts is recorded instead. Names the promised time and not the next look, because the retries of a head are counted by their promised times (BootRetries).
     public function headDecided(string $project, HeadDecision $decision): void
     {
         $kind = match ($decision->admission) {
@@ -65,7 +68,7 @@ final readonly class WatcherLedger
         };
 
         if (null !== $kind && !$this->stillRed($project, $decision)) {
-            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision) + $this->cancellationOf($decision), $this->subjectOf($project, $decision->change->id->value));
+            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->promisedAt()?->format(DATE_ATOM)] + $this->bootFailureOf($decision) + $this->cancellationOf($decision), $this->subjectOf($project, $decision->change->id->value));
         }
     }
 
@@ -73,6 +76,24 @@ final readonly class WatcherLedger
     public function headAwaited(string $project, OpenChange $head, DateTimeImmutable $readAgainAt): void
     {
         $this->append(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'read_again_at' => $readAgainAt->format(DATE_ATOM), 'cause' => HeadPendingCause::HeadNotFetched->value], $this->subjectOf($project, $head->id->value));
+    }
+
+    // True when the head's newest state line is a pending line for this commit that waits for CI and whose read-again time has passed; a later line of any state kind, or one recorded at the same moment, settles the wait, so a tie never revives a head. At most one indexed read per state kind, because the listing's transaction holds the write lock and must not scan the ledger's history.
+    public function waitsForItsCi(string $project, OpenChange $head, DateTimeImmutable $now): bool
+    {
+        $subject = $this->subjectOf($project, $head->id->value);
+        $pending = $this->ledger->newestOfKindAbout(LedgerEventKind::HeadPending, $subject);
+
+        if (!$pending instanceof RecordedEvent) {
+            return false;
+        }
+
+        $fields = PayloadFields::of($pending);
+
+        return $head->head->hash === $fields->text('head')
+            && HeadPendingCause::HeadNotFetched->value !== $fields->text('cause')
+            && $this->isDue($fields->text('read_again_at'), $now)
+            && !array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadPending !== $kind && $this->recordedSince($pending, $kind, $subject));
     }
 
     public function roundQueued(StartedRound $round): void
@@ -106,10 +127,21 @@ final readonly class WatcherLedger
         }
     }
 
-    // Names the round, because an approval settles only the findings that round published (WatchedHeads::ownerFindingsOpenAt()).
-    public function ownerApprovedHead(string $project, OpenChange $change, string $round): void
+    // With the forge's time of the decision, because the watcher compares it with a decision it reads later; no round, because the owner decides about the head and not about one review of it.
+    public function ownerDecided(string $project, OpenChange $change, OwnerHeadDecision $decision): void
     {
-        $this->append(LedgerEventKind::OwnerApprovedHead, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'round' => $round]);
+        $line = ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'decided_at' => $decision->decidedAt->format(DATE_ATOM)];
+
+        match ($decision->kind) {
+            OwnerDecisionKind::Approval => $this->append(LedgerEventKind::OwnerApprovedHead, $line),
+            OwnerDecisionKind::Changes => $this->append(LedgerEventKind::OwnerSentBackHead, $line + ['note' => $decision->note]),
+        };
+    }
+
+    // Up to the forge's time and not of one recorded approval, because an older forge read that ends later may still carry an approval this voids.
+    public function ownerApprovalsVoided(string $project, OpenChange $change, DateTimeImmutable $until): void
+    {
+        $this->append(LedgerEventKind::OwnerApprovalsVoided, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'voided_until' => $until->format(DATE_ATOM)]);
     }
 
     public function changeHandedToIntakt(string $project, OpenChange $change): void
@@ -140,6 +172,12 @@ final readonly class WatcherLedger
     public function bootResultComputed(BootKey $key, BootOutcome $outcome): void
     {
         $this->append(LedgerEventKind::BootResultComputed, $this->bootResultOf($key, $outcome));
+    }
+
+    // Marked, because main is booted once more before its failure counts, so the board must neither show it nor take it for the pair's result.
+    public function mainTimedOutOnce(BootKey $key, BootOutcome $outcome): void
+    {
+        $this->append(LedgerEventKind::BootResultComputed, $this->bootResultOf($key, $outcome) + [FailingMains::FIRST_TIMEOUT => true]);
     }
 
     // Marked, because the board trusts a result read from the store even for a pair it has seen, while a computed line of a seen pair may be a worker that finished late.
@@ -269,10 +307,10 @@ final readonly class WatcherLedger
         return HeadAdmission::CiCancelled === $decision->admission ? $this->standingRed($project, $decision)?->id : null;
     }
 
-    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line.
+    // A red or cancelled head is read every interval (#4780), so its line is written once per head and cause; a tie of recording times writes a line. A promised boot retry too, because a listing that names the head again before its time promises nothing new.
     private function stillRed(string $project, HeadDecision $decision): bool
     {
-        return in_array($decision->admission, [HeadAdmission::Red, HeadAdmission::CiCancelled], true) && $this->standingRed($project, $decision) instanceof RecordedEvent;
+        return $decision->goesBack() && $decision->isReadAgain() && $this->standingRed($project, $decision) instanceof RecordedEvent;
     }
 
     private function standingRed(string $project, HeadDecision $decision): ?RecordedEvent
@@ -286,7 +324,11 @@ final readonly class WatcherLedger
     private function isSameRedOn(RecordedEvent $line, HeadDecision $decision): bool
     {
         $fields = PayloadFields::of($line);
-        $sameCause = HeadAdmission::CiCancelled === $decision->admission ? HeadAdmission::CiCancelled->value === $fields->text('cause') : $fields->lacks('cause');
+        $sameCause = match ($decision->admission) {
+            HeadAdmission::CiCancelled => HeadAdmission::CiCancelled->value === $fields->text('cause'),
+            HeadAdmission::FailedBoot => FailedBoot::CAUSE === $fields->text('cause') && $decision->promisedAt()?->format(DATE_ATOM) === $fields->text('read_again_at'),
+            default => $fields->lacks('cause'),
+        };
 
         return LedgerEventKind::HeadRed === $line->event->kind && $decision->change->head->hash === $fields->text('head') && $sameCause;
     }
@@ -294,6 +336,18 @@ final readonly class WatcherLedger
     private function anyStateLineSince(RecordedEvent $red, string $subject): bool
     {
         return array_any(self::STATE_LINES, fn (LedgerEventKind $kind): bool => LedgerEventKind::HeadRed !== $kind && $this->recordedSince($red, $kind, $subject));
+    }
+
+    // A line without a readable time counts as due, because a wait that names no time must not be stuck for good.
+    private function isDue(?string $readAgainAt, DateTimeImmutable $now): bool
+    {
+        if (null === $readAgainAt) {
+            return true;
+        }
+
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, $readAgainAt, new DateTimeZone('UTC'));
+
+        return false === $moment || $moment <= $now;
     }
 
     private function recordedSince(RecordedEvent $red, LedgerEventKind $kind, string $subject): bool
@@ -304,11 +358,13 @@ final readonly class WatcherLedger
     }
 
     /**
-     * @return array{project: string, main: string, tool_fingerprint: string, state: string, reason: string}
+     * @return array{project: string, main: string, tool_fingerprint: string, state: string, reason: string, download_refused?: true}
      */
     private function bootResultOf(BootKey $key, BootOutcome $outcome): array
     {
-        return ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'state' => $outcome->state->value, 'reason' => $outcome->reason];
+        $result = ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'state' => $outcome->state->value, 'reason' => $outcome->reason];
+
+        return $outcome->downloadRefused ? $result + [FailingMains::DOWNLOAD_REFUSED => true] : $result;
     }
 
     /**

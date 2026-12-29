@@ -19,7 +19,7 @@ framework:
                     auto_setup: false
                     redeliver_timeout: '%intakt.async_redeliver_timeout%'
                 # max_retries counts only for exceptions that are not recoverable; a recoverable one (a held or rate-limited reviewer, a limited judge call, an escalation review call on a busy account or rate limited, a build slot fill still outranked) always comes back, after the delay it names.
-                # An escalation review call the provider failed transiently is the one bounded recoverable failure: BoundTransientEscalationFailures counts it in its own stamp and gives it these max_retries and delays, however many forced retries came before, then parks it.
+                # An escalation review call the provider failed transiently is a bounded recoverable failure: BoundTransientEscalationFailures counts it in its own stamp and gives it these max_retries and delays, however many forced retries came before, then parks it. RetryVerdictStore and RetryLockedBrief bound a reviewer's result store, and its start before the model call, that met a database lock the same way, and RetryFailedHandOff a hand-over to landing that failed after it waited.
                 # max_delay caps the wait of a recoverable one that names no delay (a busy account, a limit without a reset), because it never runs out of retries and the doubling would otherwise stall a round for days.
                 retry_strategy:
                     max_retries: 2
@@ -48,6 +48,10 @@ framework:
             Intakt\Core\Review\Contract\PublishHandedOverChange: async
             # Queued in the hand-over's transaction, so a hand-over the lane rolled back publishes nothing and the forge write runs outside the lane's locks.
             Intakt\Core\Review\Contract\PublishReviewCyclesHandOver: async
+            # Queued in the hand-over's transaction too, so a split request the ledger refused publishes nothing and the watcher's tick never waits on the forge write.
+            Intakt\Core\Review\Contract\PublishSizeHandOver: async
+            # Queued by the watcher's pass over the open pull requests, so the tick never waits on the forge write and a refused one is retried.
+            Intakt\Core\Review\Contract\PublishBootHandOver: async
             # A replay sleeps at the recorded pace for minutes, so it runs in a queue worker and never in a web worker.
             Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun: async
             # A push waits for the hub, so a queue worker takes the turns past a caller's own.
@@ -58,5 +62,19 @@ framework:
             Intakt\Core\Build\Contract\BuildClaimedTask: async
             # Queued on the same transport as its fill because the release and its fill commit together, so a killed consumer leaves both or neither, and a release handed out again after its commit leaves the slot alone.
             Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot: async
+            # A check of main runs for minutes, so a queue worker runs it, never the scheduler's process, which watches the pull requests.
+            Intakt\Core\HandBack\UseCase\CheckMovedMains\CheckMovedMains: async
+            # A build of the proxy image runs for minutes, so a queue worker runs it, never the start that found the image missing, which may hold a lock or a transaction.
+            Intakt\Core\Job\UseCase\PrepareReviewProxy\PrepareReviewProxy: async
+            # A review can run for an hour, so a queue worker runs it, never the scheduler's process, which watches the pull requests.
+            Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUp: async
             # Queued in the transaction that gave its head the landing slot, so a worker killed at any point leaves either a free slot or a holder with its landing job queued.
             Intakt\Core\Merge\UseCase\Land\Land: async
+            # Queued in the transaction that records the push to main, so a worker killed during the push leaves a job that reads main back.
+            Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding: async
+            # Queued in the transaction that ends the landing turn, so the watcher takes its locks after the slot's are released.
+            Intakt\Core\Merge\Contract\MergeLeftUnlanded: async
+            # Queued in the transaction that records the landing, so a review's follow-up task is filed for every change that landed and for no other.
+            Intakt\Core\Merge\Contract\ChangeLanded: async
+            # Queued in the judging's transaction, so a worker killed right after it still leaves the head to be handed to landing once.
+            Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLanding: async

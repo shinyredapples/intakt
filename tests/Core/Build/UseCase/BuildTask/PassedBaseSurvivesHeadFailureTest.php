@@ -9,6 +9,8 @@ use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushCheck;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\Paths;
@@ -149,7 +151,7 @@ final class PassedBaseSurvivesHeadFailureTest extends TestCase
 
             self::assertSame(
                 'the new test of a bug also passes on the base, so it proves nothing',
-                $check->resultOf($request, $bundle, TaskKind::Bug)->failure,
+                $check->resultOf($request, new BuildJobOutcome(BuildVerdict::Built, $bundle), TaskKind::Bug)->failure,
             );
         } finally {
             $history->remove();

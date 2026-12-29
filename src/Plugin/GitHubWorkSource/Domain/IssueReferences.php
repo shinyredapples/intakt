@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubWorkSource\Domain;
 
+use Intakt\Plugin\GitHubForge\Contract\ClosingReferences;
+
 final readonly class IssueReferences
 {
     // Any line that starts with the words, after blockquote markers (`>`, repeated, with spaces or not) and a list marker (`-`, `*`, `+`, `1.` or `1)`) or not, with `**`, `__`, `*` or `_` around the words (the same mark on both sides) and the colon inside or outside, because a wait that goes unseen lets a task be built before its base. Anything but a letter, a digit or `_` may follow the words (`Waits for#9`, `Waits for, #9`), so only a joined word (`Waits for_example`) is no wait line. Possessive, because a long line must not stop the scan of the lines after it.
@@ -12,7 +14,11 @@ final readonly class IssueReferences
     private const string NUMBERS = '/^(#[0-9]+(?:[ \t]*(?:,[ \t]*(?:and[ \t]+|&[ \t]*)?|and[ \t]+|&[ \t]*)#[0-9]+)*)(?![ \t]*(?:[,&]|and\b))[^#\p{N}]*+$/iu';
     private const string EXTERNAL_OPENS = '/^[ \t]*<!-- external -->[ \t]*\r?$/';
     private const string EXTERNAL_CLOSES = '/^[ \t]*<!-- \/external -->[ \t]*\r?$/';
-    private const string CLOSING = '/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)\b/i';
+
+    public function __construct(
+        private ClosingReferences $closing = new ClosingReferences(),
+    ) {
+    }
 
     /**
      * @return list<int>
@@ -49,9 +55,7 @@ final readonly class IssueReferences
      */
     public function closedBy(string $body): array
     {
-        preg_match_all(self::CLOSING, $body, $keywords);
-
-        return array_values(array_unique(array_map(intval(...), $keywords[1])));
+        return [...$this->closing->in($body)];
     }
 
     /**

@@ -16,7 +16,7 @@ parameters:
     !php/const Intakt\Core\Outage\Contract\OutageServices::PROBE_TIMEOUT: 3.0
     # The engine's own socket, because the orchestrator runs Docker inside its container and so shares the paths it mounts.
     !php/const Intakt\Core\Job\Contract\JobServices::DOCKER_SOCKET: /var/run/docker.sock
-    # Built from docker/egress-proxy on the engine's host, because it is the per-job proxy every job with an allowlist goes through.
+    # The name without its tag, because EgressProxyImage tags it with the digest of docker/egress-proxy, so the image always matches the release, and builds it on the engine when it is not there.
     !php/const Intakt\Core\Job\Contract\JobServices::EGRESS_PROXY_IMAGE: intakt-egress-proxy
     # The id every job container, proxy and network of this install is labeled with, under var/data beside the database, because that is where the image keeps its volume: it survives an update and a new container.
     !php/const Intakt\Core\Job\Contract\JobServices::INSTALL_ID_FILE: '%kernel.project_dir%/var/data/install-id'

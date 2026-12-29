@@ -7,6 +7,9 @@ namespace Intakt\Core\Dashboard\Domain;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
+use Intakt\Core\Maintainer\Contract\HeldBy;
+use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The character is the role who keeps the item's part of the loop running, so the card shows who waits on the owner.
@@ -69,6 +72,42 @@ final readonly class WaitingItem
             null,
             'Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends.',
             Character::Maintainer,
+        );
+    }
+
+    // The Maintainer, because it owns the stall check of every blocker; it waits from the moment the check raised it, not from the green one.
+    public static function ofStalledBlocker(StalledBlocker $stalled): self
+    {
+        [$holder, $state, $outcome] = match ($stalled->hold->by) {
+            HeldBy::Finding => ['an open finding: '.$stalled->hold->finding, 'the finding is still open', 'Shows the finding and the change it holds.'],
+            HeldBy::MissingApproval => ['a missing approval', 'its current version has no approval yet (from a review, or from you when it changes protected files)', 'Shows the reviews so far and the change that waits for approval.'],
+            HeldBy::RedCheck => ['a red check', 'a check has failed or was cancelled since', 'Shows the check that is red.'],
+        };
+
+        return new self(
+            sprintf('Blocker %s of %s is held by %s', $stalled->name(), $stalled->project, $holder),
+            'This pull request fixes a gate that fails on main, so other pull requests wait for it. Its CI turned green at '.$stalled->greenAt->format('Y-m-d H:i').' UTC, '.$state.', and no review, build or CI run is working on it.',
+            $stalled->since,
+            'Open the pull request',
+            $stalled->change,
+            $outcome.' This card leaves when the pull request merges or closes, when work on it goes on, or once nothing holds it any more.',
+            Character::Maintainer,
+            $stalled->project,
+        );
+    }
+
+    // The Security engineer, because it owns an advisory blocker from the audit finding to the merge; it waits from the first filing.
+    public static function ofAdvisoryBlocker(AdvisoryAlert $alert): self
+    {
+        return new self(
+            sprintf('Advisory blocker #%d of %s waits for a repair', $alert->issue, $alert->project),
+            'Packages that main locks have security advisories, so the audit gate can fail on every pull request. No build starts by itself. A repair you start yourself needs no free build slot.',
+            $alert->since,
+            'Open the issue',
+            $alert->address,
+            'Shows the packages to update and their advisories. This card leaves once Intakt sees that the issue is closed.',
+            Character::SecurityEngineer,
+            $alert->project,
         );
     }
 

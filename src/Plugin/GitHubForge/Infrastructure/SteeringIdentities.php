@@ -42,6 +42,14 @@ final readonly class SteeringIdentities
         return $this->isLoginOf($this->ownSlug(), $login);
     }
 
+    /**
+     * @throws TrustNotChecked
+     */
+    public function ownLogin(): string
+    {
+        return $this->ownSlug().self::BOT_SUFFIX;
+    }
+
     // Read from GitHub with the App's own proof, so no setting can name a foreign bot as Intakt.
     private function ownSlug(): string
     {

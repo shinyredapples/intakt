@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -76,6 +77,38 @@ final readonly class FindChangedPullRequests
         } catch (Exception $failure) {
             $this->logger->error('Could not record the head the review lane took; a later tick queues it again.', ['project' => $project, 'change' => $queued->id->value, 'head' => $queued->head->hash, 'exception' => $failure]);
         }
+    }
+
+    // In the transaction of the listing that left these merges out of review, because only that listing knows they still wait for their landing turn.
+    /**
+     * @param list<OpenChange> $merges
+     */
+    public function leaveToLanding(string $project, array $merges): void
+    {
+        $this->seen->leaveToLanding($project, $merges);
+    }
+
+    // In the listing's transaction, because a listing that was undone read nothing.
+    /**
+     * @throws Exception
+     */
+    public function markListed(string $project, DateTimeImmutable $began): void
+    {
+        $this->seen->markListed($project, $began);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function markOwnerRead(string $project, OpenChange $read): void
+    {
+        $this->seen->markOwnerRead($project, $read);
+    }
+
+    // For a merge the lane was never asked about although it counts as queued, so the next tick asks; null unless the last listing that changed it left it to its landing turn and it was not sent back since.
+    public function sendBackToReview(string $project, string $change, string $head): ?OpenChange
+    {
+        return $this->seen->sendBackToReview($project, $change, $head);
     }
 
     // A network round trip, so a caller that writes under a lock fetches before it takes the lock and records afterwards.

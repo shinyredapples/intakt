@@ -129,6 +129,15 @@ final class CiMainJobTest extends SandboxTestCase
         self::assertSame('.github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL"', $this->stepNamed('persistence-engine', "Run the persistence group on the engine's database image")['run'] ?? null);
     }
 
+    // One value serves the matrix because each engine's job counts its own time; an engine that needs another limit changes this test.
+    public function testEveryPersistenceEngineJobIsCancelledAfterTwentyMinutes(): void
+    {
+        $job = $this->job('persistence-engine');
+
+        self::assertSame(['engine' => ['mysql', 'mariadb', 'postgresql']], $job['strategy']['matrix'] ?? null);
+        self::assertSame(20, $job['timeout-minutes'] ?? null);
+    }
+
     // The single engine job's if, with the failed main and ref jobs named: failure() would count a failed engine job and skip the required status.
     public function testTheRequiredPersistenceStatusWaitsForEveryEngineAndIsSkippedWhereTheSingleJobWas(): void
     {

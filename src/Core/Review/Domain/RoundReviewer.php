@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\ReviewCeiling;
+use Intakt\Core\Review\Contract\Substitution;
 use Symfony\Component\Uid\UuidV7;
 
 #[ORM\Entity]
@@ -20,6 +21,9 @@ final class RoundReviewer implements HasPlace
 {
     public const int REVIEW_CEILING_SECONDS = ReviewCeiling::SECONDS;
     public const string REVIEW_CEILING = 'PT'.self::REVIEW_CEILING_SECONDS.'S';
+
+    // Stored as the blocked reviewer's reason and not as a state of its own, because an earlier release could not read a new state after a rollback.
+    public const string HEAD_REPLACED = 'a newer push replaced the head under review';
 
     private const int FAILURE_LENGTH = 255;
     private const string CUT_MARK = '...';
@@ -81,6 +85,10 @@ final class RoundReviewer implements HasPlace
     #[ORM\Column(type: 'utc_datetime_immutable', nullable: true)]
     private ?DateTimeImmutable $holdEndedAt = null;
 
+    // Set when the vendor found the reviewer's own model out in the current attempt, so the round's other reviewers do not wait for it while it waits for them; every start clears it, because the model may be served again.
+    #[ORM\Column(options: ['default' => false])]
+    private bool $needsSubstitute = false;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: 'uuid')]
@@ -107,6 +115,7 @@ final class RoundReviewer implements HasPlace
     public function recordStart(DateTimeImmutable $now): void
     {
         $this->startedAt = $now;
+        $this->needsSubstitute = false;
         $this->conversationId = new UuidV7(UuidV7::generate($now));
     }
 
@@ -141,6 +150,11 @@ final class RoundReviewer implements HasPlace
     public function holdingDelivery(): ?string
     {
         return $this->isAttemptOfTheDelivery() ? $this->deliveryId : null;
+    }
+
+    public function recordSubstituteNeeded(): void
+    {
+        $this->needsSubstitute = true;
     }
 
     public function recordInterruption(): void
@@ -212,6 +226,17 @@ final class RoundReviewer implements HasPlace
         return $this->state->isFinished();
     }
 
+    // On the stored values too, because a read of the panel's columns must judge the end as a loaded reviewer does.
+    public static function isEndOfReplacedHead(ReviewerState $state, ?string $failure): bool
+    {
+        return ReviewerState::Blocked === $state && self::HEAD_REPLACED === $failure;
+    }
+
+    public function endedWithReplacedHead(): bool
+    {
+        return self::isEndOfReplacedHead($this->state, $this->failure);
+    }
+
     // Null unless running, because only a reviewer a worker is reviewing is held by one; a hold a recovery ended is over from then on. An end stored beside another conversation belongs to an attempt before: an earlier-release consumer starts a new attempt without knowing the column, and its hold must keep the full ceiling. Told apart by the conversation and not by comparing the end with the start, because a clock that steps back between the take and the recovery stores an end before the start of the very attempt it ended.
     public function heldUntil(): ?DateTimeImmutable
     {
@@ -232,6 +257,20 @@ final class RoundReviewer implements HasPlace
     public function holdHasEnded(): bool
     {
         return ReviewerState::Running === $this->state && $this->holdEndedAt instanceof DateTimeImmutable && $this->isAttemptOfTheDelivery();
+    }
+
+    // The hold is the review's ceiling too, because a result after it would land on a reviewer any redelivery may already treat as stopped.
+    public function isHeldAt(DateTimeImmutable $now): bool
+    {
+        $heldUntil = $this->heldUntil();
+
+        return !$this->holdHasEnded() && $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;
+    }
+
+    // Also while running, because a worker whose hold is over counts as stopped.
+    public function awaitsAWorkerAt(DateTimeImmutable $now): bool
+    {
+        return !$this->isFinished() && !$this->isHeldAt($now);
     }
 
     public function agentSessionId(): ?string
@@ -280,6 +319,23 @@ final class RoundReviewer implements HasPlace
     public function owesCatchUp(): bool
     {
         return $this->substitute instanceof Provider;
+    }
+
+    public function needsSubstitute(): bool
+    {
+        return $this->needsSubstitute;
+    }
+
+    // Allowed only once the need is recorded, because the round then decided the reviewer's turn on the others' answers.
+    public function substitution(): Substitution
+    {
+        return $this->needsSubstitute ? Substitution::Allowed : Substitution::NotYet;
+    }
+
+    // Handed back until the round's other reviewers have answered; a running one that needs a substitute has its turn.
+    public function waitsForASubstitute(): bool
+    {
+        return $this->needsSubstitute && ReviewerState::Queued === $this->state;
     }
 
     public function failure(): ?string

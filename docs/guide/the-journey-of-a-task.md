@@ -29,11 +29,13 @@ flowchart TD
   q --> order[Order today: tasks with an open pull request first,<br/>then the others,<br/>each group by priority (urgent first),<br/>then pull requests: sent back, needing main, the rest;<br/>new tasks: the milestone due first]
 ```
 
-Intakt does not yet take tasks from the queue on its own, but you can already look at the queue: the console command `intakt:queue:show`, with the project's name, lists the tasks in the order of the last box, then the tasks held back, each with the reason. A task with an open pull request, also one found only by its branch, stands in the first group and is marked `(rework of #<pull request>)`. If Intakt could not read the whole list of open tasks, it shows no order at all and says so, because an order made from part of the list could put the wrong task first.
+Once you [start the builds](../user/11-giving-intakt-a-labelled-share.md#start-the-builds), Intakt takes tasks from this queue and builds each new one. It does not build reworks on its own yet.
+
+To see the queue, run `intakt:queue:show` with the project's name. It lists the tasks in the order of the last box, then the tasks held back, each with the reason. A task with an open pull request, also one found only by its branch, stands in the first group and is marked `(rework of #<pull request>)`. If Intakt could not read the whole list of open tasks, it says so and shows no order.
 
 Planned: the design adds to this order: open pull requests first (an approved one before all others), then urgent tasks, then milestone by milestone with priority within a milestone; milestones due on the same day, or with no due date, share one turn, and priority decides between their tasks. The rules below are designed, not running.
 
-What runs today: you start one task yourself with the console command `intakt:build:task`, naming the project and the issue number. It does steps 2 to 4 below for that one issue, in order: it reads the issue, updates Intakt's copy of the project, makes a fresh copy to build in, runs the Developer there, checks what the Developer handed back, runs the project's checks on it, and then signs and pushes the branch and opens or updates its pull request. It stops at the first step that fails and says why, and the dashboard's task page shows each step. A task labeled `bug` that misses one of its four parts (When, Today, Expected, Must keep working) stops after the fresh copy is made, before the Developer runs: Intakt stores a question naming the missing parts and the command ends without an error ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)). Everything else in this first step (picking on its own, and the design's order) is planned, and so are the parts of the later steps marked planned ([the exact command](../user/README.md#building-one-task)).
+You can also start one task yourself: `intakt:build:task`, with a project and an issue number, builds it, checks it and opens its pull request ([running one task](running-one-task.md)). A `bug` task that misses one of its four parts stops before the build with a question instead ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
 
 Planned: within one priority and milestone, a task that other tasks wait on (directly or further down the chain) goes before an older one, so the work that frees the most tasks starts first. It never jumps ahead of a higher priority or a milestone due earlier.
 
@@ -52,13 +54,13 @@ While the review cap is full, an `urgent` task starts before the fix, which keep
 - *(Planned:)* **Two new tasks touching the same files** are built one after the other: when Intakt is confident which files a task will touch, a free Developer skips a task whose files another change is still working on and takes the next one, unless no task of the same milestone, priority and kind is free, so they don't trip over each other; everything else can run in parallel. A task first in line on the longest chain of waiting work in its milestone keeps its place and is never skipped this way.
 - *(Planned:)* **A task with an open pull request never waits** because another task is changing the same files.
 - *(Planned:)* **A follow-up waits for the pull request it follows** to be merged, so it is built on top of the finished change instead of beside it. Closing the task is not enough: any task that waits for a pull request starts only once that pull request is really merged.
-- *(Planned:)* **A task held back for files only lets a task of the same milestone, priority and kind go ahead, and only one that touches none of the files in flight**; if there is none, it is built anyway, so a later milestone never jumps ahead this way. A task first in line on the longest chain of waiting work in its milestone is never held back for its files. Today no task is held back for its files; the whole rule arrives with the build lane.
+- *(Planned:)* **A task held back for files only lets a task of the same milestone, priority and kind go ahead, and only one that touches none of the files in flight**; if there is none, it is built anyway, so a later milestone never jumps ahead this way. A task first in line on the longest chain of waiting work in its milestone is never held back for its files. Today no task is held back for its files.
 - *(Planned:)* **A blocked or waiting task** is passed over, and the next task in line is built instead, even one of a later milestone.
 - **Pace:** how many Developers run at once depends on how much of the week's AI allowance is left (see [Spending wisely](how-intakt-works.md#spending-wisely)).
 
 ## 2. Building
 
-The Developer is an AI agent working in a **sealed workspace**: a fresh copy of the project in a container that has no access to your accounts, your keys or your other projects, and can only reach the AI company and the package registries.
+The Developer is an AI agent working in a **sealed workspace**: a fresh copy of the project in a container that cannot read your logins, your keys or your other projects, and can only reach the AI company and the package registries.
 
 It receives:
 - the task, with its acceptance criteria and the evidence its change must show;
@@ -69,7 +71,7 @@ When it completes a change, it hands back two things, and nothing else leaves th
 - **the change itself**, as commits in a sealed package (a git *bundle*);
 - **a short description** for the pull request: a summary, the evidence (for example test output), and any new packages it needs.
 
-If it cannot go on without a decision from you, it hands back **a question** instead: the question, its choices and its recommendation. A question comes first: no package is sent then, whatever else it did, unless the build ran out of memory or time. Intakt then parks the task: it stores the question and stops, without checking or pushing anything. The task's page on the dashboard shows the question. (Planned: going on once you answer.)
+If it cannot go on without a decision from you, it hands back **a question** instead: the question, its choices and its recommendation. A question comes first: no package is sent then, whatever else it did, unless the build ran out of memory or time. Unless it holds the build's login, Intakt parks the task, stores the question and pushes nothing. The task's page on the dashboard shows the question. (Planned: going on once you answer.)
 
 Before it finishes, it runs a **self-check**, a small tool Intakt puts in its workspace: at least one new commit on the task's branch, no merge commits, nothing rewritten that the branch already held, and a description written. That is far cheaper than a refusal afterwards. (Planned: the self-check also looks for anything that looks like a password or key, and for a description that is too long.)
 
@@ -79,9 +81,23 @@ Planned: the self-check also checks the change against the [Definition of Done](
 
 ## 3. Checking
 
-Intakt never trusts the Developer's word that the work passes. First it looks at the package itself: it must add to the task's own branch only, never change main, never rewrite what was already pushed, hold no merge unless the task asked to merge main in, leave out nothing its commits need, and hold no damaged commit that git itself would never write. A first package may start on any version of main, so main moving on while the Developer works is fine. A package that breaks one of these rules is refused with a fixed reason that repeats nothing from the package. Lines that credit a co-author or say a tool generated the change are removed from the commits. (Planned: the search for passwords and keys in the package, and sending a refused package back to the Developer once.) Next it looks for a file that lost most of its content: one that keeps less than a fifth of its size and loses more than 50 lines fails the check, with the file named, unless the task's plan says that file is removed or rewritten, because a Developer once replaced two documentation files with the single line `1`. Then it unpacks the change in a **fresh, separate container**, with a fresh copy of the project and no downloads kept from before (it may start with a saved copy of the libraries Intakt itself installed for the same lock files, after checking again that they fit the machine, and otherwise installs them itself as before; nothing the Developer downloaded is ever reused, and the files made from the project's own code are still made fresh for each check), and runs the project's own checks there. GitHub's CI checks the change combined with the latest main, so Intakt fetches main again right before this check, because main may have moved on while the Developer worked. When main moved on since the branch last took it in, the container first combines the change with the latest main the same way GitHub does (the change goes into main) and checks that; the combination stays inside the container, and what gets pushed is the Developer's change as it was handed back. If the change and the latest main clash, no check runs and the build stops with the reason `the branch conflicts with current main, so the check ran no step`; if combining them fails while git reports no clash (git refuses it, cannot record the combination, or leaves it unrecorded), the build stops with `git refused to merge the branch with current main without a conflict, so the check ran no step`. Only the result the container leaves in its output folder counts (for a PHP project, `composer install` and then `bin/check --fast`, or the command the project sets):
+Intakt never trusts the Developer's word that the work passes. First it looks at the package itself: it must add to the task's own branch only, never change main, never rewrite what was already pushed, hold no merge unless the task asked to merge main in, leave out nothing its commits need, and hold no damaged commit that git itself would never write.
 
-- **The quality gates** (`bin/check`): tests, static analysis, code style and the project's own rules. The check of the libraries the project uses (`audit`) fails on a library with a known security problem, and also on a library version released less than 3 hours ago; Composer itself refuses to pick such a version when it updates the libraries.
+A first package may start on any version of main, so main moving on while the Developer works is fine. A package that breaks one of these rules is refused with a fixed reason that repeats nothing from the package.
+
+Lines that credit a co-author or say a tool generated the change are removed from the commits. (Planned: the search for passwords and keys in the package, and sending a refused package back to the Developer once.)
+
+Next it looks for a file that lost most of its content: one that keeps less than a fifth of its size and loses more than 50 lines fails the check, with the file named, unless the task's plan says that file is removed or rewritten, because a Developer once replaced two documentation files with the single line `1`.
+
+Then it unpacks the change in a **fresh, separate container**, with a fresh copy of the project and no earlier downloads, and runs the project's own checks there. It may start with a saved copy of the libraries Intakt installed for the same lock files, after checking again that they fit the machine, and otherwise installs them itself. Nothing the Developer downloaded is ever reused, and the files made from the project's own code are made fresh each time.
+
+GitHub's CI checks the change combined with the latest main, so Intakt fetches main again right before this check. When main moved on since the branch last took it in, the container first combines the change with the latest main the same way GitHub does (the change goes into main) and checks that; the combination stays inside the container, and what gets pushed is the Developer's change as it was handed back.
+
+If the change and the latest main clash, no check runs and the build stops with the reason `the branch conflicts with current main, so the check ran no step`; if combining them fails while git reports no clash (git refuses it, cannot record the combination, or leaves it unrecorded), the build stops with `git refused to merge the branch with current main without a conflict, so the check ran no step`.
+
+Only the result the container leaves in its output folder counts. For a PHP project it runs `composer install` and then `bin/check --fast --skip=tests`, or the command the project sets. The checks are:
+
+- **The quality gates** (`bin/check`): tests (a PHP project's in CI, after the push), static analysis, code style and the project's own rules. The check of the libraries the project uses (`audit`) fails on a library with a known security problem, and also on a library version released less than 3 hours ago; Composer itself refuses to pick such a version when it updates the libraries.
 
   Only the owner can make an exception for one version, decided once; the check names it when it passes, and it goes away once its release is 3 hours old. None is in force now. For this, `bin/check` needs Composer 2.11 or later and refuses to start with an older one.
 
@@ -114,7 +130,7 @@ The Developer never pushes anything itself; it has no access to GitHub at all. I
 
 1. It **signs the commits with its own key**, so every commit on the branch is verifiably Intakt's.
 2. It **pushes the branch** to GitHub. First it asks GitHub whether the branch has an open pull request someone else opened (a person, another loop or another App). If so, Intakt stops and pushes nothing, so it never takes over someone else's pull request.
-3. In a step of its own, it **opens or updates the pull request** with the Developer's description. It updates only its own pull request to main; for one of its own to another branch it opens a new one to main. If this step fails, the branch stays pushed.
+3. Next, it **opens or updates the pull request** with the Developer's description, other projects' issues shown as code, not links. It updates only its own pull request to main; for one to another branch it opens a new one to main. If this step fails, the branch stays pushed.
 4. GitHub's **CI** runs the checks again on GitHub's machines, as a second, independent opinion.
 
 Git itself can check Intakt's signatures, but GitHub does not show these commits as "Verified": it checks such a signature only against a key on a person's account, and Intakt's GitHub App has none.
@@ -144,11 +160,11 @@ flowchart TD
 - **Findings have a severity:** P1 (wrong or unsafe: always blocks), P2 (a real defect: blocks), P3 (a nice-to-have: never blocks; a small fix in a file the change already touches is marked "fix now", a bigger one becomes a follow-up task, or is set aside when the judge finds it not needed).
 - **Plain checks drop some findings:** one drops a finding quoting code the change lacks. Another drops a finding that only says a PHP name, file or test is missing when the head surely holds it (refuted; one saying more stays). The judge cannot set aside a P1 or P2 the checks kept; the Developer gets it with the judge's reason.
 - **Sent back only with something to fix:** a reviewer that asked for changes only over small points the judge put off or set aside, or over refuted findings, counts as approving; one whose points never reached the to-fix list otherwise (the plain check dropped them, or the judge's answer was unreadable) counts as not approving.
-- **No moving goalposts:** from the second review round on, a new P1 or P2 only keeps its severity when it is something the change broke or it names a rule or task requirement it breaks; otherwise it is lowered to P3, so reviewers cannot keep moving the goalposts.
+- **No moving goalposts:** from round two, a new P1 or P2 drops to P3 unless the change broke it or it names a rule or requirement it breaks.
 - **Reviews settle on a split:** from the second reviewed version, an approval beside a request for only P2 or P3 fixes approves, unless a finding is marked a security, data loss or concurrency risk; the open P2s go into the pull request text.
-- **Reviews end:** a version sent back at the budget (three reviewed versions, five if risky) hands a proven marked P1 to the Maintainer; any other still goes back (planned: merged).
-- **A finding keeps its name:** each finding gets a short id (F1, F2, ...). Each next round, reviewers see the open findings (the Technical writer only those on docs pages) and say which are fixed; a problem still there keeps its id.
-- **All reviewers at once:** the core panel reads the same version together.
+- **Reviews end:** at the budget (three reviewed versions, five if risky), a proven marked P1 goes to the Maintainer; any other merges automatically, or goes back if it can't. Your approval settles a finding only you can. Once landed, Reviews lists it; open findings become one follow-up, unless the project changed repositories.
+- **A finding keeps its name:** findings get short ids (F1, F2, ...). Each next round, reviewers see the open findings (the Technical writer only those on docs pages) and say which are fixed; a problem still there keeps its id.
+- **All reviewers at once:** the core panel reads the same version.
 - **Evidence beats opinion:** a finding can carry a probe (a small test) and its output as proof for the Developer (run by reviewers).
 - **Second chances, but not endless ones:** if the same serious problem comes back twice, a stronger model builds the fix (planned: today it only changes what `intakt:build:tier` and `intakt:build:model` choose); a third time, the Maintainer decides (planned).
 - **Re-planned:** if a task keeps getting sent back, it is re-planned rather than handed to you: split into smaller tasks, or, the first time it reaches the Maintainer, also made clearer or tried once more with a stronger model. Planned: from the third send-back, once per task, it is split instead of tried again.
@@ -158,12 +174,16 @@ flowchart TD
 - **A second look at a disputed problem:** when the stronger model rejects it, the same version is reviewed again, with the reasons; a failed check starts nothing.
 - **No repeat work:** a review counts only for exactly what it saw: the same code, task, checks and reviewers. Two kinds of new commit keep it: merging main in when git does it by itself, and a change that only touches the `docs/` folder. Only the touched files are then looked at again.
 - **What never carries over:** a reviewer's judgement of whether a change to the rules makes them looser, which it gives again on every new version. Intakt already tells these cases apart, and a round's reviews stop counting once what it saw changes. Planned: checking this on every new commit, and looking again at only the touched files.
-- **Grown too big?** Every new version of the change is measured again (planned). One that has grown too big to review in one go, for example after several rounds of fixes, is not reviewed and not sent back to the Developer, who cannot split it; the Maintainer splits it into smaller tasks. Documentation text that only moved to another page will not count toward the size: a check confirms it moved unchanged, and reviewers read only the rest (planned). A too-big pull request that you or the Maintainer opened without a task is split the same way, with no `take-over` needed; the original is closed only once every piece has its own pull request, open or already merged, and a check confirms the pieces together give exactly the original change and each piece still carries exactly its assigned share; a piece closed without merging keeps it open, or reopens it if it was already closed (planned, [details](how-intakt-works.md#when-something-gets-stuck)). In general, the Developer only gets back what it can fix on its own branch.
+- **Grown too big?** Every new version of the change is measured again. Intakt's own merge of main right before merging is measured only if the change isn't merged then. A version too big for one review, for example after many fixes, is neither reviewed nor sent back to the Developer, who cannot split it: it goes to the Maintainer. The Developer only gets back what it can fix itself.
+  - The Maintainer splits it into smaller tasks (planned; until then, you split it).
+  - Documentation text that only moved does not count toward the size (planned: reviewers then read only the rest).
+  - A too-big pull request that you or the Maintainer opened without a task is split the same way, with no `take-over` needed (planned, [details](how-intakt-works.md#when-something-gets-stuck)).
+  - The original is closed only once every piece has its own pull request, open or already merged, and a check confirms the pieces together give exactly the original change and each piece carries exactly its share; a piece closed without merging keeps it open, or reopens it (planned).
 - **Stuck for an outside reason?** The task goes on hold and comes back by itself when the reason is gone, except when it needs the newest project: that task is never held, it is rebuilt once with the newest project (or goes straight to the Maintainer if it has no try left or the rebuild leaves it stuck) ([holds](how-intakt-works.md#when-something-gets-stuck)).
 
 ## 6. Merging
 
-Right before merging, Intakt checks once more that nothing changed under its feet:
+Right before merging, Intakt checks that nothing changed:
 
 ```mermaid
 flowchart TD
@@ -178,11 +198,11 @@ flowchart TD
   you -- approved --> m
 ```
 
-- **It merges exactly the version that was reviewed.** If anything was pushed in between, the merge refuses and the new version is reviewed. Two pushes keep the reviews for the parts they did not touch, so only the touched parts are reviewed again: a merge of main without conflicts, and a change that touches only documentation.
-- **A finished change goes first.** A change that is approved, has green checks and needs nothing else is merged before Intakt starts reviewing anything new, whatever its priority, because waiting only makes more work.
-- **Changes to the rules** follow the approval rules in [What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt).
-- After merging, it **reads the result back** and only then closes the task.
-- **A merged pull request always shows as merged.** Intakt deletes the branch only after the forge says the pull request is merged, so a merged change never shows as closed without a merge.
+- **It merges exactly the version that was reviewed.** If anything was pushed in between, the merge refuses and the new version is reviewed. Two pushes keep the reviews for the parts they did not touch, so only the touched parts are reviewed again: a clean merge of main, and a change to documentation only.
+- **A finished change goes first.** An approved change with green checks that needs nothing else is merged before any new review starts, whatever its priority: waiting only makes more work.
+- **Changes to the rules** are yours to merge today ([What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt)). A file protected while checks run counts too.
+- After merging, it **reads the result back**, then closes the task.
+- **A merged pull request always shows as merged**: Intakt deletes only an unchanged branch, once the forge confirms merging.
 
 ## 7. Afterwards
 
@@ -196,11 +216,12 @@ flowchart TD
 
 | Situation | What Intakt does |
 |---|---|
-| The checks fail | the Developer gets the failure and tries again. A failure with no result from the code (a lost runner, a registry or GitHub out of reach) runs once more while the version waits; a second failure, or one naming a project step or test, goes back to the Developer. Giving a test recorded as flaky that same single retry is planned |
-| A reviewer's account is over its limit | the same company's next account takes over; when none can serve the model now (over its limit, or its router provider paused), the same model at another free router provider does, else a substitute on another model (with no pause saved, the usual one waits), and a catch-up review by the usual one is noted as owed (running it is planned) |
-| GitHub misses an update | planned: Intakt notices that CI never started, nudges GitHub once, then hands it to the Maintainer (recorded in Intakt's history, the ledger; listed by `intakt:lanes:handed-over`). It will first check for a clash with main, taking the conflicts row below |
-| CI was cancelled | when newer checks replaced the cancelled ones (a push or a restart), Intakt judges the newer checks. When nothing replaced them (timed out or stopped for good), Intakt treats it like failing checks, and the ledger says they were cancelled |
-| The change conflicts with main | the Developer merges main in and resolves it, or the Maintainer takes it over when the task has no build tries left. Planned: when the clash is only in shared lists that many changes add lines to (named in your settings, such as version pins), Intakt combines them and runs the checks; the change goes back the same way (to the Developer, or to the Maintainer when no build tries are left) when combining means choosing a side (both changed the same line), can't rebuild the version pins, or the checks fail. A dependency bot's change that clashes with main is never joined or sent to a Developer: it waits for the bot's next version |
-| A check fails on main itself | main's audit fails: its fix gets a `blocker` label, is reviewed first and holds changes failing only the audit; owners, merging first planned |
+| The checks fail | the Developer gets it and tries again. If main moved on after the version passed Intakt's own check, the Developer merges main in first: GitHub checks the two combined. Failures behind main use no review cycle. A failure outside the code (a lost runner, an unreachable registry or GitHub) reruns once before going back. A flaky-test retry is planned |
+| A reviewer's account is over its limit | the same company's next account takes over; when none can serve the model now (over its limit, or its router provider paused), the same model at another free router provider does, else a substitute on another model (with no pause saved, the usual one waits), and the usual one reviews the change after merging, once it has room (a catch-up review) |
+| GitHub misses an update | planned: Intakt notices that CI never started, nudges GitHub once, then hands it to the Maintainer (recorded in the ledger; listed by `intakt:lanes:handed-over`). It will first check for a clash with main (conflicts row below) |
+| A version, even reviewed, won't start | with green CI, refused or cut-off downloads and silent starts retry, then the Maintainer fixes or retries it (`intakt:lanes:handed-over`, `intakt:review:retry`) |
+| CI was cancelled | Intakt judges the newer checks that replaced it (a push or a restart). Without any (timed out or stopped for good), it counts as failing checks; the ledger says cancelled |
+| The change conflicts with main | the Developer merges main in and resolves it, or the Maintainer takes over with no build tries left. Planned: when the clash is only in shared lists that many changes add lines to (named in your settings, such as version pins), Intakt combines them and runs the checks; the change goes back the same way when combining means choosing a side (both changed the same line), can't rebuild the version pins, or the checks fail. A dependency bot's clashing change waits for the bot's next version, never joined or sent to a Developer |
+| A check fails on main itself | when the audit fails, Intakt files a `blocker` issue, and reviews and merges its marked fix first; changes failing only the audit wait, then merge main. The Security engineer owns the fix until merged (planned). The Maintainer watches blockers and names what holds one idle 30 minutes after its checks passed |
 | The same problem keeps coming back | a stronger model, then the Maintainer |
 | Something needs a real decision | you get one message with the options and a recommendation |

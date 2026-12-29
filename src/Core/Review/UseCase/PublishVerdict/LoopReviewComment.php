@@ -21,6 +21,7 @@ final readonly class LoopReviewComment
     private const int SHORT_HEAD = 12;
     private const string COMMENT_OPENER = '<!--';
     private const string OPEN_P2S_HEADING = '**Open P2 findings** (head %s)';
+    private const string NO_VERDICT = 'No reviewer could give a verdict on this head, so Intakt could not review it.';
     private const string OPEN_P2S_INTRO = 'The Code reviewers approved this head on a split vote: one of them asked for changes with only these P2 findings, so they are still open.';
 
     /**
@@ -39,7 +40,7 @@ final readonly class LoopReviewComment
     ) {
     }
 
-    // Shared with the hand-over at the review cycle limit, so the loop finds Intakt's answer for a head by one heading.
+    // Shared with the hand-overs at the review cycle limit and past the review size limit, so the loop finds Intakt's answer for a head by one heading.
     public static function headingOf(CommitId $head): string
     {
         return sprintf(self::HEADING, substr($head->hash, 0, self::SHORT_HEAD));
@@ -57,7 +58,7 @@ final readonly class LoopReviewComment
         $lines = [self::headingOf($this->head), ''];
         if ([] !== $this->findings) {
             // Filed as follow-ups under an approval, because the loop reads a P2 above that line as changes.
-            $listed = array_map($this->lineOf(...), $this->findings);
+            $listed = array_map(self::lineOf(...), $this->findings);
             $lines = [...$lines, ...(Decision::Approve === $verdict ? [self::FOLLOW_UPS, ...$listed] : $listed), ''];
         }
 
@@ -74,7 +75,7 @@ final readonly class LoopReviewComment
             return null;
         }
 
-        $listed = array_map(fn (Finding $finding): string => '- '.$this->lineOf($finding), $open);
+        $listed = array_map(static fn (Finding $finding): string => '- '.self::lineOf($finding), $open);
 
         return implode("\n", [sprintf(self::OPEN_P2S_HEADING, substr($this->head->hash, 0, self::SHORT_HEAD)), '', self::OPEN_P2S_INTRO, '', ...$listed]);
     }
@@ -87,14 +88,31 @@ final readonly class LoopReviewComment
         return $open ? OwnerFindings::Open : OwnerFindings::None;
     }
 
-    // On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.
-    private function lineOf(Finding $finding): string
+    // Under the same heading, so the loop finds Intakt's answer for the head, but with no verdict block, so it reads no outcome from it (issue #5192); each reason protected as a finding line is, because a stored reason can hold a model's text.
+    /**
+     * @param list<string> $reasons
+     */
+    public static function blockedTextOf(CommitId $head, array $reasons): string
     {
-        return new Redaction()->redact(sprintf('[%s] %s: %s', $finding->severity->value, $this->oneLine($this->placeOf($finding)), $this->oneLine($finding->text)))
-            |> $this->withoutCommentOpener(...);
+        $listed = array_map(static fn (string $reason): string => '- '.self::protectedLine($reason), $reasons);
+
+        return implode("\n", [self::headingOf($head), '', self::NO_VERDICT, ...([] === $listed ? [] : ['', ...$listed])]);
     }
 
-    private function placeOf(Finding $finding): string
+    // Shared with the follow-up task of a merge at the round budget, so a finding is protected the same way wherever Intakt posts it. On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.
+    public static function lineOf(Finding $finding): string
+    {
+        return new Redaction()->redact(sprintf('[%s] %s: %s', $finding->severity->value, self::oneLine(self::placeOf($finding)), self::oneLine($finding->text)))
+            |> self::withoutCommentOpener(...);
+    }
+
+    // Shared with the task of a rejecting catch-up review, because each text of a model there needs the protection a finding line has.
+    public static function protectedLine(string $text): string
+    {
+        return new Redaction()->redact(self::oneLine($text)) |> self::withoutCommentOpener(...);
+    }
+
+    private static function placeOf(Finding $finding): string
     {
         if (null === $finding->file) {
             return '(no file)';
@@ -104,7 +122,7 @@ final readonly class LoopReviewComment
     }
 
     // Unicode line ends too, because a reader may split on them as it splits on a newline.
-    private function oneLine(string $text): string
+    private static function oneLine(string $text): string
     {
         $line = preg_replace('/[\s\x{85}\x{2028}\x{2029}]+/u', ' ', $text) ?? throw new UnexpectedValueException('A finding holds text that is not valid UTF-8.');
 
@@ -112,7 +130,7 @@ final readonly class LoopReviewComment
     }
 
     // Broken after the redaction, so nothing can open it again: GitHub hides everything after an opener, the verdict block too, and a quoted marker must not reach the App's comment.
-    private function withoutCommentOpener(string $line): string
+    private static function withoutCommentOpener(string $line): string
     {
         return str_replace(self::COMMENT_OPENER, '&lt;!--', $line);
     }
@@ -123,7 +141,7 @@ final readonly class LoopReviewComment
      */
     private function routingOf(Finding $finding): array
     {
-        $id = new Redaction()->redact($this->oneLine($finding->id)) |> $this->withoutCommentOpener(...);
+        $id = self::protectedLine($finding->id);
 
         return ['id' => $id, 'severity' => $finding->severity->value, 'fixable_by' => $finding->fixable_by->value];
     }

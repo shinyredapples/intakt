@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
@@ -17,15 +18,16 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunningBuildWatch;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\EgressRefusal;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\ImageVolumes;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
@@ -44,6 +46,7 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Job\Contract\StartCheck;
+use Intakt\Core\Job\Contract\VendorLimit;
 use Intakt\Core\Job\Infrastructure\ContainerEnd;
 use Intakt\Core\Job\Infrastructure\ContainerHealth;
 use Intakt\Core\Job\Infrastructure\ContainerJobRunner;
@@ -52,6 +55,8 @@ use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EgressLog;
 use Intakt\Core\Job\Infrastructure\EgressProxy;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
+use Intakt\Core\Job\Infrastructure\EgressProxyImage;
+use Intakt\Core\Job\Infrastructure\EgressProxySources;
 use Intakt\Core\Job\Infrastructure\EgressRoute;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\InstallLabels;
@@ -96,10 +101,14 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(ContainerEnd::class)]
 #[UsesClass(JobContainerRequest::class)]
 #[UsesClass(StartCheck::class)]
+#[UsesClass(VendorLimit::class)]
 #[UsesClass(StartCheckFailure::class)]
 #[UsesClass(EgressProxyDefinition::class)]
+#[UsesClass(EgressProxyImage::class)]
+#[UsesClass(EgressProxySources::class)]
 #[UsesClass(EgressLog::class)]
 #[UsesClass(EgressRefusal::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(JobEgress::class)]
 #[UsesClass(JobNetwork::class)]
 #[UsesClass(ContainerState::class)]
@@ -154,10 +163,23 @@ final class ContainerJobRunnerTest extends TestCase
         $host = $this->engine->definitionOf('build-1')['HostConfig'];
         self::assertIsArray($host);
         self::assertTrue($host['ReadonlyRootfs']);
-        self::assertSame(['/work' => sprintf('rw,nosuid,nodev,uid=%d,gid=%d,mode=0700', posix_getuid(), posix_getgid())], $host['Tmpfs']);
+        self::assertSame(['/work' => sprintf('rw,exec,nosuid,nodev,uid=%d,gid=%d,mode=0700', posix_getuid(), posix_getgid())], $host['Tmpfs']);
         self::assertSame(['ALL'], $host['CapDrop']);
         self::assertSame(['no-new-privileges'], $host['SecurityOpt']);
         self::assertSame('none', $host['NetworkMode']);
+    }
+
+    // Tested by name, because Docker mounts a tmpfs noexec unless its options say exec, and the fake engine mounts nothing that would show it.
+    public function testTheWorkAreaLetsAJobRunTheProjectsOwnScripts(): void
+    {
+        $this->whenJobRuns($this->spec('build-1'));
+
+        $host = $this->engine->definitionOf('build-1')['HostConfig'];
+        self::assertIsArray($host);
+        self::assertIsArray($host['Tmpfs']);
+        self::assertIsString($host['Tmpfs']['/work']);
+        self::assertContains('exec', explode(',', $host['Tmpfs']['/work']));
+        self::assertNotContains('noexec', explode(',', $host['Tmpfs']['/work']));
     }
 
     public function testAJobLogsToAReadableDriverInBlockingModeWhateverTheDaemonDefaultIs(): void
@@ -475,6 +497,27 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertFalse($this->engine->wasKilled('build-1'));
     }
 
+    public function testAnOptionalOutputThatDoesNotFitCostsNeitherALookNorTheEndTheOtherFiles(): void
+    {
+        $this->engine->hang('build-1');
+        $this->engine->windDownOnSignal('build-1');
+        $this->engine->behaveAs('build-1', static function (string $output): array {
+            $notes = fopen($output.'/notes.log', 'w');
+            self::assertNotFalse($notes);
+            ftruncate($notes, JobOutputDirectories::MAX_BYTES);
+            fclose($notes);
+            file_put_contents($output.'/result', 'x');
+
+            return [0, false];
+        });
+        $long = $this->longSpec('build-1');
+
+        $result = $this->whenJobRuns(new JobSpec($long->id, $long->image, $long->command, [], $long->limits, $long->egress, optionalOutput: 'notes.log'), watcher: $this->watcherSaying(true));
+
+        self::assertSame([[30, ['result']]], $this->looks);
+        self::assertSame([['result'], 'notes.log'], [$this->namesOf($result->output), $result->output->leftOut]);
+    }
+
     public function testAnImageThatDeclaresVolumesIsRefusedBeforeAContainerIsCreated(): void
     {
         $this->engine->declareVolumes('sample:latest', ['/var/cache', '/data']);
@@ -723,6 +766,20 @@ final class ContainerJobRunnerTest extends TestCase
             self::fail('An unreachable engine must fail the job.');
         } catch (DockerEngineFailed $failure) {
             self::assertStringStartsWith('The Docker Engine is not reachable at '.FakeDockerEngine::SOCKET.': ', $failure->getMessage());
+            self::assertFalse($failure->refusedTheContainer());
+        }
+    }
+
+    public function testAMountTheEngineCannotSeeFailsTheJobAsARefusedContainerThatNeverRan(): void
+    {
+        $this->engine->mountProbes->refuse($this->root.'/unseen');
+
+        try {
+            $this->whenJobRuns($this->spec('build-1', [new JobInput($this->root.'/unseen', '/input/unseen')]));
+            self::fail('A mount the engine cannot see must fail the job.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertTrue($failure->refusedTheContainer());
+            self::assertFalse($this->engine->hasCreated('build-1'));
         }
     }
 
@@ -770,6 +827,20 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertIsArray($definition['Env']);
         self::assertContains('HTTPS_PROXY=http://egress-proxy:3128', $definition['Env']);
         self::assertContains('https_proxy=http://egress-proxy:3128', $definition['Env']);
+    }
+
+    public function testAJobWithAnAllowlistReachesItsOwnLocalhostWithoutTheProxy(): void
+    {
+        $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertSame(['NO_PROXY=localhost,127.0.0.1,::1', 'no_proxy=localhost,127.0.0.1,::1'], $this->proxyBypassOf('build-1'));
+    }
+
+    public function testAJobWithoutEgressGetsNoProxyBypass(): void
+    {
+        $this->whenJobRuns($this->spec('build-1'));
+
+        self::assertSame([], $this->proxyBypassOf('build-1'));
     }
 
     public function testTheStartCheckRunsBeforeTheJobsCommandAndChecksItsInputs(): void
@@ -908,11 +979,50 @@ final class ContainerJobRunnerTest extends TestCase
         $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example', 'repo.packagist.org'))));
 
         $proxy = $this->engine->proxyDefinitionOf('build-1');
-        self::assertSame('intakt-egress-proxy', $proxy['Image']);
         self::assertSame(['EndpointsConfig' => ['bridge' => [], $this->engine->networkIdOf('intakt-job-build-1') => ['Aliases' => ['egress-proxy']]]], $proxy['NetworkingConfig']);
         self::assertIsArray($proxy['Env']);
         self::assertIsString($proxy['Env'][0] ?? null);
         self::assertStringContainsString("\nacl intakt_allowed dstdomain -n api.vendor.example repo.packagist.org\n", $proxy['Env'][0]);
+    }
+
+    public function testAfterAnUpdateAJobsProxyRunsInTheImageOfTheReleaseAndNotInTheOneBuiltByHand(): void
+    {
+        $this->engine->images->holdOnly('sample:latest', 'intakt-egress-proxy');
+
+        $result = $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertEquals(new JobEnd(JobCause::Exited, 0), $result->end);
+        $asked = $this->engine->images->asked();
+        self::assertCount(1, $asked);
+        self::assertStringStartsWith('intakt-egress-proxy:', $asked[0]);
+        self::assertSame($asked[0], $this->engine->proxyDefinitionOf('build-1')['Image']);
+    }
+
+    public function testAProxyImageThatCannotBeBuiltFailsTheRunWithItsReasonAndLeavesNothingBehind(): void
+    {
+        $this->engine->images->holdOnly('sample:latest', 'intakt-egress-proxy');
+        $this->engine->images->failBuildsWith('no route to host');
+
+        try {
+            $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+            self::fail('A proxy image that cannot be built must fail the run.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertStringContainsString('no route to host', $failure->getMessage());
+            self::assertFalse($failure->refusedTheContainer());
+            self::assertFalse($this->engine->hasCreatedProxy('build-1'));
+            self::assertFalse($this->engine->hasCreated('build-1'));
+            self::assertSame([], $this->engine->networkNames());
+            self::assertSame([], $this->ledger->kinds());
+        }
+    }
+
+    public function testAJobWithoutAnAllowlistNeedsNoProxyImage(): void
+    {
+        $this->engine->images->holdOnly('sample:latest');
+
+        $this->whenJobRuns($this->spec('build-1'));
+
+        self::assertSame([], $this->engine->images->asked());
     }
 
     public function testAJobStartsOnlyOnceItsProxyIsHealthy(): void
@@ -1046,11 +1156,42 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertEquals([new EgressRefusal('CONNECT', 'outside.example:443')], $result->egressRefusals);
     }
 
-    public function testAJobWithoutEgressHasNoRefusalsInItsResult(): void
+    public function testARefusedAddressThatHoldsTheJobsLoginReachesTheLedgerAndTheResultWithoutIt(): void
+    {
+        $this->engine->proxyLogs('build-1', str_replace('outside', 'plant-login', self::REFUSED_TUNNEL));
+
+        $spec = $this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example')));
+
+        $result = $this->whenJobRuns(new JobSpec($spec->id, $spec->image, $spec->command, $spec->inputs, $spec->limits, $spec->egress, heldLogin: new HeldLogin('PLANT-login')));
+
+        self::assertSame(['job' => 'build-1', 'method' => 'CONNECT', 'target' => '[redacted].example:443'], $this->ledger->payloads()[0]);
+        self::assertEquals([new EgressRefusal('CONNECT', '[redacted].example:443')], $result->egressRefusals);
+    }
+
+    public function testAJobWithoutEgressHasNoRefusalsAndNoLimitInItsResult(): void
     {
         $result = $this->whenJobRuns($this->spec('build-1'));
 
-        self::assertSame([], $result->egressRefusals);
+        self::assertSame([[], null], [$result->egressRefusals, $result->vendorLimit]);
+    }
+
+    public function testTheVendorsLimitTheProxyLoggedReachesTheJobsResult(): void
+    {
+        $this->engine->proxyLogs('build-1', "login gateway: the vendor limits the account until 1762855200\n");
+
+        $result = $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertEquals(new VendorLimit(new DateTimeImmutable('@1762855200')), $result->vendorLimit);
+        self::assertFalse($result->loginRejected);
+    }
+
+    public function testAVendorRejectionTheProxyLoggedReachesTheJobsResultAndIsNoLimit(): void
+    {
+        $this->engine->proxyLogs('build-1', "login gateway: the vendor rejects the login of the account\n");
+
+        $result = $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertSame([true, null], [$result->loginRejected, $result->vendorLimit]);
     }
 
     public function testTheProxyAndTheNetworkAreRemovedAfterTheJob(): void
@@ -1231,6 +1372,17 @@ final class ContainerJobRunnerTest extends TestCase
         return $host;
     }
 
+    /**
+     * @return list<string>
+     */
+    private function proxyBypassOf(string $job): array
+    {
+        $environment = $this->engine->definitionOf($job)['Env'];
+        self::assertIsArray($environment);
+
+        return array_values(array_filter($environment, static fn (mixed $variable): bool => is_string($variable) && 0 === stripos($variable, 'no_proxy=')));
+    }
+
     private function markOf(string $job): string
     {
         $entrypoint = $this->engine->definitionOf($job)['Entrypoint'];
@@ -1347,7 +1499,7 @@ final class ContainerJobRunnerTest extends TestCase
             new JobContainers(
                 $engine,
                 new JobContainerDefinition($startCheck),
-                new EgressProxy($engine, new EgressProxyDefinition('intakt-egress-proxy'), new EgressLog(), $ledger, $this->engine->clock),
+                new EgressProxy($engine, new EgressProxyDefinition(), ShippedEgressProxyImage::on($engine), new EgressLog(), $ledger, $this->engine->clock),
                 $this->engine->clock,
             ),
             $ledger,

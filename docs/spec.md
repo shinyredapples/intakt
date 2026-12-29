@@ -1,6 +1,6 @@
 # Spec: the review loop (first release)
 
-Status: draft for the owner's approval. Deadline: 2026-11-22 18:00 CET, the Symfony AI & MCP Hackathon.
+Status: the first release's record, written for the Symfony AI & MCP Hackathon (deadline 2026-11-22 18:00 CET). The authority on Intakt today is the [design](design/README.md); the current milestones, M6 to M8, are in the plan under [Replacing the earlier loop](plan.md#replacing-the-earlier-loop).
 
 ## What it does
 

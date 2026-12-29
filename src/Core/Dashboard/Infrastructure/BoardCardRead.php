@@ -7,6 +7,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\BuildTask;
+use Intakt\Core\Dashboard\Domain\CheckDurations;
 use Intakt\Core\Dashboard\Domain\Review;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -26,8 +27,9 @@ final readonly class BoardCardRead
         private DateTimeImmutable $now,
         private array $cards,
         private array $tasks,
+        private CheckDurations $checkDurations,
     ) {
-        $this->placed = new Board($now, $cards, $tasks);
+        $this->placed = new Board($now, $cards, $tasks, $checkDurations);
     }
 
     // Every card placed and counted, none with its reviewers, cost or mark, so the redirects, the counts and the page selection read it before any card's history is read.
@@ -48,7 +50,7 @@ final readonly class BoardCardRead
         $completed = array_combine(array_keys($once), $this->rounds->priced($this->rounds->withHistory(array_values($once))))
             + array_combine(array_keys($working), $this->rounds->withHistory(array_values($working)));
 
-        return new Board($this->now, array_map(static fn (Review $card): Review => $completed[spl_object_id($card)] ?? $card, $this->cards), $this->tasks);
+        return new Board($this->now, array_map(static fn (Review $card): Review => $completed[spl_object_id($card)] ?? $card, $this->cards), $this->tasks, $this->checkDurations);
     }
 
     // The given cards of board() with their reviewers and the panel's decision, neither priced nor marked, so a project card can word an outcome and name who works without reading a usage row.

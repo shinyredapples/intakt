@@ -15,7 +15,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-#[AsCommand(name: 'intakt:merge:release', description: 'Take a pull request\'s head out of its project\'s landing queue and, when it held the landing slot, give the slot to the oldest ready head')]
+#[AsCommand(name: 'intakt:merge:release', description: 'Take a pull request\'s head out of its project\'s landing queue and, when it held the landing slot, give the slot to the next head: a marked blocker first, then the oldest ready one')]
 final readonly class ReleaseLandingSlotCommand
 {
     /**

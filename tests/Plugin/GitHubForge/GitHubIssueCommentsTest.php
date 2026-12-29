@@ -8,10 +8,18 @@ use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\WrittenComment;
+use Intakt\Plugin\GitHubForge\Domain\CiFinding;
+use Intakt\Plugin\GitHubForge\Domain\CiScanResult;
+use Intakt\Plugin\GitHubForge\Domain\HeldChange;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
+use Intakt\Plugin\GitHubForge\Domain\PushRequest;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowFinding;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowRisk;
+use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -32,8 +40,8 @@ final class GitHubIssueCommentsTest extends TestCase
         $comments = $issue->comments()->of(ScriptedIssue::task());
 
         self::assertCount(102, $comments);
-        self::assertEquals(new IssueComment('owner', true, true, false, 'approve abc', '2026-11-25T10:00:00Z'), $comments[100]);
-        self::assertEquals(new IssueComment('intakt[bot]', false, false, true, 'The request.', '2026-11-25T10:00:00Z'), $comments[101]);
+        self::assertEquals(new IssueComment('owner', true, '2026-11-25T10:05:00Z', false, 'approve abc', '2026-11-25T10:00:00Z'), $comments[100]);
+        self::assertEquals(new IssueComment('intakt[bot]', false, null, true, 'The request.', '2026-11-25T10:00:00Z'), $comments[101]);
         self::assertContains('GET https://api.github.com/repos/acme/widget/issues/7/comments?per_page=100&page=2', $issue->requests);
     }
 
@@ -65,7 +73,7 @@ final class GitHubIssueCommentsTest extends TestCase
 
         $comments = $issue->comments()->of(ScriptedIssue::task());
 
-        self::assertEquals([new IssueComment('owner', false, false, false, 'approve abc', '2026-11-25T10:00:00Z')], $comments);
+        self::assertEquals([new IssueComment('owner', false, null, false, 'approve abc', '2026-11-25T10:00:00Z')], $comments);
     }
 
     public function testAnIssueWithMoreCommentsThanThirtyFullPagesFailsTheRead(): void
@@ -121,6 +129,67 @@ final class GitHubIssueCommentsTest extends TestCase
         $issue->comments()->post(ScriptedIssue::task(), "The request.\r\n```diff\r\n+a\r\n```\n");
 
         self::assertSame(["The request.\r\n```diff\r\n+a\r\n```\n"], $issue->posted());
+    }
+
+    public function testACommentPutsAnotherProjectsReferenceInBackticksAndIsConfirmedAgainstThatText(): void
+    {
+        $issue = new ScriptedIssue();
+
+        $issue->comments()->post(ScriptedIssue::task(), 'Waits for symfony/symfony#68358, see #12.');
+
+        self::assertSame(['Waits for `symfony/symfony#68358`, see #12.'], $issue->posted());
+    }
+
+    public function testACommentLineThatOptsInToItsUpstreamLinkIsPostedUnchanged(): void
+    {
+        $issue = new ScriptedIssue();
+        $body = 'Reported as symfony/symfony#68358 <!-- upstream-link: reply for its maintainers -->';
+
+        $issue->comments()->post(ScriptedIssue::task(), $body);
+
+        self::assertSame([$body], $issue->posted());
+    }
+
+    // Unchanged, because a later run finds the push request only by the exact text it built.
+    public function testAPushRequestWhoseDiffNamesAnotherProjectsReferenceIsPostedUnchanged(): void
+    {
+        $issue = new ScriptedIssue();
+        $finding = new CiFinding(WorkflowSide::Main, '.github/workflows/ci.yml', new WorkflowFinding(WorkflowRisk::Unreadable, 9, 'the runner comes from symfony/ai@0123456'));
+        $request = new PushRequest()->for(new HeldChange(str_repeat('a', 40), "+++ b/ci.yml\n+# ```\n+# symfony/symfony#68358\n+# https://github.com/symfony/ai/pull/12\n"), new CiScanResult([$finding], ['bin/check']));
+
+        $issue->comments()->post(ScriptedIssue::task(), $request);
+
+        self::assertSame([$request], $issue->posted());
+    }
+
+    #[TestWith(['approve '])]
+    #[TestWith(['changes '])]
+    public function testACommentThatIsAnOwnersDecisionIsNeverSent(string $command): void
+    {
+        $issue = new ScriptedIssue();
+
+        try {
+            $issue->comments()->post(ScriptedIssue::task(), $command.str_repeat('a', 40));
+            self::fail('An owner\'s decision must not be posted.');
+        } catch (ForgeWriteFailed $refused) {
+            self::assertStringStartsWith('The text is an owner\'s decision on a head', $refused->getMessage());
+        }
+
+        self::assertSame([], $issue->requests);
+    }
+
+    public function testACommentThatCannotBeReadForReferencesIsNotPosted(): void
+    {
+        $issue = new ScriptedIssue();
+
+        try {
+            $issue->comments()->post(ScriptedIssue::task(), UnrepairableReference::text());
+            self::fail('A text that cannot be repaired must not be posted.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertStringStartsWith('The text could not be read for references to other projects, so it is not posted', $failed->getMessage());
+        }
+
+        self::assertSame([], $issue->requests);
     }
 
     public function testAPostGitHubStoresWithoutThisAppsMarkFails(): void

@@ -38,8 +38,8 @@ What the first release does, as built for the hackathon (deadline 2026-11-22, [s
 ## The timeline
 
 The repository's first commit with content is from 2026-10-26, the first day of the hackathon; the commit of
-2026-10-24 is GitHub's empty initial commit. Everything else was built inside the window. The milestones reached, with
-the dates from [the journey's milestones](journey.md#milestones) and, for 2026-10-27, its [timeline](journey.md#timeline):
+2026-10-24 is GitHub's empty initial commit. Everything else was built inside the window. The milestones reached
+([GitHub lists them](https://github.com/shinyredapples/intakt/milestones?state=closed)), with their dates:
 
 - **2026-10-26:** the design is written and the first pull requests are merged.
 - **2026-10-27:** 31 plan tasks with acceptance criteria, in the milestones M1 to M5.
@@ -80,7 +80,7 @@ the dates from [the journey's milestones](journey.md#milestones) and, for 2026-1
 Counted on 2026-11-22 from the repository: 8,501 commits on main (counted), 30 upstream reproductions in `upstream/`
 and 11 pull requests of its own, fixing 12 bugs, merged upstream (counted on 2026-11-23, [upstream reproductions](../upstream/README.md)). Counted on
 2026-11-22 from the GitHub API: 1,211 merged pull requests (counted). Counted from the GitHub API
-to 2026-11-13, as listed in [the journey](journey.md): 773 closed issues (counted, 761 done and 12 dropped).
+to 2026-11-13: 773 closed issues (counted, 761 done and 12 dropped); [the journey](journey.md) has the current count.
 
 ## AI use
 
@@ -98,9 +98,9 @@ to 2026-11-13, as listed in [the journey](journey.md): 773 closed issues (counte
 Development continues. The next milestones, from [the plan](plan.md) and the
 [GitHub milestones](https://github.com/shinyredapples/intakt/milestones):
 
-- **M6 Reviewer for the loop:** Intakt reviews the build loop's changes, takes the place of one of the loop's
-  reviewers on pull requests on GitHub, and its verdict counts.
+- **M6 Reviewer for the loop:** Intakt reviews the build loop's changes on GitHub. Since 2026-12-09 it is the loop's
+  whole review panel, and its verdict counts.
 - **M7 Builder half:** Intakt builds a task from an issue to a pull request.
 - **M8 Switch:** Intakt runs its own loop.
 
-How Intakt got here, milestone by milestone: [the journey](journey.md).
+How Intakt got here, told in short chapters: [the journey](journey.md).

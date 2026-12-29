@@ -44,6 +44,68 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertContains('POST https://api.github.com/repos/acme/widget/issues', $tracker->requests);
     }
 
+    public function testAFiledPartPutsAnotherProjectsReferenceInBackticksAndKeepsItsMarkerLast(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $optedIn = 'Reported as symfony/ai#12 <!-- upstream-link: reply for its maintainers -->';
+
+        $this->filePartWith($tracker, "Same cause as symfony/symfony#68358, see #7.\n".$optedIn);
+
+        self::assertSame("Same cause as `symfony/symfony#68358`, see #7.\n".$optedIn."\n\n".self::MARKER, $tracker->filed()[0]['body'] ?? null);
+    }
+
+    public function testAnUnconfirmedPartStoredWithoutABodyGetsItsRepairedBody(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->storedOtherwise = ['body' => null];
+        $this->unconfirmed($tracker);
+        $tracker->storedOtherwise = [];
+
+        $this->filePartWith($tracker, 'Same cause as symfony/symfony#68358.');
+
+        self::assertSame("Same cause as `symfony/symfony#68358`.\n\n".self::MARKER, $tracker->issues[0]['body'] ?? null);
+    }
+
+    public function testAStoredPartBodyWithoutItsMarkerIsWrittenBackWithoutARepair(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->storedOtherwise = ['body' => 'A person wrote symfony/symfony#68358 here.'];
+        $this->unconfirmed($tracker);
+        $tracker->storedOtherwise = [];
+
+        $this->fileOnce($tracker);
+
+        self::assertSame("A person wrote symfony/symfony#68358 here.\n\n".self::MARKER, $tracker->issues[0]['body'] ?? null);
+    }
+
+    public function testAFiledPartWhoseBodyCannotBeRepairedIsFoundAgain(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $filed = $this->fileOnce($tracker);
+
+        self::assertSame($filed, $this->filePartWith($tracker, UnrepairableReference::text()));
+
+        // Without the ledger too, because then only the search by the marker finds the part.
+        $tracker->ledger = new InMemoryLedger();
+
+        self::assertSame([$filed, 1], [$this->filePartWith($tracker, UnrepairableReference::text()), count($tracker->filed())]);
+    }
+
+    public function testANewPartWhoseBodyCannotBeRepairedIsRefusedAndLeavesTheNextRunFree(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+
+        try {
+            $this->filePartWith($tracker, UnrepairableReference::text());
+            self::fail('A part whose body cannot be repaired must not be filed.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertStringStartsWith('The text could not be read for references to other projects, so it is not posted', $failed->getMessage());
+        }
+
+        self::assertSame([], $tracker->filed());
+        self::assertSame(1, $this->fileOnce($tracker));
+    }
+
     public function testAPartOfThisAppThatCarriesTheMarkerIsNotFiledAgain(): void
     {
         $tracker = new ScriptedIssueTracker();
@@ -80,6 +142,17 @@ final class GitHubTaskPartsTest extends TestCase
         $parts = $tracker->parts();
 
         self::assertSame([true, false, false], [$parts->isFiledPart(ScriptedIssueTracker::PROJECT, $number), $parts->isFiledPart(ScriptedIssueTracker::PROJECT, $number + 1), $parts->isFiledPart('other', $number)]);
+    }
+
+    public function testAFollowUpTaskFiledTheSameWayIsFiledOnceButIsNoFiledPart(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $marker = PartIssue::FOLLOW_UP_OPENS.'abc -->';
+
+        $number = $this->fileOnce($tracker, $marker);
+
+        self::assertSame([$number, 1], [$this->fileOnce($tracker, $marker), count($tracker->filed())]);
+        self::assertFalse($tracker->parts()->isFiledPart(ScriptedIssueTracker::PROJECT, $number));
     }
 
     public function testAPartNumberKeptForOneRepositoryIsNotAFiledPartAfterTheProjectIsRemappedToAnother(): void
@@ -148,6 +221,14 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertSame(2, $this->fileOnce($tracker));
     }
 
+    public function testAnotherIssueOfThisAppThatQuotesTheMarkerDoesNotStandForThePart(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->byThisApp('A part that quotes '.self::MARKER." in its text.\n\n<!-- intakt:part task-sizing-other 1 -->");
+
+        self::assertSame(2, $this->fileOnce($tracker));
+    }
+
     public function testAPullRequestOfThisAppThatCarriesTheMarkerDoesNotStandForThePart(): void
     {
         $tracker = new ScriptedIssueTracker();
@@ -165,6 +246,29 @@ final class GitHubTaskPartsTest extends TestCase
         $this->fileOnce($tracker);
 
         self::assertSame('GET https://api.github.com/repos/acme/widget/issues?state=all&since=2026-11-27T12:00:00Z&sort=created&direction=asc&per_page=100&page=1', $tracker->requests[0]);
+    }
+
+    public function testARetryPlannedLaterStillSearchesFromADayBeforeTheFirstCreate(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $this->loseTheAnswerOf($tracker, $this->part(self::MARKER));
+
+        $found = $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part(self::MARKER, new DateTimeImmutable('2026-12-05T12:00:00Z')));
+
+        self::assertSame([1, 1], [$found, count($tracker->filed())]);
+        self::assertStringContainsString('&since=2026-11-27T12:00:00Z&', array_last($tracker->requests) ?? '');
+    }
+
+    public function testARetryOfAPlanOlderThanTheFirstCreateStillSearchesFromADayBeforeThePlan(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $part = $this->part(self::MARKER, new DateTimeImmutable('2026-11-20T12:00:00Z'));
+        $this->loseTheAnswerOf($tracker, $part);
+
+        $found = $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $part);
+
+        self::assertSame([1, 1], [$found, count($tracker->filed())]);
+        self::assertStringContainsString('&since=2026-11-19T12:00:00Z&', array_last($tracker->requests) ?? '');
     }
 
     public function testAPartOnASecondPageIsFound(): void
@@ -199,7 +303,7 @@ final class GitHubTaskPartsTest extends TestCase
         $tracker = new ScriptedIssueTracker();
         $tracker->storedOtherwise = ['body' => 'Part 1 of 2 of #7.'];
 
-        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the create of part #1 without this App\'s mark or its marker, so the next run checks that issue.'));
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the create of part #1 without its marker, so the next run checks that issue.'));
 
         $this->fileOnce($tracker);
     }
@@ -568,8 +672,27 @@ final class GitHubTaskPartsTest extends TestCase
         return $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part($marker));
     }
 
-    private function part(string $marker): PartIssue
+    private function filePartWith(ScriptedIssueTracker $tracker, string $body): int
     {
-        return new PartIssue('Read the cart', 'Part 1 of 2 of #7.', $marker, new IssueLabels('ready', 'priority:high'), new DateTimeImmutable('2026-11-28T12:00:00Z'));
+        return $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, new PartIssue('Read the cart', $body, self::MARKER, new IssueLabels(), new DateTimeImmutable('2026-11-28T12:00:00Z')));
+    }
+
+    private function part(string $marker, DateTimeImmutable $plannedAt = new DateTimeImmutable('2026-11-28T12:00:00Z')): PartIssue
+    {
+        return new PartIssue('Read the cart', 'Part 1 of 2 of #7.', $marker, new IssueLabels('ready', 'priority:high'), $plannedAt);
+    }
+
+    private function loseTheAnswerOf(ScriptedIssueTracker $tracker, PartIssue $part): void
+    {
+        $tracker->answerToAStoredCreate = 502;
+
+        try {
+            $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $part);
+            self::fail('A create answered with 502 was reported as filed.');
+        } catch (ForgeWriteFailed) {
+            self::assertCount(1, $tracker->filed());
+        }
+
+        $tracker->answerToAStoredCreate = null;
     }
 }

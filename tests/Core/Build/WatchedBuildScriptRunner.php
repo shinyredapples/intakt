@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Closure;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobOutput;
@@ -18,7 +19,7 @@ use LogicException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Process\Process;
 
-// Runs the real build.sh and looks at its output as ContainerJobRunner does, because the sandbox has no container engine; the first look waits for a report of the CLI's commit with no command running, because a report taken while git commit still exits shows it running for the next 10 seconds, and each moves the clock on, so the looks are forced, never timed.
+// Runs the real build.sh and looks at its output as ContainerJobRunner does, because the sandbox has no container engine; the first look waits for a report of the CLI's commit with no command running, because a report taken while git commit still exits shows it running until the next report, and each moves the clock on, so the looks are forced, never timed.
 final class WatchedBuildScriptRunner implements JobRunner
 {
     private const string SCRIPT = __DIR__.'/../../../docker/job/build.sh';
@@ -44,10 +45,10 @@ final class WatchedBuildScriptRunner implements JobRunner
     {
         $watcher ?? throw new LogicException('The build job must be watched.');
         $output = $this->history->folder.'/output';
-        $outputs = new JobOutputDirectories($this->history->folder);
+        $read = fn (): JobOutput => new JobOutputDirectories($this->history->folder)->read($output, $spec->optionalOutput);
         $script = $this->started($output);
 
-        while ($script->isRunning() && !$this->lookedAt($watcher, $outputs, $output)) {
+        while ($script->isRunning() && !$this->lookedAt($watcher, $read, $output)) {
             usleep(100_000);
         }
 
@@ -57,7 +58,7 @@ final class WatchedBuildScriptRunner implements JobRunner
 
         $script->wait();
 
-        return new JobResult(new JobEnd(JobCause::Exited, (int) $script->getExitCode()), $outputs->read($output));
+        return new JobResult(new JobEnd(JobCause::Exited, (int) $script->getExitCode()), $read());
     }
 
     private function started(string $output): Process
@@ -79,17 +80,31 @@ final class WatchedBuildScriptRunner implements JobRunner
             }
         }
 
-        $this->script = new Process(['/bin/sh', self::SCRIPT, $this->history->work, $folder.'/prompt.md', 'task', 'claude-sonnet-5-5', '7', '600', '', '1800'], null, $environment, timeout: 120);
+        $this->script = new Process(['/bin/sh', '-c', $this->scriptReportingEverySecond(), 'intakt-build', $this->history->work, $folder.'/prompt.md', 'task', 'claude-sonnet-5-5', '7', '600', '', '1800'], null, $environment, timeout: 120);
         $this->script->start();
 
         return $this->script;
     }
 
+    // Every ten seconds in the job, but here each test would spend that wait once per database engine, and the engine jobs have a time limit.
+    private function scriptReportingEverySecond(): string
+    {
+        $script = (string) file_get_contents(self::SCRIPT);
+        $pause = "\n            sleep 10\n        done\n";
+
+        return 1 === substr_count($script, $pause)
+            ? str_replace($pause, "\n            sleep 1\n        done\n", $script)
+            : throw new LogicException('The build script no longer pauses its progress reporter in the form this runner replaces.');
+    }
+
     // True once the watcher asked to wind down, because the script was then signalled and only its end is left to wait for; a refused output is still a look, as the runner takes it.
-    private function lookedAt(JobWatcher $watcher, JobOutputDirectories $outputs, string $output): bool
+    /**
+     * @param Closure(): JobOutput $read
+     */
+    private function lookedAt(JobWatcher $watcher, Closure $read, string $output): bool
     {
         try {
-            $soFar = $outputs->read($output);
+            $soFar = $read();
         } catch (JobOutputRefused) {
             $soFar = null;
         }

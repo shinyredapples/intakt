@@ -14,6 +14,7 @@ use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleRepository;
+use Intakt\Tests\Journeys\Support\ApprovingAnswer;
 use Intakt\Tests\Journeys\Support\ConsumerProcess;
 use Intakt\Tests\Journeys\Support\JourneyTestCase;
 use Intakt\Tests\Journeys\Support\MonotonicSeconds;
@@ -45,7 +46,6 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
     // Far below the 5400-second redeliver timeout the transport keeps, so a round that only finished after that timeout cannot pass.
     private const float RECOVERED_WITHIN_SECONDS = 90.0;
     private const int REDELIVER_TIMEOUT = 5400;
-    private const string APPROVAL = '{"findings":[],"verdict":"approve","resolved":[],"follow_ups":[]}';
 
     private string $directory = '';
 
@@ -123,7 +123,7 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
     private function armTheScriptedVendor(): ScriptDirectory
     {
         $this->scripts = new ScriptDirectory($this->directory.'/scripts', new MonotonicClock());
-        $this->scripts->arm(self::WEIGHT_SECONDS, [$this->approvingAnswer()]);
+        $this->scripts->arm(self::WEIGHT_SECONDS, [ApprovingAnswer::streamed()]);
 
         return $this->scripts;
     }
@@ -230,26 +230,6 @@ final class ReviewerStartupRecoveryJourneyTest extends JourneyTestCase
     private function configuration(): string
     {
         return $this->directory.'/intakt.yaml';
-    }
-
-    // A streamed Messages API answer carrying an approval without findings, so the judge needs no model call.
-    /**
-     * @return array{content_type: string, body: string}
-     */
-    private function approvingAnswer(): array
-    {
-        $usage = ['input_tokens' => 10, 'cache_creation_input_tokens' => 0, 'cache_read_input_tokens' => 0];
-        $events = [
-            ['type' => 'message_start', 'message' => ['id' => 'msg_journey', 'type' => 'message', 'role' => 'assistant', 'model' => 'journey-model', 'content' => [], 'stop_reason' => null, 'stop_sequence' => null, 'usage' => [...$usage, 'output_tokens' => 1]]],
-            ['type' => 'content_block_start', 'index' => 0, 'content_block' => ['type' => 'text', 'text' => '']],
-            ['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'text_delta', 'text' => self::APPROVAL]],
-            ['type' => 'content_block_stop', 'index' => 0],
-            ['type' => 'message_delta', 'delta' => ['stop_reason' => 'end_turn', 'stop_sequence' => null], 'usage' => [...$usage, 'output_tokens' => 20]],
-            ['type' => 'message_stop'],
-        ];
-        $body = implode('', array_map(static fn (array $event): string => sprintf("event: %s\ndata: %s\n\n", $event['type'], json_encode($event, JSON_THROW_ON_ERROR)), $events));
-
-        return ['content_type' => 'text/event-stream', 'body' => $body];
     }
 
     private function startedConsumer(): ConsumerProcess

@@ -22,13 +22,22 @@ final readonly class GitHubCiStartNudges implements CiStartNudges
     ) {
     }
 
-    // Read without following a redirect, because what answers there is not the pull request asked for.
     #[Override]
     public function stateOf(string $project, ChangeId $change): BranchChangeState
     {
-        $address = $this->addressIn($project, $change);
+        return $this->addressIn($project, $change)->stateIn($this->pullOf($project, $change));
+    }
 
-        return $address->stateIn($this->decoded($this->calls->readInPlace($this->pathOf($project, $address->number), [])->body));
+    // Read without following a redirect, because what answers there is not the pull request asked for. Not checked yet, so the caller reads the state first, which refuses an answer about another pull request.
+    /**
+     * @return array<mixed>
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     */
+    public function pullOf(string $project, ChangeId $change): array
+    {
+        return $this->decoded($this->calls->readInPlace($this->pathOf($project, $this->addressIn($project, $change)->number), [])->body);
     }
 
     // Without the check against the project's repository, because a verdict goes to the pull request its round names, as the post that follows it does. One read for the state and the head, so a caller that needs both sees one moment of the pull request.

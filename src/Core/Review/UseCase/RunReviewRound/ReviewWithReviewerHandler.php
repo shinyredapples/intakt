@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Doctrine\DBAL\Exception\RetryableException;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Budget\Contract\StartGuard;
@@ -32,13 +33,16 @@ use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
+use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineReceivedStamp;
+use Symfony\Component\Uid\UuidV7;
 use Throwable;
 
 #[AsCommandHandler]
@@ -54,10 +58,14 @@ final readonly class ReviewWithReviewerHandler
         private Connectivity $connectivity,
         private StartGuard $guard,
         private StartGateWait $wait,
+        private ReviewProxyWait $proxyWait,
         private JobReviews $jobs,
         private HeadCheckOfRound $checks,
         private ScopedReReviews $reReviews,
         private ReviewerVerdicts $verdicts,
+        private ReplacedHeadReviews $replacedHeads,
+        private EndedRoundCheckouts $checkouts,
+        private SubstituteTurns $substitutes,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private OwnerRouting $ownerRouting = new OwnerRouting(),
@@ -74,7 +82,13 @@ final readonly class ReviewWithReviewerHandler
         // Before the start gate and the lease, because the reviewer already finished: storing its verdict, failure or block calls no model and starts no attempt.
         if ($pending instanceof PendingVerdict) {
             $this->verdicts->storeAgain($command->reviewerId, $pending);
+            $this->checkouts->discardOnceDone($command->reviewerId);
 
+            return;
+        }
+
+        // Before the start gate, because a refused start would queue a reviewer again that must not run any more.
+        if ($this->replacedHeads->endedBeforeItsStart($command->reviewerId)) {
             return;
         }
 
@@ -86,32 +100,64 @@ final readonly class ReviewWithReviewerHandler
             return;
         }
 
-        $reviewer = $this->leases->take($command->reviewerId, $delivery?->getId());
+        // Before the lease too, because a reviewer that waits for the image has started no attempt.
+        if ($this->proxyWait->holdsBack($command)) {
+            return;
+        }
+
+        $this->substitutes->waitForTheOthers($command->reviewerId);
+
+        $reviewer = BriefLocked::raisedByTaking(fn (): RoundReviewer => $this->leases->take($command->reviewerId, $delivery?->getId()));
         $roundId = $reviewer->round()->id();
 
         // Running means this worker holds it now; a finished one still tries to complete the round, because the worker that finished it may have stopped before it did.
         if (ReviewerState::Running === $reviewer->state()) {
             $this->progress->publishStartOf($reviewer);
-
-            try {
-                $this->review($reviewer);
-                // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict, failure or block and left the reviewer running.
-            } catch (Throwable $handedBack) {
-                $this->progress->publishLatest($roundId);
-
-                throw $handedBack;
-            }
+            $this->reviewRepublishingAFailure($reviewer);
         }
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
+        $this->checkouts->discardOnceDone($command->reviewerId);
     }
 
+    // Here and not in the catch-up's own use case, because a role prompt enters the system message verbatim, so conversations are started in one class, from a round reviewer's stored prompt. Without the round, because it is judged and nothing of it may count this run.
+    public static function catchUpConversationOf(RoundReviewer $reviewer, UuidV7 $run): ReviewerConversation
+    {
+        return new ReviewerConversation(
+            $reviewer->rolePrompt(),
+            $run,
+            lane: ReviewLane::ofRole($reviewer->roleName()),
+            catchUp: $run,
+        );
+    }
+
+    /**
+     * @throws Throwable
+     */
+    private function reviewRepublishingAFailure(RoundReviewer $reviewer): void
+    {
+        try {
+            $this->review($reviewer);
+        } catch (BriefLocked $locked) {
+            // Not republished here, because the read could meet the same lock, and its exception would hide the one that sends the message back with its count; the next start publishes the progress again.
+            throw $locked;
+            // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict, failure or block and left the reviewer running.
+        } catch (Throwable $handedBack) {
+            $this->progress->publishLatest($reviewer->round()->id());
+
+            throw $handedBack;
+        }
+    }
+
+    /**
+     * @throws BriefLocked
+     */
     private function review(RoundReviewer $reviewer): void
     {
         $round = $reviewer->round();
         $lane = ReviewLane::ofRole($reviewer->roleName());
-        $request = $this->requestOrFailure($reviewer, $lane);
+        $request = $this->requestUnlessEnded($reviewer, $lane);
 
         if (!$request instanceof ReviewRequest) {
             return;
@@ -122,25 +168,22 @@ final readonly class ReviewWithReviewerHandler
         try {
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
-        } catch (ProviderRateLimited $limited) {
+        } catch (LockedBeforeTheCall $locked) {
+            // Only the vendor's own word, because a lock it throws as it is may follow a paid call.
+            throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $locked);
+        } catch (ProviderRateLimited|NoProviderLeft $limited) {
             $this->limits->end($this->leases, $reviewer, $limited);
 
             return;
-        } catch (VendorAccountBusy) {
-            $this->leases->handBack($reviewer);
-
-            throw ReviewerRateLimited::after(null);
-        } catch (NoProviderLeft $outage) {
-            $this->limits->end($this->leases, $reviewer, $outage);
-
-            return;
-        } catch (VendorAccountOut) {
-            $this->leases->handBack($reviewer);
-
-            throw ReviewerMovesToAnotherAccount::now();
+        } catch (VendorAccountBusy|VendorAccountOut $elsewhere) {
+            $this->limits->handBackFrom($this->leases, $reviewer, $elsewhere);
         } catch (VerdictUnreadable|ReviewJobFailed $failed) {
             // Not asked of the network, because the agent answered or Intakt saw the job end itself, so neither is an outage.
-            $this->leases->recordFailure($reviewer, $failed->keySafeInWords() ?? $failed::class);
+            $this->leases->recordFailure($reviewer, $failed->keySafeInWords());
+
+            return;
+        } catch (SubstituteRequired) {
+            $this->substitutes->reviewOnItsTurn($reviewer, $this->review(...));
 
             return;
         } catch (AgentSessionNotFound) {
@@ -157,11 +200,31 @@ final readonly class ReviewWithReviewerHandler
         $this->recordAnswer($reviewer, $brief, $review);
     }
 
-    // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.
+    // The head is asked after the brief, because it can be replaced while the brief is built.
+    /**
+     * @throws BriefLocked
+     */
+    private function requestUnlessEnded(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
+    {
+        $request = $this->requestOrFailure($reviewer, $lane);
+
+        if (!$request instanceof ReviewRequest || $this->replacedHeads->endedInItsAttempt($reviewer)) {
+            return null;
+        }
+
+        return $request;
+    }
+
+    // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage; only a lock starts the reviewer again, because it passes and no model was asked yet.
+    /**
+     * @throws BriefLocked
+     */
     private function requestOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
     {
         try {
             return $this->requestFor($reviewer, $lane);
+        } catch (RetryableException $lock) {
+            throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $lock);
             // Boundary: records a brief that could not be built because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a stored text can echo a key.
         } catch (Throwable $unbuilt) {
             $this->leases->recordFailure($reviewer, $unbuilt::class);
@@ -180,7 +243,7 @@ final readonly class ReviewWithReviewerHandler
         $shown = $this->reReviews->scopeOf($reviewer, fn (string $diff): string => $this->diffFor($lane, $diff));
         $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since);
 
-        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()));
+        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()), $reviewer->substitution());
     }
 
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
@@ -315,13 +378,6 @@ final readonly class ReviewWithReviewerHandler
      */
     private function openProposals(array $open): array
     {
-        $proposals = [];
-        foreach ($open as $finding) {
-            if ($finding->proposesToOwner()) {
-                $proposals[$finding->id] = $finding;
-            }
-        }
-
-        return $proposals;
+        return array_column(array_filter($open, static fn (Finding $finding): bool => $finding->proposesToOwner()), null, 'id');
     }
 }

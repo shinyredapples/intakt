@@ -10,6 +10,7 @@ use Intakt\Core\HandBack\Infrastructure\DependencySnapshotLinks;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotPins;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshots;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotUses;
+use Intakt\Core\HandBack\Infrastructure\GatesCaches;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\BundleFile;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\BundleSecretScan;
@@ -19,12 +20,15 @@ use Intakt\Core\HandBack\UseCase\CheckHandBack\RepositoryGit;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\StrippedCommits;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckDependencies;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedLockFiles;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckGatesCache;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckHeadInJob;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\DependencyJobs;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\LostContentCheck;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Plugin\Gate\Contract\Gate;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
@@ -39,19 +43,28 @@ final readonly class CheckJobsFor
 
     public const string INSTALL_SCRIPT = __DIR__.'/../../../docker/job/install.sh';
 
-    public function __construct(private string $folder, private ?StoredCheckResults $results = null)
+    public function __construct(private string $folder, private ?StoredCheckResults $results = null, private LoggerInterface $logger = new NullLogger(), private ?LockFactory $gatesCacheRunLocks = null)
     {
     }
 
     public function runCheckJob(JobRunner $runner, ?Gate $gate = null, ?ClockInterface $clock = null): RunCheckJob
     {
         $git = new RepositoryGit(new HardenedGit());
-        $gate ??= new PhpGate();
 
         return new RunCheckJob(
             new CheckHandBack($git, new BundleFile(), new StrippedCommits(), new IncomingObjects(), new BundleSecretScan('gitleaks')),
             new LostContentCheck($git),
+            $this->headInJob($runner, $gate, $clock),
+        );
+    }
+
+    public function headInJob(JobRunner $runner, ?Gate $gate = null, ?ClockInterface $clock = null): CheckHeadInJob
+    {
+        $gate ??= new PhpGate();
+
+        return new CheckHeadInJob(
             $this->dependencies($runner, $gate),
+            $this->gatesCache($runner, $gate),
             $runner,
             $gate,
             new Filesystem(),
@@ -69,10 +82,26 @@ final readonly class CheckJobsFor
 
     public function dependencies(JobRunner $runner, Gate $gate): CheckDependencies
     {
-        $snapshots = $this->snapshots();
-        $installs = new DependencyJobs($runner, $gate, $snapshots, new Filesystem(), $this->locks(), self::INSTALL_SCRIPT, $this->folder.'/dependency-installs');
+        return new CheckDependencies($gate, new CheckedLockFiles(new RepositoryGit(new HardenedGit())), $this->dependencyJobs($runner, $gate), $this->snapshots());
+    }
 
-        return new CheckDependencies($gate, new CheckedLockFiles(new RepositoryGit(new HardenedGit())), $installs, $snapshots);
+    public function gatesCache(JobRunner $runner, Gate $gate): CheckGatesCache
+    {
+        return new CheckGatesCache(
+            $gate,
+            new RepositoryGit(new HardenedGit()),
+            $this->dependencyJobs($runner, $gate),
+            $this->gatesCaches('2026-11-20 10:00:00 UTC'),
+            new Filesystem(),
+            $this->gatesCacheRunLocks ?? $this->locks(),
+            $this->logger,
+            $this->folder.'/gates-cache-runs',
+        );
+    }
+
+    public function gatesCaches(string $now): GatesCaches
+    {
+        return new GatesCaches($this->folder.'/gates-caches', $this->locks(), new Filesystem(), new DependencySnapshotLinks(new Filesystem()), new DependencySnapshotPins(new Filesystem()), new MockClock($now));
     }
 
     public function snapshots(): DependencySnapshots
@@ -97,5 +126,10 @@ final readonly class CheckJobsFor
     public function snapshotsFolder(): string
     {
         return $this->folder.'/dependency-snapshots';
+    }
+
+    private function dependencyJobs(JobRunner $runner, Gate $gate): DependencyJobs
+    {
+        return new DependencyJobs($runner, $gate, $this->snapshots(), new Filesystem(), $this->locks(), self::INSTALL_SCRIPT, $this->folder.'/dependency-installs');
     }
 }

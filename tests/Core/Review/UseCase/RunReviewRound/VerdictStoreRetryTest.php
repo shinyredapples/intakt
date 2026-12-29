@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\Infrastructure\CountedRetries;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
 use Intakt\Core\Review\UseCase\RunReviewRound\PendingReviewerEnd;
@@ -346,7 +347,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
 
         $strategy = self::getContainer()->get('messenger.retry.multiplier_retry_strategy.async');
         $handler = $this->fixture->worker($entities ?? $this->fixture->entities, $this->reviewers, $ledger);
-        $bus = new MessageBus([new RetryVerdictStore($strategy), new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
+        $bus = new MessageBus([new RetryVerdictStore(new CountedRetries($strategy)), new HandleMessageMiddleware(new HandlersLocator([ReviewWithReviewer::class => [$handler]]))]);
         $events = new EventDispatcher();
         $events->addSubscriber(new SendFailedMessageForRetryListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->queue]), new ServiceLocator(['async' => static fn (): RetryStrategyInterface => $strategy])));
 

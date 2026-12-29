@@ -79,6 +79,68 @@
 {{ include('dashboard/_project_empty.html.twig', {text: 'No failed pull request for this project'}, with_context = false) }}
 </section>
 {% endif %}
+{% if budget_merges is not empty %}
+<section class="section budget-merges" id="budget-merges">
+<h2>Merged at the review budget</h2>
+<p>These merged with findings still open, because their review budget was used up. Those findings go into one follow-up task for each.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Merged at the review budget">
+<table class="ledger">
+    <thead><tr><th>Project</th><th>Change</th><th>Reviewed commit</th><th>Merged</th></tr></thead>
+    <tbody>
+    {% for merge in budget_merges %}
+        <tr data-project="{{ merge.project }}">
+            <td>{{ merge.project }}</td>
+            <td class="mono">{{ merge.change }}</td>
+            <td class="mono">{{ merge.reviewedHead|slice(0, 12) }}</td>
+            <td class="when"><time datetime="{{ merge.landedAt|date('c', 'UTC') }}">{{ merge.landedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time></td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{{ include('dashboard/_project_empty.html.twig', {text: 'No merge at the review budget for this project'}, with_context = false) }}
+</section>
+{% endif %}
+{% if catch_ups is not empty %}
+{% set catch_up_states = {
+    waiting: {dot: 'idle', label: 'Waiting to run'},
+    waiting_for_retry: {dot: 'broken', label: 'Failed, waiting for its retry'},
+    handed_over: {dot: 'broken', label: 'Failed, waiting for the Maintainer'},
+    run_requested: {dot: 'idle', label: 'Failed, one more run asked for'},
+    given_up: {dot: 'broken', label: 'Failed, given up'},
+    approved: {dot: 'ok', label: 'Approved'},
+    task_owed: {dot: 'idle', label: 'Changes asked, task not filed yet'},
+    task_filed: {dot: 'ok', label: 'Changes asked, task #%d filed'},
+    unreadable: {dot: 'broken', label: 'Closed, its result cannot be read'},
+} %}
+<section class="section catch-ups" id="catch-ups">
+<h2>Catch-up reviews</h2>
+<p>A substitute reviewed these in place of a reviewer, who reviews each one after its merge. Those still to run come first: sensitive changes first, then the oldest merge. One that is running still shows the state it had before. A failed one never undoes a merge. An approval's suggestions stay here, with no issue filed for them.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Catch-up reviews">
+<table class="ledger">
+    <thead><tr><th>Project</th><th>Change</th><th>Reviewer</th><th>Merged</th><th>State</th><th>Tries</th><th>Notes</th></tr></thead>
+    <tbody>
+    {% for catch_up in catch_ups %}
+        {% set state = catch_up_states[catch_up.status.value] %}
+        <tr data-project="{{ catch_up.due.project }}">
+            <td>{{ catch_up.due.project }}</td>
+            <td class="mono">{{ catch_up.due.change }}{% if catch_up.due.sensitive %} <span class="muted">sensitive paths</span>{% endif %}</td>
+            <td>{{ catch_up.due.role }}</td>
+            <td class="when"><time datetime="{{ catch_up.due.landedAt|date('c', 'UTC') }}">{{ catch_up.due.landedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time></td>
+            <td>{{ include('dashboard/components/chip.html.twig', {dot: state.dot, label: state.label|format(catch_up.task), on_page: true}, with_context = false) }}</td>
+            <td class="num">{{ catch_up.tries }}</td>
+            <td>
+                {%- if catch_up.problem is not null %}{{ catch_up.problem }}{% endif %}
+                {%- if catch_up.followUps is not empty %}<ul class="suggestions">{% for note in catch_up.followUps %}<li>{{ note.text }}</li>{% endfor %}</ul>{% endif -%}
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{{ include('dashboard/_project_empty.html.twig', {text: 'No catch-up review for this project'}, with_context = false) }}
+</section>
+{% endif %}
 {% if reviews is empty %}
 {{ include('dashboard/components/empty.html.twig', {title: 'No reviews yet', text: 'No review has started yet.', pose: enum('Intakt\\Core\\Dashboard\\Domain\\MascotPose').Waiting}, with_context = false) }}
 {% else %}

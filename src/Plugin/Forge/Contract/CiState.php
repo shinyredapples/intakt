@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\Forge\Contract;
 
+use DateTimeImmutable;
+
 // Folded here, because the watcher and the lanes must judge a head alike and no forge should repeat it.
 final readonly class CiState
 {
@@ -25,6 +27,15 @@ final readonly class CiState
         $runs = $this->withoutReplacedRuns()->runs;
 
         return array_find(self::PRECEDENCE, static fn (CiRunState $state): bool => array_any($runs, static fn (CiRun $run): bool => $run->state === $state));
+    }
+
+    // The start of the first run in the deciding state, because main only grows: a head that held main then is red on its own, whatever main got before a later run.
+    public function decidingSince(): ?DateTimeImmutable
+    {
+        $state = $this->decidingState();
+        $deciding = array_filter($this->withoutReplacedRuns()->runs, static fn (CiRun $run): bool => $run->state === $state);
+
+        return [] === $deciding ? null : min(array_map(static fn (CiRun $run): DateTimeImmutable => $run->startedAt, $deciding));
     }
 
     // Without replaced runs, because a superseded queued run is not CI still to come.

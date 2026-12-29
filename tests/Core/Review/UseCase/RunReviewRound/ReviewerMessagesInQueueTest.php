@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Intakt\Core\Platform\Infrastructure\AsyncQueuedMessages;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMessagesInQueue;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
@@ -21,6 +22,7 @@ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 // On the application's Doctrine transports, which the test environment otherwise replaces with in-memory ones, because the rows a worker cannot take yet are the ones the transport's own listing leaves out.
 #[Group('persistence')]
 #[CoversClass(ReviewerMessagesInQueue::class)]
+#[UsesClass(AsyncQueuedMessages::class)]
 #[UsesClass(ReviewWithReviewer::class)]
 #[UsesClass(DecideRound::class)]
 final class ReviewerMessagesInQueueTest extends KernelTestCase
@@ -152,6 +154,6 @@ final class ReviewerMessagesInQueueTest extends KernelTestCase
 
     private function messagesOn(string $dsn, DoctrineTransport|InMemoryTransport $queue): ReviewerMessagesInQueue
     {
-        return new ReviewerMessagesInQueue(self::getContainer()->get('doctrine'), $dsn, new PhpSerializer(), $queue);
+        return new ReviewerMessagesInQueue(new AsyncQueuedMessages(self::getContainer()->get('doctrine'), $dsn, new PhpSerializer(), $queue));
     }
 }

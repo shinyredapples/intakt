@@ -4,19 +4,26 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\QuestionRefused;
+use Intakt\Core\Build\Domain\RemainderRefused;
+use Intakt\Core\Build\Domain\SessionConversation;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Core\Job\Contract\EgressLogin;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
@@ -29,6 +36,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\VendorLimit;
 use Intakt\Plugin\Gate\Contract\Gate;
 use InvalidArgumentException;
 use NoDiscard;
@@ -49,6 +57,8 @@ final readonly class RunBuildJob
 
     public const string QUESTION = 'question.json';
 
+    public const string REMAINDER = 'remainder.json';
+
     public const string LOG = 'build.log';
 
     // Apart from the log, because the log is printed when a build fails and the session's stream holds its tool results: the build script hands back only the id and usage of each message.
@@ -57,14 +67,29 @@ final readonly class RunBuildJob
     // Apart from the usage, because build.sh writes it from the stream only after the session, so a job killed during it hands back usage without these figures.
     public const string CONTEXT = 'context.log';
 
+    // Without the tool results, because they must not leave the job; for the account that continues the build after a vendor limit.
+    public const string CONVERSATION = 'conversation.log';
+
     // Written by build.sh while the session runs, so the watch of the running build sees its commits' content, whether a command of the session runs and fingerprints of its last tool steps, which the bundle shows only once the session ended.
     public const string PROGRESS = 'progress';
 
     // An exit code, because a builder that can plant files in the output can plant any marker there too, but cannot set the script's exit code.
     public const int OUTPUT_NOT_CLEARED = 3;
 
+    // An exit code for the same reason: a remainder the script could not collect must not read as none, or the smaller bundle would be pushed and the work left out lost.
+    public const int REMAINDER_NOT_COLLECTED = 4;
+
+    // An exit code of its own, because the CLI never ran then, and an empty output alone would read as a build that made no commit.
+    public const int NO_GATEWAY_PASS = 5;
+
+    // Beyond the allowance for the script's cleanup and bundle, so the runner's kill, which keeps no output, is a backstop that never fires first.
+    public const int SECONDS = self::ALLOWANCE_SECONDS + 600;
+
     // Covers a failed listing too, because the exception does not say which refusal it was.
     private const string REFUSED_OUTPUT = "no result: the runner refused the job's output: it could not be listed, or an entry in it is not a plain file or could not be read, or it passed the limit on entries or bytes\n";
+
+    // Appended to the outcome's log and not to build.log, because that file counts toward the same limits.
+    private const string CONVERSATION_LEFT_OUT = "no conversation is handed back: it did not fit the limits on the job's output\n";
 
     // Allowlisted with the gate's registries, because the CLI talks to this host only and the builder installs the project's dependencies.
     private const string VENDOR_HOST = 'api.anthropic.com';
@@ -78,9 +103,6 @@ final readonly class RunBuildJob
 
     // Below the job's own limit, because the runner's kill keeps no output, while the script's cut still bundles what the session committed.
     private const int ALLOWANCE_SECONDS = BuildLimits::SESSION_SECONDS;
-
-    // Beyond the allowance for the script's cleanup and bundle, so the runner's kill, which keeps no output, is a backstop that never fires first.
-    private const int SECONDS = self::ALLOWANCE_SECONDS + 600;
 
     private int $toolTimeLimitSeconds;
 
@@ -105,6 +127,7 @@ final readonly class RunBuildJob
         private IsolatedSessionLog $sessionLog,
         private BuildJobObserver $observer,
         private BuildStopRule $stopRule,
+        private RejectedBuildLogin $rejectedLogin,
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
@@ -128,10 +151,26 @@ final readonly class RunBuildJob
     #[NoDiscard]
     public function run(BuildJob $job): BuildJobOutcome
     {
-        $model = $this->modelFor($job);
+        return $this->ran($job)->of($job);
+    }
+
+    // For a caller that picks a login, because a tier on another provider starts no job.
+    /**
+     * @throws TierResolutionFailure
+     * @throws DeveloperNotOnClaudeCode
+     */
+    public function refuseAnotherProvider(string $project, Tier $tier): void
+    {
+        $this->modelFor($project, $tier);
+    }
+
+    private function ran(BuildJob $job): BuildJobOutcome
+    {
+        $model = $this->modelFor($job->project, $job->tier);
+        $login = $job->login instanceof AccountLogin ? new EgressLogin(self::VENDOR_HOST, $job->login->token()) : null;
         $clone = new JobInput($this->folder($job->clone), self::CLONE);
         // The command and the builder's check are taken before the prompt file exists, so a script that cannot be read leaves no prompt behind.
-        $command = $this->commandOf($job, $model);
+        $command = $this->commandOf($job, $model, $login);
         $precheck = $this->precheckInput();
         $prompt = $this->emptyPromptFile();
 
@@ -142,7 +181,17 @@ final readonly class RunBuildJob
         try {
             // Written and turned into the spec inside the try, because once the prompt file exists every failure must remove it, a failed write and a refused input included.
             $this->filesystem->appendToFile($prompt, $this->prompts->textFor($job->brief));
-            $spec = $this->specOf($job, $command, $clone, new JobInput($prompt, self::PROMPT), $precheck);
+            $heldLogin = $login instanceof EgressLogin ? new HeldLogin($login->token()) : null;
+            $spec = new JobSpec(
+                $job->jobId(),
+                $job->image,
+                $command,
+                [$clone, new JobInput($prompt, self::PROMPT), $precheck],
+                new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
+                $this->egressFor($login),
+                heldLogin: $heldLogin,
+                optionalOutput: self::CONVERSATION,
+            );
             // Set only here, so whatever fails before the runner is called, of any exception class, never reads the cause.
             $reachedRunner = true;
             $outcome = $this->outcomeOfRunning($job, $spec, $clone->hostPath);
@@ -176,12 +225,16 @@ final readonly class RunBuildJob
         return $outcome->stoppedFor($cause);
     }
 
-    private function modelFor(BuildJob $job): string
+    /**
+     * @throws TierResolutionFailure
+     * @throws DeveloperNotOnClaudeCode
+     */
+    private function modelFor(string $project, Tier $tier): string
     {
-        $resolved = $this->tiers->resolve($job->project, $job->tier);
+        $resolved = $this->tiers->resolve($project, $tier);
 
         if (Provider::ClaudeCode !== $resolved->provider) {
-            throw new DeveloperNotOnClaudeCode($job->project, $job->tier, $resolved->provider);
+            throw new DeveloperNotOnClaudeCode($project, $tier, $resolved->provider);
         }
 
         return $resolved->model;
@@ -198,9 +251,10 @@ final readonly class RunBuildJob
         return $absolute;
     }
 
-    private function commandOf(BuildJob $job, string $model): JobCommand
+    // The gateway and its pass on the command line, which every command of the job may read, because they are worth nothing outside this one job.
+    private function commandOf(BuildJob $job, string $model, ?EgressLogin $login): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->buildScript), 'intakt-build', self::CLONE, self::PROMPT, $job->branch, $model, (string) self::MAX_TURNS, (string) self::ALLOWANCE_SECONDS, (string) $this->gatesAtOnce->loweringTheDefaultOfAJobWith(self::CPUS, self::MEMORY_BYTES), (string) $this->toolTimeLimitSeconds);
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->buildScript), 'intakt-build', self::CLONE, self::PROMPT, $job->branch, $model, (string) self::MAX_TURNS, (string) self::ALLOWANCE_SECONDS, (string) $this->gatesAtOnce->loweringTheDefaultOfAJobWith(self::CPUS, self::MEMORY_BYTES), (string) $this->toolTimeLimitSeconds, ...($login instanceof EgressLogin ? [EgressLogin::GATEWAY, $login->pass] : []));
     }
 
     // Checked before the mount, because an engine may make a missing host path an empty folder, and the builder would then miss its check without being told.
@@ -223,11 +277,11 @@ final readonly class RunBuildJob
         return $this->filesystem->tempnam($this->promptFolder, 'prompt-', '.md');
     }
 
-    private function specOf(BuildJob $job, JobCommand $command, JobInput ...$inputs): JobSpec
+    private function egressFor(?EgressLogin $login): JobEgress
     {
         $egress = JobEgress::to(new EgressHosts(self::VENDOR_HOST, ...$this->gate->registryHosts()));
 
-        return new JobSpec($job->jobId(), $job->image, $command, array_values($inputs), new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
+        return $login instanceof EgressLogin ? $egress->signedInWith($login) : $egress;
     }
 
     private function outcomeOfRunning(BuildJob $job, JobSpec $spec, string $clone): BuildJobOutcome
@@ -241,12 +295,14 @@ final readonly class RunBuildJob
             return new BuildJobOutcome(BuildVerdict::NoResult, log: self::REFUSED_OUTPUT);
         }
 
+        // Whatever the verdict, because the vendor refuses the login to the next build too.
+        $this->rejectedLogin->takeOutAfter($result, $job->login);
         $watch->recordTheStopShownIn($result->output);
 
         // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens; the script writes the file as the session runs, so a job the runner killed at its deadline has one too.
         $usage = $this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? '');
 
-        return $this->outcomeOf($result)->withUsage($usage)->withContext($this->contextIn($result->output))->observedAs($this->observer->observe($result->output, $usage, $clone));
+        return $this->outcomeOf($result)->withUsage($usage)->withContext($this->contextIn($result->output))->limitedBy($this->limitIn($result))->withTheLoginAnswerOf($result)->observedAs($this->observer->observe($result->output, $usage, $clone));
     }
 
     // A failed removal is dropped only here, because the job-end failure carries the stop cause the row must keep, and the prompt is a scratch file.
@@ -260,16 +316,26 @@ final readonly class RunBuildJob
 
     private function outcomeOf(JobResult $result): BuildJobOutcome
     {
-        $log = $result->output->contents(self::LOG) ?? '';
+        $log = $this->logIn($result->output);
 
         return match ($result->end->cause) {
             JobCause::MemoryKilled => new BuildJobOutcome(BuildVerdict::MemoryKilled, log: $log),
             JobCause::TimedOut => new BuildJobOutcome(BuildVerdict::TimedOut, log: $log),
-            // The builder cannot set the script's exit code, so the one code that says its files may still be in the output is trusted; what a build hands back is read from the output only.
-            JobCause::Exited => self::OUTPUT_NOT_CLEARED === $result->end->exitCode
-                ? new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n")
-                : $this->handedBack($result->output, $log),
+            // The builder cannot set the script's exit code, so the codes that say its files may still be in the output, its remainder was lost or its login gateway had no pass are trusted; what a build hands back is read from the output only.
+            JobCause::Exited => match ($result->end->exitCode) {
+                self::OUTPUT_NOT_CLEARED => new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n"),
+                self::REMAINDER_NOT_COLLECTED => new BuildJobOutcome(BuildVerdict::RemainderNotCollected, log: $log),
+                self::NO_GATEWAY_PASS => new BuildJobOutcome(BuildVerdict::NoGatewayPass, log: $log),
+                default => $this->handedBack($result->output, $log),
+            },
         };
+    }
+
+    private function logIn(JobOutput $output): string
+    {
+        $log = $output->contents(self::LOG) ?? '';
+
+        return self::CONVERSATION === $output->leftOut ? $this->withLineEnd($log).self::CONVERSATION_LEFT_OUT : $log;
     }
 
     // The builder's last line may lack its end, and the trusted line that follows must stand on a line of its own.
@@ -301,7 +367,10 @@ final readonly class RunBuildJob
             return new BuildJobOutcome(BuildVerdict::NoPullRequestText, $bundle, log: $log);
         }
 
-        return new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log);
+        $built = new BuildJobOutcome(BuildVerdict::Built, $bundle, $text, $log);
+        $remainder = $output->contents(self::REMAINDER);
+
+        return null === $remainder ? $built : $this->withRemainder($built, $remainder);
     }
 
     private function asked(string $text, string $log): BuildJobOutcome
@@ -317,10 +386,25 @@ final readonly class RunBuildJob
         }
     }
 
+    // A refused remainder ends the job as refused, because a bundle whose left-out work cannot be filed would lose that work once it is pushed.
+    private function withRemainder(BuildJobOutcome $built, string $remainder): BuildJobOutcome
+    {
+        try {
+            return $built->withRemainder(BuildRemainder::fromHandedBack($remainder));
+        } catch (RemainderRefused $refusal) {
+            return new BuildJobOutcome(BuildVerdict::RemainderRefused, log: $built->log.'remainder refused: '.$refusal->getMessage()."\n");
+        }
+    }
+
     private function contextIn(JobOutput $output): ?ContextFigures
     {
         $context = $output->contents(self::CONTEXT);
 
         return null === $context ? null : ContextFigures::fromHandedBack($context);
+    }
+
+    private function limitIn(JobResult $result): ?AccountLimit
+    {
+        return $result->vendorLimit instanceof VendorLimit ? new AccountLimit($result->vendorLimit->resetsAt, SessionConversation::fromHandedBack($result->output->contents(self::CONVERSATION))) : null;
     }
 }

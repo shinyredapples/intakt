@@ -12,6 +12,7 @@ use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Dashboard\Domain\Character;
 use Intakt\Core\Dashboard\Domain\HandOverItem;
 use Intakt\Core\Dashboard\Domain\WaitingItem;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(OutcomeCause::class)]
 #[UsesClass(OutageNotice::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(AdvisoryAlert::class)]
 final class WaitingItemTest extends TestCase
 {
     public function testAHandOverItemNamesItsTaskProjectAndCauseAndWaitsSinceItsHandOver(): void
@@ -48,6 +50,17 @@ final class WaitingItemTest extends TestCase
 
         self::assertStringContainsString('the hand-over is not finished: Intakt has not confirmed that it labelled the issue and commented on it, so the label or the comment may be missing', $item->consequence);
         self::assertStringNotContainsString('labelled the issue and commented once', $item->consequence);
+    }
+
+    public function testAnAdvisoryBlockerItemWaitsSinceItsFilingForTheSecurityEngineerAndLinksToItsIssue(): void
+    {
+        $since = new DateTimeImmutable('2026-11-02T09:00:00+00:00');
+
+        $item = WaitingItem::ofAdvisoryBlocker(new AdvisoryAlert('alpha', 5, 'https://github.com/acme/widget/issues/5', $since));
+
+        self::assertSame(['Advisory blocker #5 of alpha waits for a repair', 'alpha', $since, 'https://github.com/acme/widget/issues/5', Character::SecurityEngineer], [$item->lead, $item->project, $item->since, $item->link, $item->character]);
+        self::assertStringContainsString('No build starts by itself. A repair you start yourself needs no free build slot.', $item->consequence);
+        self::assertStringEndsWith('This card leaves once Intakt sees that the issue is closed.', $item->linkOutcome);
     }
 
     public function testAnOutageItemBelongsToNoProject(): void

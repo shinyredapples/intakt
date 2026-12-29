@@ -18,6 +18,8 @@ interface Vendor
     public const Tier VERDICT_STEP_TIER = Tier::Light;
 
     /**
+     * @throws LockedBeforeTheCall
+     * @throws SubstituteRequired
      * @throws UsageNotRecorded
      * @throws ProviderRateLimited
      * @throws ProviderFailedTransiently

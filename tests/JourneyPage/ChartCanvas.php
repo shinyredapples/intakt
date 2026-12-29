@@ -73,13 +73,6 @@ final readonly class ChartCanvas
             .' V'.$n($bar->bottom).' Z" fill="'.$color.'"/>';
     }
 
-    public function squareBar(ChartBar $bar, string $color): string
-    {
-        $n = $this->number(...);
-
-        return '<rect x="'.$n($bar->x).'" y="'.$n($bar->top).'" width="'.$n($bar->width).'" height="'.$n($bar->bottom - $bar->top).'" fill="'.$color.'"/>';
-    }
-
     public function short(int $value): string
     {
         return match (true) {

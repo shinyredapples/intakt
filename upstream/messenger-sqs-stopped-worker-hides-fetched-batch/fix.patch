@@ -1,0 +1,428 @@
+From: Intakt builder <builder@intakt.invalid>
+Date: Thu, 24 Dec 2026 11:56:17 +0000
+Subject: [PATCH] [Messenger] Release the fetched messages a stopped worker did not start handling on Amazon SQS FIFO queues
+
+Combined diff of the 6 commits of symfony/symfony#69523 as read from
+GitHub on 2026-12-24, 4dba05a367e to e756a5f10cc on 8.3 4eed4982205.
+This header was added in Intakt: the subject is the title of the pull
+request and the date is the author date of the last commit. The diff
+below is unchanged.
+---
+
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/CHANGELOG.md b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/CHANGELOG.md
+index aa5c5765fbc46..df3f7962aa389 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/CHANGELOG.md
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/CHANGELOG.md
+@@ -1,6 +1,11 @@
+ CHANGELOG
+ =========
+ 
++8.3
++---
++
++ * Make `AmazonSqsReceiver` and `AmazonSqsTransport` implement `ReleasableReceiverInterface` to release the messages of FIFO queues
++
+ 8.2
+ ---
+ 
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsIntegrationTest.php b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsIntegrationTest.php
+index 9f7e13705fd0f..ab86b9a1e0d48 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsIntegrationTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsIntegrationTest.php
+@@ -14,8 +14,16 @@
+ use AsyncAws\Sqs\SqsClient;
+ use PHPUnit\Framework\Attributes\Group;
+ use PHPUnit\Framework\TestCase;
++use Symfony\Component\EventDispatcher\EventDispatcher;
+ use Symfony\Component\Messenger\Bridge\AmazonSqs\Tests\Fixtures\DummyMessage;
++use Symfony\Component\Messenger\Bridge\AmazonSqs\Transport\AmazonSqsTransport;
+ use Symfony\Component\Messenger\Bridge\AmazonSqs\Transport\Connection;
++use Symfony\Component\Messenger\Envelope;
++use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
++use Symfony\Component\Messenger\EventListener\StopWorkerOnMessageLimitListener;
++use Symfony\Component\Messenger\MessageBus;
++use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
++use Symfony\Component\Messenger\Worker;
+ 
+ #[Group('integration')]
+ class AmazonSqsIntegrationTest extends TestCase
+@@ -56,6 +64,112 @@ public function testConnectionSendBatchToFifoQueueAndGet()
+         $this->executeBatch(getenv('MESSENGER_SQS_FIFO_QUEUE_DSN'));
+     }
+ 
++    public function testAWorkerThatStopsInTheMiddleOfABatchLeavesTheRestVisibleOnAFifoQueue()
++    {
++        if (!getenv('MESSENGER_SQS_FIFO_QUEUE_DSN')) {
++            $this->markTestSkipped('The "MESSENGER_SQS_FIFO_QUEUE_DSN" environment variable is required.');
++        }
++
++        $dsn = getenv('MESSENGER_SQS_FIFO_QUEUE_DSN');
++        $connection = Connection::fromDsn($dsn, ['visibility_timeout' => 30]);
++        $connection->setup();
++        $this->clearSqs($dsn);
++
++        $transport = new class($connection, new PhpSerializer()) extends AmazonSqsTransport {
++            public array $fetched = [];
++
++            public function get(): iterable
++            {
++                $envelopes = [...parent::get(...\func_get_args())];
++                if ($envelopes) {
++                    $this->fetched[] = \count($envelopes);
++                }
++
++                return $envelopes;
++            }
++        };
++        foreach (['first', 'second', 'third'] as $message) {
++            $transport->send(new Envelope(new DummyMessage($message)));
++        }
++        $handled = [];
++        $dispatcher = new EventDispatcher();
++        $dispatcher->addSubscriber(new StopWorkerOnMessageLimitListener(1));
++        $dispatcher->addListener(WorkerMessageHandledEvent::class, static function (WorkerMessageHandledEvent $event) use (&$handled) {
++            $handled[] = $event->getEnvelope()->getMessage()->getMessage();
++        });
++
++        (new Worker(['sqs' => $transport], new MessageBus(), $dispatcher))->run(['sleep' => 0, 'fetch_size' => 2]);
++
++        $this->assertSame([2], $transport->fetched, 'The worker should have fetched two messages at once');
++        $this->assertSame(['first'], $handled);
++
++        $otherConnection = Connection::fromDsn($dsn, ['visibility_timeout' => 30, 'wait_time' => 0]);
++        $bodies = [];
++        $startedAt = microtime(true);
++        while (\count($bodies) < 2 && microtime(true) - $startedAt < 2.0) {
++            foreach ($otherConnection->get(2) ?? [] as $encoded) {
++                $bodies[] = (new PhpSerializer())->decode($encoded)->getMessage()->getMessage();
++                $otherConnection->delete($encoded['id']);
++            }
++        }
++
++        $this->assertSame(['second', 'third'], $bodies, 'The messages the worker did not handle should be visible again');
++        $this->assertNull($this->receive($otherConnection), 'Each message should be delivered once');
++    }
++
++    public function testReleaseMakesAMessageVisibleAgainAfterAKeepalive()
++    {
++        if (!getenv('MESSENGER_SQS_FIFO_QUEUE_DSN')) {
++            $this->markTestSkipped('The "MESSENGER_SQS_FIFO_QUEUE_DSN" environment variable is required.');
++        }
++
++        $dsn = getenv('MESSENGER_SQS_FIFO_QUEUE_DSN');
++        $connection = Connection::fromDsn($dsn, ['wait_time' => 0]);
++        $connection->setup();
++        $this->clearSqs($dsn);
++        $otherConnection = Connection::fromDsn($dsn, ['visibility_timeout' => 30, 'wait_time' => 0]);
++
++        $connection->send('{"message": "Hi"}', ['type' => DummyMessage::class]);
++        $id = $this->receive($connection)[0]['id'];
++        $connection->keepalive($id, 20);
++        $connection->release($id);
++
++        $this->assertNotNull($encoded = $this->receive($otherConnection, 1.0), 'The released message should be visible again');
++        $otherConnection->delete($encoded[0]['id']);
++    }
++
++    public function testReleaseLeavesAMessageOfAStandardQueueHidden()
++    {
++        if (!getenv('MESSENGER_SQS_DSN')) {
++            $this->markTestSkipped('The "MESSENGER_SQS_DSN" environment variable is required.');
++        }
++
++        $dsn = getenv('MESSENGER_SQS_DSN');
++        $connection = Connection::fromDsn($dsn, ['visibility_timeout' => 30, 'wait_time' => 0]);
++        $connection->setup();
++        $this->clearSqs($dsn);
++
++        $connection->send('{"message": "Hi"}', ['type' => DummyMessage::class]);
++        $id = $this->receive($connection)[0]['id'];
++        $connection->release($id);
++
++        $this->assertNull($this->receive(Connection::fromDsn($dsn, ['wait_time' => 0]), 1.0), 'A message of a standard queue should not be released');
++        $connection->delete($id);
++    }
++
++    private function receive(Connection $connection, float $timeout = 1.0): ?array
++    {
++        $startedAt = microtime(true);
++        while (null === $encoded = $connection->get()) {
++            if (microtime(true) - $startedAt >= $timeout) {
++                return null;
++            }
++            usleep(5000);
++        }
++
++        return $encoded;
++    }
++
+     private function execute(string $dsn): void
+     {
+         $connection = Connection::fromDsn($dsn, ['visibility_timeout' => 1]);
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsReceiverTest.php b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsReceiverTest.php
+index f772e0431c0c2..b092dd67d8e65 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsReceiverTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsReceiverTest.php
+@@ -22,6 +22,7 @@
+ use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+ use Symfony\Component\Messenger\Exception\TransportException;
+ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+ use Symfony\Component\Messenger\Transport\Serialization\Serializer;
+ use Symfony\Component\Serializer as SerializerComponent;
+@@ -146,6 +147,27 @@ public function testKeepalive()
+         $receiver->keepalive(new Envelope(new DummyMessage('foo'), [new AmazonSqsReceivedStamp('123')]), 10);
+     }
+ 
++    public function testRelease()
++    {
++        $connection = $this->createMock(Connection::class);
++        $connection->expects($this->once())->method('release')->with('123');
++
++        $receiver = new AmazonSqsReceiver($connection, $this->createSerializer());
++        $this->assertInstanceOf(ReleasableReceiverInterface::class, $receiver);
++        $receiver->release(new Envelope(new DummyMessage('foo'), [new AmazonSqsReceivedStamp('123')]));
++    }
++
++    public function testItConvertsNetworkExceptionDuringReleaseIntoTransportException()
++    {
++        $connection = $this->createMock(Connection::class);
++        $connection->expects($this->once())->method('release')->with('123')->willThrowException(new NetworkException('Could not contact remote server.'));
++
++        $receiver = new AmazonSqsReceiver($connection, $this->createSerializer());
++
++        $this->expectException(TransportException::class);
++        $receiver->release(new Envelope(new DummyMessage('foo'), [new AmazonSqsReceivedStamp('123')]));
++    }
++
+     public function testReject()
+     {
+         $serializer = $this->createSerializer();
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsTransportTest.php b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsTransportTest.php
+index a33344b3150cb..418bdb3bfdb8b 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsTransportTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/AmazonSqsTransportTest.php
+@@ -27,6 +27,7 @@
+ use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Sender\SenderInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+ use Symfony\Component\Messenger\Transport\TransportInterface;
+@@ -238,6 +239,35 @@ public function testKeepaliveWhenASqsExceptionOccurs()
+         $transport->keepalive(new Envelope(new DummyMessage('foo'), [new AmazonSqsReceivedStamp('123')]));
+     }
+ 
++    public function testRelease()
++    {
++        $transport = $this->getTransport(null, $connection = $this->createMock(Connection::class));
++
++        $this->assertInstanceOf(ReleasableReceiverInterface::class, $transport);
++
++        $connection->expects($this->once())->method('release')->with('123');
++        $transport->release(new Envelope(new DummyMessage('foo'), [new AmazonSqsReceivedStamp('123')]));
++    }
++
++    public function testReleaseWhenASqsExceptionOccurs()
++    {
++        $transport = $this->getTransport(null, $connection = $this->createMock(Connection::class));
++
++        $exception = $this->createHttpException();
++        $connection->expects($this->once())->method('release')->with('123')->willThrowException($exception);
++
++        $this->expectExceptionObject(new TransportException($exception->getMessage(), 0, $exception));
++        $transport->release(new Envelope(new DummyMessage('foo'), [new AmazonSqsReceivedStamp('123')]));
++    }
++
++    public function testReleaseDoesNothingWhenTheReceiverCannotRelease()
++    {
++        $receiver = $this->createMockForIntersectionOfInterfaces([ReceiverInterface::class, MessageCountAwareInterface::class]);
++        $receiver->expects($this->never())->method($this->anything());
++
++        $this->getTransport(null, null, $receiver)->release(new Envelope(new DummyMessage('foo'), [new AmazonSqsReceivedStamp('123')]));
++    }
++
+     public function testItConvertsNetworkExceptionDuringSetupIntoTransportException()
+     {
+         $connection = $this->createMock(Connection::class);
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/ConnectionTest.php b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/ConnectionTest.php
+index 12a8b93bcce3e..3d043e247fa4f 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/ConnectionTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Tests/Transport/ConnectionTest.php
+@@ -31,6 +31,7 @@
+ use Composer\InstalledVersions;
+ use PHPUnit\Framework\Attributes\DataProvider;
+ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
++use PHPUnit\Framework\Attributes\TestWith;
+ use PHPUnit\Framework\TestCase;
+ use Psr\Log\NullLogger;
+ use Symfony\Component\HttpClient\Chunk\ErrorChunk;
+@@ -822,6 +823,30 @@ public function testKeepaliveWithTooSmallTtl()
+         $connection->keepalive('123', 2);
+     }
+ 
++    #[TestWith([['visibility_timeout' => 30]])]
++    #[TestWith([[]])]
++    public function testRelease(array $options)
++    {
++        $client = $this->createMock(SqsClient::class);
++        $client->expects($this->once())->method('changeMessageVisibility')->with([
++            'QueueUrl' => 'https://sqs.us-east-2.amazonaws.com/123456789012/MyQueue.fifo',
++            'ReceiptHandle' => '123',
++            'VisibilityTimeout' => 0,
++        ])->willReturn(ResultMockFactory::create(Result::class));
++
++        $connection = new Connection(['queue_name' => 'MyQueue.fifo'] + $options, $client, 'https://sqs.us-east-2.amazonaws.com/123456789012/MyQueue.fifo');
++        $connection->release('123');
++    }
++
++    public function testReleaseDoesNothingOnAStandardQueue()
++    {
++        $client = $this->createMock(SqsClient::class);
++        $client->expects($this->never())->method($this->anything());
++
++        $connection = new Connection(['queue_name' => 'queue', 'visibility_timeout' => 30], $client, 'https://sqs.us-east-2.amazonaws.com/123456789012/queue');
++        $connection->release('123');
++    }
++
+     public function testSetupDoesNotAskStsWhenNoAccountIsConfigured()
+     {
+         $client = $this->createMock(SqsClient::class);
+@@ -1056,7 +1081,7 @@ public function testItHoldsTheSignalsUntilTheRequestIsSent(callable $call)
+ 
+             $httpClient = new MockHttpClient(new MockResponse($body));
+             $client = new SqsClient(['region' => 'eu-west-1', 'accessKeyId' => 'key', 'accessKeySecret' => 'secret'], null, $httpClient);
+-            $connection = new Connection(['queue_name' => 'queue', 'auto_setup' => false, 'visibility_timeout' => 30, 'delete_on_rejection' => false], $client, 'https://sqs.eu-west-1.amazonaws.com/123456789012/queue');
++            $connection = new Connection(['queue_name' => 'queue.fifo', 'auto_setup' => false, 'visibility_timeout' => 30, 'delete_on_rejection' => false], $client, 'https://sqs.eu-west-1.amazonaws.com/123456789012/queue.fifo');
+ 
+             $call($connection);
+ 
+@@ -1076,6 +1101,7 @@ public static function provideCallsThatIgnoreTheirResult(): iterable
+         yield 'reject' => [static fn (Connection $connection) => $connection->reject('receipt-handle')];
+         yield 'keepalive' => [static fn (Connection $connection) => $connection->keepalive('receipt-handle', 10)];
+         yield 'send' => [static fn (Connection $connection) => $connection->send('body', ['type' => 'foo'])];
++        yield 'release' => [static fn (Connection $connection) => $connection->release('receipt-handle')];
+     }
+ 
+     #[RequiresPhpExtension('pcntl')]
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/AmazonSqsReceiver.php b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/AmazonSqsReceiver.php
+index 2d2bdb41b5e9e..d8219a42834b0 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/AmazonSqsReceiver.php
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/AmazonSqsReceiver.php
+@@ -19,13 +19,14 @@
+ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+ use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+ 
+ /**
+  * @author Jérémy Derussé <jeremy@derusse.com>
+  */
+-class AmazonSqsReceiver implements KeepaliveReceiverInterface, MessageCountAwareInterface
++class AmazonSqsReceiver implements KeepaliveReceiverInterface, MessageCountAwareInterface, ReleasableReceiverInterface
+ {
+     private SerializerInterface $serializer;
+ 
+@@ -95,6 +96,15 @@ public function keepalive(Envelope $envelope, ?int $seconds = null): void
+         }
+     }
+ 
++    public function release(Envelope $envelope): void
++    {
++        try {
++            $this->connection->release($this->findSqsReceivedStampId($envelope));
++        } catch (AsyncAwsException $e) {
++            throw new TransportException($e->getMessage(), 0, $e);
++        }
++    }
++
+     public function getMessageCount(): int
+     {
+         try {
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/AmazonSqsTransport.php b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/AmazonSqsTransport.php
+index 35882d16d00af..3096fbbd480c7 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/AmazonSqsTransport.php
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/AmazonSqsTransport.php
+@@ -21,6 +21,7 @@
+ use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Sender\BatchSenderInterface;
+ use Symfony\Component\Messenger\Transport\Sender\SenderInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+@@ -32,7 +33,7 @@
+ /**
+  * @author Jérémy Derussé <jeremy@derusse.com>
+  */
+-class AmazonSqsTransport implements TransportInterface, BatchSenderInterface, KeepaliveReceiverInterface, SetupableTransportInterface, CloseableTransportInterface, MessageCountAwareInterface, ResetInterface
++class AmazonSqsTransport implements TransportInterface, BatchSenderInterface, KeepaliveReceiverInterface, ReleasableReceiverInterface, SetupableTransportInterface, CloseableTransportInterface, MessageCountAwareInterface, ResetInterface
+ {
+     private SerializerInterface $serializer;
+ 
+@@ -75,6 +76,14 @@ public function keepalive(Envelope $envelope, ?int $seconds = null): void
+         }
+     }
+ 
++    public function release(Envelope $envelope): void
++    {
++        $receiver = $this->getReceiver();
++        if ($receiver instanceof ReleasableReceiverInterface) {
++            $receiver->release($envelope);
++        }
++    }
++
+     public function getMessageCount(): int
+     {
+         return $this->getReceiver()->getMessageCount();
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/Connection.php b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/Connection.php
+index 9204d2c89c4ad..1c18f85671c95 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/Connection.php
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/Transport/Connection.php
+@@ -388,6 +388,25 @@ public function keepalive(string $id, ?int $seconds = null): void
+         ]));
+     }
+ 
++    /**
++     * Makes a received message of a FIFO queue visible again.
++     *
++     * Standard queues accept the receipt handle of an earlier delivery, so a late release
++     * could undo the claim of another worker: their messages are never released.
++     */
++    public function release(string $id): void
++    {
++        if (!self::isFifoQueue($this->configuration['queue_name'])) {
++            return;
++        }
++
++        $this->holdSignals(fn () => $this->client->changeMessageVisibility([
++            'QueueUrl' => $this->getQueueUrl(),
++            'ReceiptHandle' => $id,
++            'VisibilityTimeout' => 0,
++        ]));
++    }
++
+     public function getMessageCount(): int
+     {
+         $attributes = $this->holdSignals(fn () => $this->client->getQueueAttributes([
+diff --git a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/composer.json b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/composer.json
+index a562882bb6944..982006ad05881 100644
+--- a/src/Symfony/Component/Messenger/Bridge/AmazonSqs/composer.json
++++ b/src/Symfony/Component/Messenger/Bridge/AmazonSqs/composer.json
+@@ -20,10 +20,11 @@
+         "async-aws/core": "^1.7",
+         "async-aws/sqs": "^2.1",
+         "psr/log": "^1|^2|^3",
+-        "symfony/messenger": "^8.2",
++        "symfony/messenger": "^8.3",
+         "symfony/service-contracts": "^2.5|^3"
+     },
+     "require-dev": {
++        "symfony/event-dispatcher": "^7.4|^8.0",
+         "symfony/http-client-contracts": "^2.5|^3",
+         "symfony/property-access": "^7.4|^8.0",
+         "symfony/serializer": "^7.4|^8.0"

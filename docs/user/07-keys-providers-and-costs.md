@@ -1,10 +1,10 @@
 # 7. Keys, providers and costs
 
-*Chapter 7 of 9 in [the Intakt user guide](README.md).*
+*Chapter 7 of 11 in [the Intakt user guide](README.md).*
 
 ## Whose models, and whose bill
 
-Your first live review ran on one key. Now you want the real setup: two labs on every change, and a cost figure you can show your manager. This chapter covers where keys go, how a project picks its models, and how Intakt counts the money.
+Your first live review ran on one key. Now you want the real setup: two labs on every change, and a cost figure you can show your manager.
 
 ## The providers Intakt knows
 
@@ -13,7 +13,7 @@ Your first live review ran on one key. Now you want the real setup: two labs on 
 | `anthropic` | Claude through the API | `ANTHROPIC_API_KEY` |
 | `openai` | GPT through the API | `OPENAI_API_KEY` |
 | `openai_compatible` | any endpoint that speaks the OpenAI API, Hugging Face among them | `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY` |
-| `claude_code` | a reviewer or the verdict step on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `claude_code` | a reviewer, the verdict step or a build on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
 | `codex` | a reviewer or another caller on a Codex subscription | a login file, see the reference |
 
 A provider without its key is switched off, and Intakt still starts. Step 3 of the setup wizard, **Add an AI account**, lists each one, for example: Provider "openai" is disabled: set OPENAI_API_KEY to enable it.
@@ -52,7 +52,7 @@ Each reviewer names a tier. So one changed line moves every reviewer on that tie
 
 ## When a build runs long
 
-A build past its allowance may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A stopped build keeps its commits, and they are checked and pushed like any other.
+A build past its allowance may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A stopped build's commits are checked and pushed like any other.
 
 Intakt watches a running build. One over its allowance with no progress for the idle limit is stopped. Progress is a commit that changes content (not only spaces, blank lines or line breaks), or a command of the Developer's still running, such as a long test run.
 
@@ -69,19 +69,21 @@ A stopped build's ledger line names why, also when its job then fails. If the ru
 A Claude subscription does not tell Intakt, but the build hands back `usage.log`, the token counts of each of its messages, written as it runs, so a stopped build still hands back what it spent.
 
 1. After each build, Intakt reads that file in a locked-down process and writes its counts into the build's ledger line.
-2. The file is the build's to write, so a file too big, or with no counts or broken ones, gets a reason instead of a number, never a zero.
+2. A file that is too big, or has no counts or broken ones, gets a reason instead of a number.
 3. To check a kept file, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
 4. Its `context` shows the first turn's size and largest tool results ([details](../reference/user-manual.md#what-fills-a-builds-context)).
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools; the account does when that pause cannot be saved.
+When a provider limits a call, its account cools down until the reset, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
 
-Before the answer's first chunk, the call moves at once to the next ranked account of the same provider, never to another provider's; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
+Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise, even if cooldown or recording fails.
 
-With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
+With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts fully; the reviewer [catches up](../reference/user-manual.md#substitutes) after merging, shown on **Reviews**. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 
-The ledger names a fallback's model and the one it stood in for ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
+The ledger names a fallback and the model it replaced ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
+
+When Claude rejects a build's login and answers no later request, its account pauses one minute, reported once. Builds started meanwhile use another. Renew it: later ones retry it.
 
 ## Reading the cost
 
@@ -108,7 +110,9 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 ## Running on a subscription
 
-A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
+A reviewer, the owl or a build can run on a Claude subscription through the `claude` tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
+
+A build's commands cannot read the token, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)).
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 
@@ -116,7 +120,7 @@ A job reviewer whose Codex login ends early or cannot renew gets a fresh one and
 
 A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked. A Claude or job reviewer is asked again first.
 
-Which plans may be used this way is the vendor's decision: read its terms, and use an API key when in doubt.
+The vendor decides which plans allow this: read its terms, and use an API key when in doubt.
 
 The [complete reference](../reference/user-manual.md#configuring-providers-and-api-keys) has every variable, several accounts per provider, substitutes and subscription limits.
 

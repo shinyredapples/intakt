@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
 use Closure;
+use Intakt\Core\Git\Contract\GitCall;
+use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGitFailed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Lanes\Contract\HeldBaseWhen;
+use Intakt\Core\Lanes\Contract\WholeChange;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\BinaryFiles;
 use Intakt\Plugin\Forge\Contract\Change;
@@ -24,11 +28,13 @@ use Intakt\Plugin\Forge\Contract\FileContent;
 use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\Forge\Contract\Forge;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\GitDiffFormat;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use NoDiscard;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
@@ -41,16 +47,17 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private const string SNAPSHOT_PREFIX = 'intakt-review-';
     private const string EXPORT_PREFIX = 'intakt-export-';
+    private const string ERRORS_PREFIX = 'intakt-git-errors-';
+    private const int MOST_ERROR_BYTES = 4096;
     private const int TIMEOUT_SECONDS = 60;
     private const int REFERENCE_MISSING = 2;
     private const int REFERENCE_INVALID = 1;
     private const int NOT_AN_ANCESTOR = 1;
+    // More unchanged lines around an edit than any page has, because git has no option for the whole file.
+    private const int WHOLE_PAGE = 1_000_000;
 
-    // Every file is text to git, because an attribute or git's guess from the first bytes would decide what is binary, which BinaryFiles decides from all the bytes of both blobs; submodules are never ignored, because diff.ignoreSubmodules would hide a changed submodule commit.
-    private const array DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--ignore-submodules=none'];
-
-    // Because a name that is not ASCII is then written in escapes, so a file's header is UTF-8 whatever bytes its name holds.
-    private const array QUOTED_NAMES = ['-c', 'core.quotePath=true'];
+    // For all of one change's reads together, blobs included: eight times the size PushedHeadSize still measures, so a few megabytes of images leave the measure as they are, and low enough that the copies made of the worst change, one whose every byte is written as an escape, stay under the worker's 512 MB.
+    private const int MOST_BYTES_READ = 32_000_000;
 
     // Because a merge attribute that is set picks git's own text merge, while merge.default, even "text", picks a driver the repository's config defines and git would run it.
     private const string BUILTIN_MERGE_ATTRIBUTES = __DIR__.'/builtin-merge.gitattributes';
@@ -66,6 +73,8 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         private ?PullRequestHeadFetch $fetch = null,
         // Because a round that outlives the process needs its checkout in a folder that survives a restart; system temp when null.
         private ?string $keptDirectory = null,
+        // Another number comes only from the tests, so none of them needs a change of megabytes.
+        private int $mostBytesRead = self::MOST_BYTES_READ,
     ) {
     }
 
@@ -77,14 +86,55 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // The change as it was at a given head, so a caller that checked that head reads it even when the branch moved on or was never fetched under the change's name.
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
+        return $this->readAt($id, $head, function (CommitId $tip, ReadAllowance $allowance) use ($id): Change {
+            $patch = $this->patch($allowance->commits, $allowance);
+            $shown = $this->named($patch, $allowance);
+
+            return new Change($id, $allowance->commits, $this->diffOf($shown, $allowance), $tip);
+        });
+    }
+
+    // With every changed page under docs/ whole in the patch, because the size's move check needs the headings and list items above a moved line however far away they stand; every other file keeps git's few lines, so one edit in a large file never loads all of it. With what main changed there too, because the check must tell a line carried from main from a moved one.
+    public function changeWithWholeDocsAt(ChangeId $id, CommitId $head): WholeChange
+    {
+        return $this->readAt($id, $head, function (CommitId $tip, ReadAllowance $allowance) use ($id): WholeChange {
+            $others = $this->withoutDocs($this->patch($allowance->commits, $allowance));
+            $shown = $this->named($others, $allowance);
+            $docs = $this->patch($allowance->commits, $allowance, ['--unified='.self::WHOLE_PAGE, '--', 'docs/']);
+            $shown .= $this->named($docs, $allowance);
+            $change = new Change($id, $allowance->commits, $this->diffOf($shown, $allowance), $tip);
+
+            return new WholeChange($change, $this->mainsDocsPatch($allowance));
+        });
+    }
+
+    // The commit changeAt() would diff the head from now, without the diff.
+    public function mergeBaseAt(ChangeId $id, CommitId $head): CommitId
+    {
         $this->fetchIfMissing($id, $head);
-        $verified = $this->bringBaseCurrent($id, $head);
 
-        // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read; the commit the base fetch confirmed when there was one, because a concurrent fetch may move the tracking ref after that check (#4747).
-        $tip = $verified ?? $this->baseOf($id);
-        $commits = new CommitRange($this->mergeBase($head, $tip), $head);
+        return $this->mergeBase($head, $this->currentBaseTip($id, $head));
+    }
 
-        return new Change($id, $commits, $this->diff($commits), new CommitId($tip));
+    // Both the tip the clone reads now and the commit the forge named, because either can be the older one.
+    public function holdsBaseAt(ChangeId $id, CommitId $head, CommitId $named): bool
+    {
+        $this->fetchIfMissing($id, $head);
+        $tip = new CommitId($this->currentBaseTip($id, $head));
+
+        return array_all([$tip, $named], fn (CommitId $commit): bool => $this->holds($head, $commit));
+    }
+
+    // Both commits again, as in holdsBaseAt(). A named commit the clone lacks fails git's read, because the clone then cannot tell what the base held at that moment.
+    public function heldBaseWhen(HeldBaseWhen $asked): bool
+    {
+        $this->fetchIfMissing($asked->change, $asked->head);
+        $base = new EarlierBase($this->read(...));
+        $there = [...$base->newestAt($asked->at, $this->currentBaseTip($asked->change, $asked->head)), ...$base->newestAt($asked->at, $asked->named->hash)];
+        $held = array_all($there, fn (string $commit): bool => $this->holds($asked->head, $this->commitFrom($commit)));
+        $base->refuseShallowHistory();
+
+        return $held;
     }
 
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
@@ -183,7 +233,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             return new HeadMove(HeadMoveKind::Unmoved, new Paths());
         }
 
-        if (!$this->exists($earlier) || !$this->isAncestor($earlier->hash, $head->hash)) {
+        if (!$this->holds($head, $earlier)) {
             return new HeadMove(HeadMoveKind::Rewritten, new Paths());
         }
 
@@ -260,16 +310,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->commitFrom($this->read(['show-ref', '--verify', '--hash', $reference]));
     }
 
-    // Impure, because a fetch between two calls brings the commit in.
-    /**
-     * @phpstan-impure
-     */
-    private function exists(CommitId $commit): bool
-    {
-        // Checked first, because a head rewritten and collected away leaves no object behind, and that is a rewrite rather than a failed read.
-        return $this->git(['cat-file', '-e', $commit->hash.'^{commit}'])->isSuccessful();
-    }
-
     // Fetched in the same attempt, so a head the forge listed before the clone had it is reviewed now; one still missing is a wait for the head, never a failed change (#4724).
     private function fetchIfMissing(ChangeId $id, CommitId $head): void
     {
@@ -288,9 +328,24 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
     }
 
+    // Impure, because a fetch between two calls brings the commit in.
+    /**
+     * @phpstan-impure
+     */
+    private function exists(CommitId $commit): bool
+    {
+        return $this->git(['cat-file', '-e', $commit->hash.'^{commit}'])->isSuccessful();
+    }
+
     private function notFetched(ChangeId $id, CommitId $head, ?Throwable $fetchFailure = null): ForgeReadFailed
     {
         return new ForgeReadFailed(sprintf('The head %s of change "%s" is not in the local repository.', $head->hash, $id->value), 0, new HeadNotFetched($head, $fetchFailure));
+    }
+
+    // Resolved to a commit once and kept with the change, because a fetch between the diff and the clean-merge check must not change the base they read; the commit the base fetch confirmed when there was one, because a concurrent fetch may move the tracking ref after that check (#4747).
+    private function currentBaseTip(ChangeId $id, CommitId $head): string
+    {
+        return $this->bringBaseCurrent($id, $head) ?? $this->baseOf($id);
     }
 
     // Fetched before every diff, because the remote's base moves on while the clone stands still; a base that cannot be brought current is a wait like a head not fetched, so the head is tried again, counts no failure and is never reviewed against an old base.
@@ -312,17 +367,24 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->commitFrom($this->read(['rev-parse', '--verify', '--end-of-options', $base.'^{commit}']))->hash;
     }
 
+    // Its existence first, because a commit rewritten and collected away, or one the clone never fetched, leaves no object behind, and the head then lacks it rather than the read failing.
+    private function holds(CommitId $head, CommitId $commit): bool
+    {
+        return $this->exists($commit) && $this->isAncestor($commit->hash, $head->hash);
+    }
+
     private function mergeBase(CommitId $head, string $base): CommitId
     {
         return $this->commitFrom($this->read(['merge-base', $base, $head->hash]));
     }
 
-    private function diff(CommitRange $commits): Diff
+    /**
+     * @param list<string> $narrowed
+     */
+    // Narrowed after the two commits, because a path given to git stands behind them; options may, too.
+    private function patch(CommitRange $commits, ReadAllowance $allowance, array $narrowed = []): string
     {
-        // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
-        $patch = $this->read([...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits)]);
-
-        return new Diff($this->binaryFiles->named($patch, $this->blob(...)), $this->changedFiles($commits));
+        return $this->readWithin($allowance, 'the patch', [...GitDiffFormat::PATCH, ...$this->range($commits), ...$narrowed]);
     }
 
     /**
@@ -333,9 +395,66 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return [$commits->base->hash, $commits->head->hash];
     }
 
-    private function changedFiles(CommitRange $commits): ChangedFiles
+    private function named(string $patch, ReadAllowance $allowance): string
     {
-        $files = $this->nameStatus->parse($this->read(['diff', '--name-status', '-z', ...self::DIFF_OPTIONS, ...$this->range($commits)]));
+        return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, 'blob '.$id, ['cat-file', 'blob', $id]));
+    }
+
+    private function diffOf(string $patch, ReadAllowance $allowance): Diff
+    {
+        return new Diff($patch, $this->changedFiles($allowance->commits, $allowance));
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(CommitId, ReadAllowance): T $read
+     *
+     * @return T
+     */
+    private function readAt(ChangeId $id, CommitId $head, Closure $read): mixed
+    {
+        $this->fetchIfMissing($id, $head);
+        $tip = $this->currentBaseTip($id, $head);
+
+        return $read(new CommitId($tip), $this->allowanceFor(new CommitRange($this->mergeBase($head, $tip), $head)));
+    }
+
+    private function allowanceFor(CommitRange $commits): ReadAllowance
+    {
+        return new ReadAllowance($commits, $this->mostBytesRead);
+    }
+
+    private function withoutDocs(string $patch): string
+    {
+        $files = preg_split('/^(?=diff --git )/m', $patch, -1, PREG_SPLIT_NO_EMPTY);
+
+        if (false === $files) {
+            throw new ForgeReadFailed('The change\'s patch could not be split into its files.');
+        }
+
+        return implode('', array_filter($files, static fn (string $file): bool => 1 !== preg_match('#^diff --git "?a/docs/#', $file)));
+    }
+
+    // Up to the merge base and not to main's tip, because a recorded size holds as long as the head and its merge base stay the same; empty without a merge of main, because the branch then left at the merge base.
+    private function mainsDocsPatch(ReadAllowance $allowance): string
+    {
+        return $this->patch(new CommitRange($this->whereTheBranchLeft($allowance), $allowance->commits->base), $allowance, ['--unified=0', '--', 'docs/']);
+    }
+
+    // The oldest such commit, because an older merge of main can have carried an edit as well as the newest; from the edge of the head's own commits, because the order of a merge's parents does not tell which side is main.
+    private function whereTheBranchLeft(ReadAllowance $allowance): CommitId
+    {
+        [$base, $head] = $this->range($allowance->commits);
+        preg_match_all('/^-([0-9a-f]+)$/m', $this->readWithin($allowance, 'the own commits', ['rev-list', '--boundary', $head, '--not', $base, '--']), $edge);
+
+        // With the merge base, because a head without a commit of its own has no edge; it changes no other answer, because every edge is an ancestor of it.
+        return $this->commitFrom($this->readWithin($allowance, 'the commit where the branch left its base', ['merge-base', '--octopus', $base, ...$edge[1]]));
+    }
+
+    private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles
+    {
+        $files = $this->nameStatus->parse($this->readWithin($allowance, 'the list of files', ['diff', '--name-status', '-z', ...GitDiffFormat::OPTIONS, ...$this->range($commits)]));
 
         // Because -z gives each path's raw bytes while every path reaches prompts and payloads that must be UTF-8; an escaped path could be the valid name of another file, so it is refused.
         foreach ($files as $file) {
@@ -374,7 +493,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private function pathsBetween(CommitRange $commits): Paths
     {
-        return new Paths(...array_map(static fn (ChangedFile $file): string => $file->path, [...$this->changedFiles($commits)]));
+        return new Paths(...array_map(static fn (ChangedFile $file): string => $file->path, [...$this->changedFiles($commits, $this->allowanceFor($commits))]));
     }
 
     // The blob id of the file, because the content read of a binary file names only its size and so cannot tell two of them apart.
@@ -407,12 +526,58 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->read(['cat-file', 'blob', $id]);
     }
 
-    private function commitFrom(string $output): CommitId
+    // For what a pull request's author can make as large as they like; Symfony's Process would hold git's whole output however large it is (upstream/process-iterator-unbounded-pieces/REPORT.md). The failure names the change's commits, for a blob too, because git says nothing when its time runs out, two changes can share a blob, and the same message for both would count as one failure of the whole install.
+    /**
+     * @param list<string> $arguments
+     */
+    private function readWithin(ReadAllowance $allowance, string $what, array $arguments): string
+    {
+        return $this->running($arguments, function (GitCall $call) use ($allowance, $what, $arguments): string {
+            $filesystem = new Filesystem();
+            $errors = $filesystem->tempnam(sys_get_temp_dir(), self::ERRORS_PREFIX);
+
+            try {
+                $text = new GitStream(self::TIMEOUT_SECONDS, $errors)->read($call, '', $allowance->textOf(...));
+                $said = trim((string) file_get_contents($errors, length: self::MOST_ERROR_BYTES));
+
+                return $text ?? throw new ForgeReadFailed(sprintf('git %s failed or took more than %d seconds on %s of the change from %s: %s', $this->commandOf($arguments), self::TIMEOUT_SECONDS, $what, implode(' to ', $this->range($allowance->commits)), $said));
+            } finally {
+                $filesystem->remove($errors);
+            }
+        });
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    // The -c settings in front are skipped, so a failure names the git command rather than "-c".
+    private function commandOf(array $arguments): string
+    {
+        $position = 0;
+        while ('-c' === ($arguments[$position] ?? null)) {
+            $position += 2;
+        }
+
+        return $arguments[$position] ?? '';
+    }
+
+    // The hardened call is made in here too, because it asks git a question of its own first, which can fail to run like the call itself.
+    /**
+     * @template T
+     *
+     * @param list<string>        $arguments
+     * @param Closure(GitCall): T $run
+     *
+     * @return T
+     */
+    private function running(array $arguments, Closure $run): mixed
     {
         try {
-            return new CommitId(trim($output));
-        } catch (CommitIdMalformed $invalid) {
-            throw new ForgeReadFailed('git printed something other than a commit hash.', $invalid->getCode(), previous: $invalid);
+            return $run($this->hardened->call($this->repository->path, ...$arguments));
+        } catch (RepositoryAttributesRefused $refused) {
+            throw new ForgeReadFailed($refused->getMessage(), $refused->getCode(), previous: $refused);
+        } catch (ExceptionInterface|IOException $failure) {
+            throw new ForgeReadFailed(sprintf('git %s did not run: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
         }
     }
 
@@ -430,6 +595,15 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $process->getOutput();
     }
 
+    private function commitFrom(string $output): CommitId
+    {
+        try {
+            return new CommitId(trim($output));
+        } catch (CommitIdMalformed $invalid) {
+            throw new ForgeReadFailed('git printed something other than a commit hash.', $invalid->getCode(), previous: $invalid);
+        }
+    }
+
     /**
      * @param list<string> $arguments
      */
@@ -440,31 +614,12 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             throw new ForgeReadFailed(sprintf('git %s was given an argument with a NUL byte.', $this->commandOf($arguments)));
         }
 
-        try {
-            $call = $this->hardened->call($this->repository->path, ...$arguments);
+        return $this->running($arguments, static function (GitCall $call): Process {
             $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::TIMEOUT_SECONDS);
             $process->run();
-        } catch (RepositoryAttributesRefused $refused) {
-            throw new ForgeReadFailed($refused->getMessage(), $refused->getCode(), previous: $refused);
-        } catch (ExceptionInterface $failure) {
-            throw new ForgeReadFailed(sprintf('git %s did not run: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
-        }
 
-        return $process;
-    }
-
-    /**
-     * @param list<string> $arguments
-     */
-    // The -c settings in front are skipped, so a failure names the git command rather than "-c".
-    private function commandOf(array $arguments): string
-    {
-        $position = 0;
-        while ('-c' === ($arguments[$position] ?? null)) {
-            $position += 2;
-        }
-
-        return $arguments[$position] ?? '';
+            return $process;
+        });
     }
 
     // The archive in a folder of its own with the export's mode, so no other user can read it or plant a link at its name before git writes it.

@@ -13,11 +13,16 @@ use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\BranchTip;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -31,10 +36,10 @@ use Intakt\Plugin\Forge\Contract\LandingBranches;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 use Intakt\Plugin\Forge\Contract\LandingTask;
-use LogicException;
+use NoDiscard;
 
 // Answers as the forge did for an approved head that already holds main by default; a test changes one answer, so each case shows the single re-read or merge step it fails.
-final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, StartGuard, LandingBranches
+final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, StartGuard, LandingBranches, ProtectedHeads
 {
     public const string MAIN = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 
@@ -56,6 +61,18 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     public DateTimeImmutable $taskUpdatedAt;
 
     public DateTimeImmutable $pullUpdatedAt;
+
+    // Apart from the update time, because the push moves that time and leaves what people wrote alone.
+    public string $pullContent = 'as handed over';
+
+    public bool $pullOpenedByIntakt = true;
+
+    public bool $pullDraft = false;
+
+    public string $mainName = 'main';
+
+    // Null leaves the state to $pullOpen, because only what follows a landing has to see a pull request reported merged.
+    public ?BranchChangeState $pullState = null;
 
     /** @var list<CiRunState> */
     public array $ci = [CiRunState::Succeeded];
@@ -86,8 +103,58 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     /** @var list<BranchMerge> */
     public array $prepared = [];
 
+    // Null means the push reached the branch, because most cases test what follows it; a test of the push swaps in real git or a failure.
+    /** @var (Closure(PreparedMerge): void)|null */
+    public ?Closure $publishing = null;
+
+    /** @var list<PreparedMerge> */
+    public array $published = [];
+
+    // Every call, also one that failed or died, because the merges shown on the pull request do not tell how often the landing asked for the push.
+    public int $publications = 0;
+
+    // Apart from the approved head's CI and empty at first, because CI starts on the merged commit only after the push.
+    /** @var list<CiRunState> */
+    public array $mergedCi = [];
+
+    // Only the changes whose branch differs from the shared one, because two heads that land in turn need a branch each.
+    /** @var array<int|string, string> */
+    public array $pullBranches = [];
+
+    // The task of each change that has one of its own, with the labels that differ from the shared ones, so one waiting head can be urgent and another not.
+    /** @var array<int|string, int> */
+    public array $issues = [];
+
+    /** @var array<int, Labels> */
+    public array $labelsOfTask = [];
+
+    // Only the heads whose CI differs from the shared answer, because two waiting heads can fail and pass apart.
+    /** @var array<int|string, list<CiRunState>> */
+    public array $ciOfHead = [];
+
+    public bool $pullMissing = false;
+
+    // Every push to main asked for, also one that was refused, because main alone does not tell how often it was pushed to.
+    /** @var list<BranchMerge> */
+    public array $moved = [];
+
+    // By default main moves at once, because most cases test what leads to the push or follows it.
+    /** @var Closure(BranchMerge): MainStanding */
+    public Closure $movingMain;
+
+    /** @var Closure(BranchMerge): MainStanding */
+    public Closure $standing;
+
+    public ?ProtectedChanges $protectedChanges = null;
+
+    // Null answers with $protectedChanges, because only a test of the check itself needs real git or a moment inside it.
+    /** @var (Closure(BranchMerge): ProtectedChanges)|null */
+    public ?Closure $protecting = null;
+
     public function __construct()
     {
+        $this->movingMain = static fn (): MainStanding => MainStanding::Landed;
+        $this->standing = static fn (): MainStanding => MainStanding::Unsettled;
         $this->taskLabels = new Labels('ready');
         $this->pullLabels = new Labels();
         $this->taskUpdatedAt = new DateTimeImmutable('2026-12-19T09:00:00+00:00');
@@ -100,8 +167,11 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     {
         $this->reads[] = 'pull request';
         $this->failIfUnreachable();
+        if ($this->pullMissing) {
+            throw ChangeNotFound::named($change);
+        }
 
-        return new LandingPullRequest($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged, new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranch);
+        return new LandingPullRequest($this->pullState ?? ($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged), new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch, $this->pullContent, $this->pullOpenedByIntakt, $this->pullDraft);
     }
 
     public function taskOf(string $project, int $number): LandingTask
@@ -109,7 +179,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         $this->reads[] = 'task '.$number;
         $this->failIfUnreachable();
 
-        return new LandingTask($this->taskOpen, $this->taskUpdatedAt, $this->taskLabels);
+        return new LandingTask($this->taskOpen, $this->taskUpdatedAt, $this->labelsOfTask[$number] ?? $this->taskLabels);
     }
 
     public function mainOf(string $project): BranchTip
@@ -117,14 +187,15 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         $this->reads[] = 'main';
         $this->failIfUnreachable();
 
-        return new BranchTip('main', new CommitId(($this->mainTip)()));
+        return new BranchTip($this->mainName, new CommitId(($this->mainTip)()));
     }
 
     public function ciStateOf(string $project, CommitId $head): CiState
     {
         $this->reads[] = 'ci';
         $this->failIfUnreachable();
-        $answer = new CiState(new CommitId($this->ciHead ?? $head->hash), array_map(static fn (CiRunState $state): CiRun => new CiRun(new CiRunOrigin('check', 'pull_request', null), $state, new DateTimeImmutable('2026-12-19T09:30:00+00:00')), $this->ci));
+        $runs = array_any($this->published, static fn (PreparedMerge $merge): bool => $merge->merged === $head->hash) ? $this->mergedCi : $this->ciOfHead[$head->hash] ?? $this->ci;
+        $answer = new CiState(new CommitId($this->ciHead ?? $head->hash), array_map(static fn (CiRunState $state): CiRun => new CiRun(new CiRunOrigin('check', 'pull_request', null), $state, new DateTimeImmutable('2026-12-19T09:30:00+00:00')), $runs));
 
         if ($this->duringCiRead instanceof Closure) {
             ($this->duringCiRead)();
@@ -135,7 +206,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public function issueOf(string $project, ChangeId $change): ?int
     {
-        return $this->issue;
+        return $this->issues[$change->value] ?? $this->issue;
     }
 
     public function decide(Account $account, int $callsRunning): StartDecision
@@ -167,7 +238,58 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public function publishMerge(PreparedMerge $merge): void
     {
-        throw new LogicException('The landing publishes no merge of main before part 4 of #5315.');
+        ++$this->publications;
+
+        try {
+            $this->publishing?->__invoke($merge);
+        } catch (BranchNotPushed $failed) {
+            throw new ForgeWriteFailed($failed->getMessage(), 0, $failed);
+        }
+
+        $this->showOnThePullRequest($merge);
+    }
+
+    public function moveMain(BranchMerge $landing): MainStanding
+    {
+        $this->moved[] = $landing;
+
+        return $this->answered($this->movingMain, $landing);
+    }
+
+    public function standingOnMain(BranchMerge $landing): MainStanding
+    {
+        return $this->answered($this->standing, $landing);
+    }
+
+    #[NoDiscard]
+    public function of(string $project, string $head): ProtectedChanges
+    {
+        return $this->protectedChanges ?? ProtectedChanges::touching(new Paths());
+    }
+
+    #[NoDiscard]
+    public function ofLanding(BranchMerge $landing): ProtectedChanges
+    {
+        return $this->protecting instanceof Closure ? ($this->protecting)($landing) : $this->of($landing->project, $landing->head);
+    }
+
+    // Public, because a push whose answer was lost still shows on the pull request.
+    public function showOnThePullRequest(PreparedMerge $merge): void
+    {
+        $this->published[] = $merge;
+        $this->pullHeads = array_map(static fn (string $head): string => $head === $merge->head ? $merge->merged : $head, $this->pullHeads);
+    }
+
+    /**
+     * @param Closure(BranchMerge): MainStanding $git
+     */
+    private function answered(Closure $git, BranchMerge $landing): MainStanding
+    {
+        try {
+            return $git($landing);
+        } catch (BranchNotPushed $failed) {
+            throw new ForgeWriteFailed($failed->getMessage(), 0, $failed);
+        }
     }
 
     private function failIfUnreachable(): void

@@ -12,6 +12,9 @@ enum BuildVerdict: string
     case MemoryKilled = 'memory_killed';
     case Asked = 'asked';
     case QuestionRefused = 'question_refused';
+    case RemainderRefused = 'remainder_refused';
+    case RemainderNotCollected = 'remainder_not_collected';
+    case NoGatewayPass = 'no_gateway_pass';
     case TimedOut = 'timed_out';
     case NoResult = 'no_result';
 
@@ -23,6 +26,9 @@ enum BuildVerdict: string
             self::NoPullRequestText => 'the build wrote no pull request text to PR.md',
             self::Asked => 'the build ended with a question instead of a change',
             self::QuestionRefused => 'the build ended with a question that breaks the question rule',
+            self::RemainderRefused => 'the build handed back a remainder that breaks the remainder rule',
+            self::RemainderNotCollected => 'the build job could not collect the work the build left out for size',
+            self::NoGatewayPass => 'the build job had no pass for its login gateway',
             self::MemoryKilled => 'the build job ran out of memory',
             self::TimedOut => 'the build job ran out of time',
             self::NoResult => 'the build job left an output the runner refuses to read or could not clear its output',

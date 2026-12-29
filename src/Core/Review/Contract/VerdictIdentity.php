@@ -35,6 +35,16 @@ final readonly class VerdictIdentity
         return new self(new CommitRange(new CommitId($base), new CommitId($head)), new ReviewTerms($taskRevision, $checkCommand, $panelPolicy));
     }
 
+    // Null for an identity without its parts, as a round stored before identities were recorded has one, because its head is not known and must match none.
+    public static function headHashOfRecorded(string $recorded): ?string
+    {
+        try {
+            return self::fromRecorded($recorded)->commits->head->hash;
+        } catch (RecordedIdentityMalformed) {
+            return null;
+        }
+    }
+
     public function recorded(): string
     {
         return implode(self::SEPARATOR, array_map($this->valueOf(...), IdentityField::cases()));

@@ -21,6 +21,25 @@ final readonly class ForgeBranch
     ) {
     }
 
+    // The default branch on the forge the project lives on, pinned to the commit that forge lists; null rather than a failure, because a project on no forge, or a forge that names no default branch, has no main.
+    /**
+     * @param iterable<ProjectForgeBranches> $forges
+     *
+     * @throws ForgeReadFailed
+     */
+    public static function mainOf(string $project, iterable $forges): ?self
+    {
+        foreach ($forges as $forge) {
+            $branches = $forge->of($project);
+
+            if ($branches instanceof ForgeBranches) {
+                return array_find($branches->branches(), static fn (self $branch): bool => $branch->isDefault);
+            }
+        }
+
+        return null;
+    }
+
     public static function isReleaseName(string $name): bool
     {
         return 1 === preg_match(self::RELEASE_NAME, $name);

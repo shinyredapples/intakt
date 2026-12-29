@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -22,9 +23,15 @@ final readonly class GitHubBranchCalls
     // A listing of more pages than this fails, because a `next` on every page would otherwise be read without end.
     private const int MAX_PAGES = 100;
     private const int OK = 200;
-    private const int NO_CONTENT = 204;
     private const int UNAUTHORIZED = 401;
     private const int NOT_FOUND = 404;
+    // The value `updateRefs` deletes a ref with, because GitHub's schema gives a deletion no field of its own.
+    private const string NO_COMMIT = '0000000000000000000000000000000000000000';
+    private const string DELETION = <<<'GRAPHQL'
+        mutation ($input: UpdateRefsInput!) {
+          updateRefs(input: $input) { clientMutationId }
+        }
+        GRAPHQL;
 
     public function __construct(
         private GitHubCalls $calls,
@@ -90,24 +97,32 @@ final readonly class GitHubBranchCalls
         return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub answered without "%s".', implode('.', $keys)));
     }
 
+    // GraphQL, because only its `updateRefs` names the commit the branch must still point at, so GitHub itself keeps a branch that moved after the last read; the REST deletion takes no commit.
     /**
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
      */
-    public function delete(string $path): void
+    public function delete(string $repositoryId, ForgeBranch $branch): void
     {
-        // Never retried by the client, because a retry would delete without reading the head again, after the branch may have moved.
+        $update = ['name' => 'refs/heads/'.$branch->name, 'beforeOid' => $branch->head->hash, 'afterOid' => self::NO_COMMIT];
+        $input = ['clientMutationId' => $branch->head->hash, 'repositoryId' => $repositoryId, 'refUpdates' => [$update]];
+
+        // Never retried by the client, because a retry after a deletion whose answer was lost would be refused and read as a branch that was kept.
         try {
-            $status = $this->calls->asInstallation('DELETE', $path, ['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0])->getStatusCode();
+            $response = $this->calls->query(['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => 'application/vnd.github+json'], 'json' => ['query' => self::DELETION, 'variables' => ['input' => $input]], 'max_retries' => 0]);
+            $status = $response->getStatusCode();
+            $body = $response->getContent(false);
         } catch (ExceptionInterface $failure) {
             throw $this->unsent($failure::class);
         } catch (ForgeReadFailed $noToken) {
             throw new ForgeWriteFailed($noToken->getMessage(), $noToken->getCode(), $noToken);
         }
 
-        if (self::NO_CONTENT !== $status) {
+        if (self::OK !== $status) {
             throw new ForgeWriteFailed(sprintf('GitHub answered %d to a branch deletion.', $status));
         }
+
+        $this->refuseUnconfirmed($body, $branch);
     }
 
     // Only 200 and 404 answer the question, because any other status leaves open whether the branch exists, and a restore must not push over one.
@@ -240,5 +255,22 @@ final readonly class GitHubBranchCalls
     private function unsent(string $failure): ForgeWriteFailed
     {
         return new ForgeWriteFailed(sprintf('GitHub could not be reached (%s).', $failure));
+    }
+
+    // The status alone confirms nothing, because GitHub answers a refused mutation with 200 and errors; its payload holds only the id the mutation was sent with.
+    private function refuseUnconfirmed(string $body, ForgeBranch $branch): void
+    {
+        try {
+            $answer = $this->objectOf($this->decode($body));
+            if (array_key_exists('errors', $answer)) {
+                throw new ForgeWriteFailed(sprintf('GitHub answered the deletion of the branch "%s" at %s with errors: it may have moved since it was read, or may not be deleted.', $branch->name, $branch->head->hash));
+            }
+
+            if ($this->text($answer, 'data', 'updateRefs', 'clientMutationId') !== $branch->head->hash) {
+                throw new ForgeReadFailed('GitHub answered another mutation.');
+            }
+        } catch (ForgeReadFailed $unread) {
+            throw new ForgeWriteFailed(sprintf('GitHub did not confirm the deletion of the branch "%s": %s', $branch->name, $unread->getMessage()), $unread->getCode(), $unread);
+        }
     }
 }

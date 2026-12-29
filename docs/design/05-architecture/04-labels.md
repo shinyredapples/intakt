@@ -17,7 +17,7 @@ Default families (names are configurable per project; one value per family, exce
 | `review:` | `full`, or a specialist such as `security` | `full`: the full panel of Code reviewers (formerly the review panel) on every round, even for small diffs; a specialist such as `review:security`: adds that specialist to the panel, a setting of the panel and not a role of the team (see [Reviews](07-reviews.md)) |
 | driver (two independent labels, not one value family) | `hands-off`, `take-over` | who drives an item. `hands-off`: a person drives it, on any issue or pull request, Intakt's own included. `take-over`: Intakt drives an item it did not create (see "Who drives an item" below) |
 | keep | `keep` | on a closed, unmerged pull request: its branch is not deleted (see [Branch cleanup](08-merge.md#branch-cleanup)) |
-| blocker (Intakt only) | `blocker` | on an issue and its pull request: the pull request fixes a gate that fails on main's own head (see [Blockers](08-merge.md#blockers)); Intakt marks the pair, no person needs to. Review priority reads Intakt's own record of the mark, not the label, so a `blocker` a person applies by hand orders nothing; merge priority (#5147) must do the same |
+| blocker (Intakt only) | `blocker` | on an issue and its pull request: the pull request fixes a gate that fails on main's own head (see [Blockers](08-merge.md#blockers)); Intakt marks the pair, no person needs to. Review priority and merge priority read Intakt's own record of the mark, not the label, so a `blocker` a person applies by hand orders nothing |
 | `status:` (Intakt only) | `queued`, `building`, `in-review`, `waiting-on-you`, `parked`, `blocked`, `merged` | mirror of the row; exactly one at a time |
 
 Rules:

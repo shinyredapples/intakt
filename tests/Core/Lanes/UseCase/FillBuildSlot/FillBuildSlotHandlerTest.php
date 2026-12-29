@@ -621,7 +621,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals($this->vouched(), $claims->standingOf(new SlotClaim('demo', 7, 2, $again)));
     }
 
-    // No release is queued, because giving the slot of an ineligible task back is #4689; the slot stays held like the slot of a build that ended.
+    // No release is queued, because giving the slot of an ineligible task back is #4689.
     public function testAClaimOfATaskTheWorkSourceNoLongerListsIsNotHeldAndQueuesNoRelease(): void
     {
         $this->fill(2, [7]);
@@ -671,7 +671,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         } catch (TransportException) {
         }
 
-        $release = new ReleaseBuildSlot('demo', 1, 7, FillBuildSlotHandler::NOT_QUEUED);
+        $release = new ReleaseBuildSlot('demo', 1, 7, FillBuildSlotHandler::NOT_QUEUED, claimedAt: $this->utc(self::WEDNESDAY));
         self::assertEquals([$release], $this->builds->releases);
         new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $this->builds, ['demo' => 100])($release);
 

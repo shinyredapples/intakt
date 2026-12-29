@@ -8,6 +8,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
+use Intakt\Core\Job\Contract\ReviewProxy;
+use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -793,6 +795,28 @@ final class EscalateRecurringP1Test extends KernelTestCase
         }
     }
 
+    public function testARejectionWithoutTheProxyImageStartsNoReReviewAndComesBackLater(): void
+    {
+        $connection = $this->fixture->entities->getConnection();
+        $outside = $connection->getTransactionNestingLevel();
+        $queuedAtLevel = [];
+        $proxy = self::createStub(ReviewProxy::class);
+        $proxy->method('queueBuildAfter')->willReturnCallback(static function () use ($connection, &$queuedAtLevel): void {
+            $queuedAtLevel[] = $connection->getTransactionNestingLevel();
+        });
+        $this->fixture = new RoundFixture(self::getContainer(), proxy: $proxy);
+        $this->recurredFromARepository();
+        // Refused by the start itself, because only the start knows the panel of the re-review.
+        $this->fixture->reviewStarts->failure = ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
+
+        try {
+            $this->escalateQueued($this->rejecting());
+            self::fail('The re-review started without the proxy image.');
+        } catch (ReReviewHeldBack $held) {
+            self::assertSame([true, [], [$outside]], [$held->forceRetry(), $this->fixture->reviewStarts->starts, $queuedAtLevel]);
+        }
+    }
+
     public function testTheReReviewCommitsBeforeTheRoundStartLockIsReleased(): void
     {
         $this->recurredFromARepository();
@@ -1049,6 +1073,17 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->escalateQueued($this->rejecting());
 
         self::assertEquals(new Labels('review:full'), $this->fixture->reviewStarts->starts[0]->start->labels);
+    }
+
+    public function testTheReReviewKeepsTheTrustNoticeReasonOfTheRejectedRound(): void
+    {
+        $this->judged($this->readFromARepositoryAt(self::HEAD_A, $this->keyedP1()));
+        $leftOut = $this->fixture->startWithPublishedTextLeftOutAtHead(self::CHANGE, self::HEAD_B);
+        $this->judged($this->delivered($leftOut, new Verdict(Decision::Changes, [$this->repeated($this->keyedP1())], [], [])));
+
+        $this->escalateQueued($this->rejecting());
+
+        self::assertSame(RequestedRound::UNCONFIRMED_TRUST, $this->fixture->reviewStarts->starts[0]->start->round->publishedTextLeftOut);
     }
 
     public function testAResolvedFindingCarriesNoEscalationIntoTheNextRound(): void

@@ -45,9 +45,10 @@ final class SecondProcess
         touch($this->folder.'/'.$name);
     }
 
-    public function waitFor(string $name): void
+    // A longer limit is only for a side that must outlast slow work of the other, because a mark that never comes holds the run for the whole limit.
+    public function waitFor(string $name, float $seconds = self::LONGEST_WAIT): void
     {
-        $deadline = hrtime(true) + (int) (self::LONGEST_WAIT * 1e9);
+        $deadline = hrtime(true) + (int) ($seconds * 1e9);
 
         while (!is_file($this->folder.'/'.$name)) {
             if (hrtime(true) > $deadline) {

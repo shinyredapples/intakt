@@ -15,10 +15,13 @@ use Intakt\Core\Job\Infrastructure\JobNetwork;
 use Intakt\Core\Job\Infrastructure\SweepScope;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Throwable;
 
 #[CoversClass(DockerEngine::class)]
 #[CoversClass(DockerEngineFailed::class)]
@@ -91,6 +94,25 @@ final class DockerEngineTest extends TestCase
         $this->expectExceptionObject(DockerEngineFailed::refused('containers/create', 404, 'No such image: sample:latest'));
 
         $engine->create('intakt-job-build-1', []);
+    }
+
+    public function testAnEngineThatRefusesToStartAContainerRefusedTheContainer(): void
+    {
+        try {
+            $this->engineAnswering('{"message":"error while mounting the volume"}', 500)->start('abc123');
+            self::fail('A refused start must fail.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertTrue($failure->refusedTheContainer());
+        }
+    }
+
+    public function testARefusalOfAnyOtherCallIsNoRefusedContainer(): void
+    {
+        foreach (['containers/json', 'containers/abc123/json', 'containers/abc123/kill', 'containers/wait', 'containers/abc123/logs', 'networks/create'] as $call) {
+            self::assertFalse(DockerEngineFailed::refused($call, 500, 'containers/create')->refusedTheContainer(), $call);
+        }
+
+        self::assertFalse(DockerEngineFailed::unexpected('containers/create')->refusedTheContainer());
     }
 
     public function testAListingThatIsNotAListIsRefused(): void
@@ -245,6 +267,40 @@ final class DockerEngineTest extends TestCase
         $this->expectExceptionObject(DockerEngineFailed::noSocket(FakeDockerEngine::SOCKET.'.missing'));
 
         $engine->waitForExit('abc123', 60);
+    }
+
+    #[TestWith([FakeDockerEngine::SOCKET], 'an engine that breaks the call off')]
+    #[TestWith([FakeDockerEngine::SOCKET.'.missing'], 'no socket')]
+    public function testAFailedCreateKeepsTheLoginOfItsDefinitionOutOfEveryTrace(string $socket): void
+    {
+        $client = new MockHttpClient(static fn (): never => throw new TransportException('Connection refused'));
+        $engine = new DockerEngine($client, $socket, new JobInstall(FakeDockerEngine::INSTALL));
+        $failure = null;
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $engine->create('intakt-egress-build-1', ['Env' => ['INTAKT_EGRESS_LOGIN_TOKEN=PLANT-login']]);
+        } catch (DockerEngineFailed $failure) {
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        self::assertInstanceOf(DockerEngineFailed::class, $failure);
+        $shown = $this->argumentsShownBy($failure);
+        // The name of the container is an argument of the same call, so the search below is known to read them.
+        self::assertStringContainsString('intakt-egress-build-1', $shown);
+        self::assertStringNotContainsString('PLANT-login', $shown);
+    }
+
+    // The failures a frame holds as an argument count too, and the test runner's own frames do not, because they hold every other test.
+    private function argumentsShownBy(Throwable $failure): string
+    {
+        $frames = array_filter($failure->getTrace(), static fn (array $frame): bool => !str_starts_with($frame['class'] ?? '', 'PHPUnit'));
+        $arguments = array_merge(...array_column($frames, 'args'));
+        $failures = array_filter([$failure->getPrevious(), ...$arguments], static fn (mixed $argument): bool => $argument instanceof Throwable);
+        $others = array_filter($arguments, static fn (mixed $argument): bool => !$argument instanceof Throwable);
+
+        return print_r($others, true).implode('', array_map($this->argumentsShownBy(...), $failures));
     }
 
     private function engineAnswering(string $body, int $status = 200): DockerEngine

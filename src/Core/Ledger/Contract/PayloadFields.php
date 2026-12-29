@@ -49,6 +49,17 @@ final readonly class PayloadFields
         return new self(is_array($value) ? array_filter($value, is_string(...), ARRAY_FILTER_USE_KEY) : []);
     }
 
+    // An entry that is not an object keeps its place without fields, because a reader that counts the entries must notice it.
+    /**
+     * @return list<self>
+     */
+    public function each(string $field): array
+    {
+        $value = $this->fields[$field] ?? null;
+
+        return is_array($value) && array_is_list($value) ? array_map(static fn (mixed $entry): self => new self(is_array($entry) ? array_filter($entry, is_string(...), ARRAY_FILTER_USE_KEY) : []), $value) : [];
+    }
+
     // Unlike lacks(), a field written as null is present, because some rows tell an explicit null apart from a field written before it existed.
     public function has(string $field): bool
     {

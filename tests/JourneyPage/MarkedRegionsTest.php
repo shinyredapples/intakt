@@ -19,7 +19,18 @@ final class MarkedRegionsTest extends TestCase
     {
         $page = new MarkedRegions()->replaced(self::PAGE, [new PageRegion('glance', 'new')]);
 
-        self::assertSame(str_replace("\nold\n", "\nnew\n", self::PAGE), $page);
+        self::assertSame(str_replace("\nold\n", "\n\nnew\n", self::PAGE), $page);
+    }
+
+    // Because kramdown, which builds the published site, takes a table directly under a comment for a paragraph.
+    public function testATableStandsAfterAnEmptyLineAndARerunAddsNoSecondOne(): void
+    {
+        $regions = [new PageRegion('glance', "| A | B |\n|---|---|\n| 1 | 2 |")];
+
+        $page = new MarkedRegions()->replaced(self::PAGE, $regions);
+
+        self::assertStringContainsString("<!-- journey:begin glance -->\n\n| A | B |\n", $page);
+        self::assertSame($page, new MarkedRegions()->replaced($page, $regions));
     }
 
     public function testAPageWithoutTheMarkersOfARegionIsRefused(): void

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
-use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewRoundRecovery;
 use Intakt\Core\Review\Domain\ReviewerState;
@@ -107,17 +106,10 @@ final readonly class RecoverReviewRound implements ReviewRoundRecovery
     {
         $unfinished = match ($reviewer->state()) {
             ReviewerState::Queued => true,
-            ReviewerState::Running => $reviewer->holdHasEnded() || !$this->isHeld($reviewer),
+            ReviewerState::Running => !$reviewer->isHeldAt($this->clock->now()),
             ReviewerState::Interrupted, ReviewerState::Verdict, ReviewerState::Failed, ReviewerState::Blocked => false,
         };
 
         return $unfinished && !$this->queued->holdsOneFor($reviewer->id()->toRfc4122());
-    }
-
-    private function isHeld(RoundReviewer $reviewer): bool
-    {
-        $until = $reviewer->heldUntil();
-
-        return $until instanceof DateTimeImmutable && $until > $this->clock->now();
     }
 }

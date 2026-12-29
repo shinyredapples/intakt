@@ -58,13 +58,13 @@ h2 { font-size: clamp(30px, 6vw, 48px); line-height: 1.08; font-weight: 600; let
 h3 { font-size: 23px; line-height: 1.2; font-weight: 600; }
 p { margin: 0; }
 .bar, .stage { background: var(--stage); color: var(--stage-ink); }
-.bar .top { display: flex; align-items: center; gap: 12px; padding: 14px 0; }
+/* On a phone the logo, the page links and the theme button do not fit one row, so the bar wraps instead of hiding a link. */
+.bar .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 14px 0; }
 .bar .top .logo { display: flex; }
 .bar .top .logo img { height: 34px; width: auto; }
-.bar nav { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.bar nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .bar nav a { color: var(--stage-ink); text-decoration: none; font-weight: 600; padding: 10px; border-radius: var(--r-btn); }
 .bar nav a:hover { background: var(--stage-hover); }
-.bar nav .opt { display: none; }
 .bar .theme { background: transparent; border-color: var(--stage-line); color: var(--stage-ink); }
 [data-theme="dark"] :is(.bar, .stage) :focus-visible { outline-color: var(--amber); }
 .btn { display: inline-flex; align-items: center; min-height: 50px; padding: 0 22px; border-radius: var(--r-round); font-weight: 700; text-decoration: none; }
@@ -78,5 +78,4 @@ footer :focus-visible { outline-color: var(--stage-ink); }
 [data-theme="dark"] footer :focus-visible { outline-color: var(--amber); }
 @media (min-width: 760px) {
   .wrap { padding: 0 32px; }
-  .bar nav .opt { display: inline-flex; }
 }

@@ -30,7 +30,7 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
-use Intakt\Tests\Core\Build\ScriptedJobRunner;
+use Intakt\Tests\Core\Build\ScriptedCliJobRunner;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -71,7 +71,7 @@ final class ToolTimeLimitConfigTest extends KernelTestCase
         });
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
-        self::getContainer()->set(ScriptedJobRunner::class, $runner);
+        self::getContainer()->set(ScriptedCliJobRunner::class, $runner);
         self::getContainer()->set(TierResolver::class, $tiers);
         $folder = sys_get_temp_dir().'/'.uniqid('intakt-tool-limit-', true);
         new Filesystem()->mkdir($folder.'/clone');

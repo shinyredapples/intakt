@@ -35,3 +35,4 @@ Checked on 2026-11-03, refreshed on 2026-11-06.
 - **Intakt lock (2026-12-01):** still passes. `php bin/console intakt:upstream:run` at `symfony/messenger` v8.2.0, PHP 8.5.13: `passes       messenger-consume-ignores-early-sigterm`.
 - **Decision:** `filed as pull request` https://github.com/symfony/symfony/pull/67912, merged into 6.4 on 2026-11-06, released in v8.2.0-BETA2 (recorded 2026-11-20).
 - **Status:** `filed as pull request` symfony/symfony#67912, merged into 6.4 on 2026-11-06, released in v8.2.0-BETA2 (recorded 2026-11-20): nothing more to file; `ISSUE.md` was removed. Checked 2026-11-22: still merged and in v8.2.0-BETA2, nothing more to watch.
+- **State on 2026-12-07:** `symfony/symfony#67912` merged on 2026-11-06 (GitHub REST API, #5873). The release is already recorded above.

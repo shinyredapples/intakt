@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobServices;
+use SensitiveParameter;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -40,8 +41,8 @@ final readonly class DockerEngine
     /**
      * @param array<string, mixed> $definition
      */
-    // Labeled with the install here, where every job container and proxy is made, so none can miss the label the sweeps select by.
-    public function create(string $name, array $definition): string
+    // Labeled with the install here, where every job container and proxy is made, so none can miss the label the sweeps select by; kept out of traces, because a proxy's definition may hold a login.
+    public function create(string $name, #[SensitiveParameter] array $definition): string
     {
         $definition['Labels'] = $this->install->labels()->onto(is_array($definition['Labels'] ?? null) ? $definition['Labels'] : []);
         $answer = $this->send('POST', 'containers/create', ['query' => ['name' => $name], 'json' => $definition])->accepting(201);
@@ -85,6 +86,13 @@ final readonly class DockerEngine
         }
 
         return $this->holdsAnExitCode($body);
+    }
+
+    public function hasImage(string $image, ?float $withinSeconds = null): bool
+    {
+        $limit = null === $withinSeconds ? [] : ['timeout' => $withinSeconds, 'max_duration' => $withinSeconds];
+
+        return $this->send('GET', sprintf('images/%s/json', rawurlencode($image)), $limit)->acceptedAs(200, 404);
     }
 
     // Checked against the engine's id format, because the id is used as an image reference and as a cache key.
@@ -204,7 +212,7 @@ final readonly class DockerEngine
 
             return new EngineAnswer($path, $response->getStatusCode(), $this->headOf($response, $bytes))->demultiplexedHead(200);
         } catch (TransportExceptionInterface $failure) {
-            throw DockerEngineFailed::unreachable($this->socket, $failure);
+            throw DockerEngineFailed::unreachable($this->socket, $failure->getMessage());
         }
     }
 
@@ -291,14 +299,14 @@ final readonly class DockerEngine
     /**
      * @param array<string, mixed> $options
      */
-    private function send(string $method, string $path, array $options = []): EngineAnswer
+    private function send(string $method, string $path, #[SensitiveParameter] array $options = []): EngineAnswer
     {
         try {
             $response = $this->request($method, $path, $options);
 
             return new EngineAnswer($path, $response->getStatusCode(), $response->getContent(false));
         } catch (TransportExceptionInterface $failure) {
-            throw DockerEngineFailed::unreachable($this->socket, $failure);
+            throw DockerEngineFailed::unreachable($this->socket, $failure->getMessage());
         }
     }
 
@@ -315,7 +323,7 @@ final readonly class DockerEngine
      * @param array<string, mixed> $options
      */
     // Checked first, because without the socket file the curl client reads bindto as a network interface and reports that instead.
-    private function request(string $method, string $path, array $options): ResponseInterface
+    private function request(string $method, string $path, #[SensitiveParameter] array $options): ResponseInterface
     {
         if (!file_exists($this->socket)) {
             throw DockerEngineFailed::noSocket($this->socket);

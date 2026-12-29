@@ -1,6 +1,6 @@
 # 2. The first five minutes
 
-*Chapter 2 of 9 in [the Intakt user guide](README.md).*
+*Chapter 2 of 11 in [the Intakt user guide](README.md).*
 
 ## Before you trust it, watch it
 

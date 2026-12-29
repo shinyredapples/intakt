@@ -1,0 +1,3 @@
+## Symfony components
+
+| Messenger message queued with a size hand-over | a head past the review size limit is handed over, recorded and its answer queued on the Doctrine transport in one transaction, so a hand-over that rolls back publishes nothing; a worker then posts one comment and the `intakt/review` status `error`, a retry posts only what is missing, and the watcher's pass queues the same message again for a hand-over whose answer the pull request does not show | done | #5933, #5939, `src/Core/Lanes/UseCase/QueuePushedHead/SizePushedHead.php`, `src/Core/Review/UseCase/PublishVerdict/PublishSizeHandOverHandler.php`, `src/Core/Review/UseCase/PublishVerdict/RecoverSizeHandOver.php` |

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\HandBack\UseCase\RunCheckJob;
 
-use Intakt\Core\HandBack\Contract\CheckJob;
 use Intakt\Core\HandBack\Contract\HandBackNotChecked;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotLease;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshots;
@@ -33,21 +32,21 @@ final readonly class CheckDependencies
      * @throws JobEventNotRecorded
      */
     #[NoDiscard('the lease pins the snapshot and must be released')]
-    public function leaseFor(CheckJob $job, string $repository, string $head): ?CheckSnapshot
+    public function leaseFor(CheckedHead $head): ?CheckSnapshot
     {
-        $step = $this->gate->dependencyStep($job->configuredCommand);
+        $step = $this->gate->dependencyStep($head->configuredCommand);
 
         if (!$step instanceof DependencyStep) {
             return null;
         }
 
-        $files = $this->lockFiles->of($repository, $head, $step->lockFiles);
+        $files = $this->lockFiles->of($head->repository, $head->commit, $step->lockFiles);
 
         if (null === $files) {
             return null;
         }
 
-        $platform = $this->jobs->platformIn($job->image, $step, $head);
+        $platform = $this->jobs->platformIn($head->image, $step, $head->commit);
 
         if (null === $platform) {
             return null;
@@ -61,7 +60,7 @@ final readonly class CheckDependencies
             return null;
         }
 
-        $lease = $saved ?? $this->leaseOfANewInstall($inputs, $step, $job->image);
+        $lease = $saved ?? $this->leaseOfANewInstall($inputs, $step, $head->image);
 
         return $lease instanceof DependencySnapshotLease ? new CheckSnapshot($lease, $step, $files, $platform) : null;
     }

@@ -77,9 +77,17 @@ final readonly class CheckLandingSlotsHandler
         }
 
         try {
-            $this->release($holder, LandingRelease::JobDied);
+            $this->slots->inTurnOf($holder->project, fn (): bool => $this->stillMarksItsJobStarted($holder) && $this->turns->releaseTurn($holder, LandingRelease::JobDied));
         } finally {
             $lock->release();
         }
+    }
+
+    // Read again under the slot lock, because a job that finished after the first read cleared its mark and freed its lock, and a turn that waits for its prepared merge must stay.
+    private function stillMarksItsJobStarted(LandingSlot $read): bool
+    {
+        $holder = $this->slots->holderOf($read->project);
+
+        return $holder?->turn === $read->turn && $holder->jobStartedAt instanceof DateTimeImmutable;
     }
 }

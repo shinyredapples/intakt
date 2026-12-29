@@ -22,4 +22,11 @@ final readonly class Usage
     {
         return array_sum(array_map(static fn (TokenUsage $row): int => $row->reserved, $this->rows));
     }
+
+    public function period(): string
+    {
+        $days = array_map(static fn (TokenUsage $row): string => $row->day->format('Y-m-d'), $this->rows);
+
+        return [] === $days ? 'no day' : min($days).' to '.max($days);
+    }
 }

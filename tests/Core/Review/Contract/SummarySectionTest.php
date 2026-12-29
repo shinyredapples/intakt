@@ -161,6 +161,20 @@ final class SummarySectionTest extends TestCase
         self::assertTrue($this->changed($before, str_replace('Old.', 'New.', $before)));
     }
 
+    public function testAPageOfTooManyLinesToReadCountsWithAnyChangeOnEitherSideAndNotWithoutOne(): void
+    {
+        $long = str_repeat("a\n", 250_001);
+
+        self::assertSame([true, true, false], [$this->changed($long, $long.'b'), $this->changed('', $long), $this->changed($long, $long)]);
+    }
+
+    public function testAPageOfTheMostLinesReadIsStillComparedByItsSummary(): void
+    {
+        $long = str_repeat("a\n", 250_000);
+
+        self::assertFalse($this->changed($long, $long.'b'));
+    }
+
     private function changed(string $before, string $after): bool
     {
         return new SummarySection()->changedBetween($before, $after);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\BuildRows;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -12,6 +13,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
 // Counted from the accepted decisions alone, because a refusal starts no run; every row about a listed pull request carries its subjectOf() as subject, so a count reads only that pull request's rows, and the decoded fields still decide.
@@ -35,7 +37,7 @@ final readonly class ReworkRuns
         foreach ($this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, self::subjectOf($change)) as $recorded) {
             $counted = PayloadFields::of($recorded)->text('change');
 
-            if (null !== $counted && ChangeAddress::sameChange($counted, $change->id->value)) {
+            if (null !== $counted && ChangeAddress::sameChange($counted, $change->id->value) && BuildRows::isSendBack($recorded)) {
                 ++$runs;
             }
         }
@@ -49,7 +51,7 @@ final readonly class ReworkRuns
     // With the release the run spends, so that release lets no later run merge main.
     public function recordAccepted(ReworkRequest $request, OpenChange $change, ReworkDecision $accepted): void
     {
-        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $accepted->run, ...(null === $accepted->release ? [] : ['release' => $accepted->release])]);
+        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $accepted->run, ...(null === $accepted->release ? [] : ['release' => $accepted->release]), ...($accepted->blockerMerge instanceof CommitId ? ['blocker_merge' => $accepted->blockerMerge->hash] : [])]);
     }
 
     /**

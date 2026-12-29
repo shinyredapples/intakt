@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
+use Intakt\Core\Review\Contract\BootHandOverRecovery;
 use Intakt\Core\Review\Contract\ReviewCycleRecovery;
 use Intakt\Core\Review\Contract\ReviewRoundRecovery;
+use Intakt\Core\Review\Contract\SizeHandOverRecovery;
 use Intakt\Core\Review\Contract\VerdictPublicationRecovery;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -14,7 +16,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-// Every pass, not only one whose heads changed, because a write skipped on a busy lock or a read that failed is repaired only by a later pass over the same listing; the owner's approval of a head is read in the same pass, because it is posted as a comment that changes no head.
+// Every pass, not only one whose heads changed, because a write skipped on a busy lock or a read that failed is repaired only by a later pass over the same listing; the owner's decision on a head is read in the same pass, because it is a comment or a review that changes no head.
 final readonly class StatusMirrors
 {
     public function __construct(
@@ -23,6 +25,8 @@ final readonly class StatusMirrors
         private RoundStatusMirror $mirror,
         private OwnerApprovedHeads $approvals,
         private ReviewCycleRecovery $recovery,
+        private SizeHandOverRecovery $sizeRecovery,
+        private BootHandOverRecovery $bootRecovery,
         private VerdictPublicationRecovery $publication,
         private ReviewRoundRecovery $roundRecovery,
         private LoggerInterface $logger,
@@ -77,27 +81,32 @@ final readonly class StatusMirrors
         }
     }
 
-    // The label and the owner's approval apart, so a forge read of the approval that fails costs the label nothing, and the other way round. The approval first, so the label written after it already shows the status moving on, at the same head and in the same pass.
+    // The label and the owner's decision apart, so a forge read of the decision that fails costs the label nothing, and the other way round. The decision first, so the label written after it already shows the status moving on, at the same head and in the same pass.
     private function reconcileOne(string $project, OpenChange $change): ?Throwable
     {
-        $approval = $this->recordOwnerApprovalOf($project, $change);
+        $decision = $this->recordOwnerDecisionOf($project, $change);
         $label = $this->reconcileLabelOf($project, $change);
         $recovery = $this->recoverHandOverOf($project, $change);
+        $size = $this->recoverSizeHandOverOf($project, $change);
+        $boot = $this->recoverBootHandOverOf($project, $change);
         $verdict = $this->recoverVerdictOf($project, $change);
         $round = $this->recoverRoundOf($project, $change);
 
-        return $approval ?? $label ?? $recovery ?? $verdict ?? $round;
+        return $decision ?? $label ?? $recovery ?? $size ?? $boot ?? $verdict ?? $round;
     }
 
-    private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
+    private function recordOwnerDecisionOf(string $project, OpenChange $change): ?Throwable
     {
         try {
-            $this->approvals->recordFor($project, $change);
+            if ($this->approvals->recordFor($project, $change)) {
+                // After the decision is recorded, because a hand-over to landing that sees this mark takes the ledger's answer as the owner's.
+                $this->find->markOwnerRead($project, $change);
+            }
 
             return null;
-            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the approval again.
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the decision again.
         } catch (Throwable $failure) {
-            $this->logger->error('The owner approval of {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->error('The owner decision on {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }
@@ -129,6 +138,36 @@ final readonly class StatusMirrors
             // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
         } catch (Throwable $failure) {
             $this->logger->error('The review cycle hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // Apart from the cycle hand-over, because a failed read of one answer must not keep the other from being caught up.
+    private function recoverSizeHandOverOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->sizeRecovery->recoverFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The size hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // Apart from the other hand-overs, because this is the only step that puts a failed boot's reason on the pull request, so no other step's failure may skip it.
+    private function recoverBootHandOverOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->bootRecovery->recoverFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The failed boot hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

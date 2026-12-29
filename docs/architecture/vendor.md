@@ -22,7 +22,7 @@ A `claude_code` or `codex` review for which no review server access can be issue
 
 `retriedOnce()` runs a review once more with more room after a Platform `MaxOutputTokensException` or a `VerdictUnreadable`: the stopped call is left `unsettled` with that class (an unreadable answer is `settled` with its tokens, because the call ended with an answer), and the review runs once more with a new reservation, twice the tier's output limit and a new conversation id from the same `ClockInterface`.
 
-When that call is stopped or unreadable too, the exception propagates and the reviewer ends `failed` (see [Review flow](review-flow.md)), shown as "stopped at its output limit" or "the reviewer's answer could not be read as a verdict" by `FailureInWords` (the latter followed by its reason when the reason is key-safe).
+When that call is stopped or unreadable too, the exception propagates and the reviewer ends `failed` (see [Review flow](review-flow.md)), shown as "stopped at its output limit" or "the reviewer's answer could not be read as a verdict" by `FailureInWords` (the latter followed by its key-safe reason, or by a fixed stage when the reason could quote the model, see [What an unreadable answer records](review-flow.md#what-an-unreadable-answer-records)).
 
 A review whose verdict is `changes` or `blocked` with no finding (`Verdict::withholdsApprovalWithoutFinding()`) is not a valid verdict: its call is settled, `ChangesWithoutFindings` is thrown, and `retriedOnce()` runs the review once more with a new reservation and a new conversation id at the same output limit, the conversation marked `askedToNameFindings` so the prompt shows the reviewer an example finding and asks it to name its findings or approve.
 
@@ -58,6 +58,8 @@ Each round is read once (`UsageLedger` collects the usages and the failures in o
 
 A ledger that refuses an append throws `Plugin/Vendor/Contract/UsageNotRecorded` (declared on `Vendor::review`) after logging the row at error level: a refused `started` row stops the call before it is sent, a refused `settled` row fails the call instead of returning the verdict, and a refused `unsettled` row keeps the call's exception as the previous one.
 
+When a database lock ends `review` before any model was asked, it throws `Plugin/Vendor/Contract/LockedBeforeTheCall` instead, also for a row the lock refused, and the reviewer starts again ([Review rounds](review-rounds.md), Lock inside the vendor's review).
+
 Provider limits are typed errors, never read from a model's text (the Codex CLI's own error messages are turned into them before, see [AI providers](ai-providers.md)).
 
 `SymfonyAiVendor` turns a Platform `RateLimitExceededException` into `Plugin/Vendor/Contract/ProviderRateLimited`, carrying `retryAfterSeconds` from `getRetryAfter()` (null when the provider sent none, a negative value clamped to zero so the reset is never in the past, a value above one day clamped to 86400 seconds so the reset stays meaningful) and `resetsAt($now)` (the caller passes its clock's moment, null without a reset).
@@ -70,6 +72,8 @@ The semaphore's key is `VendorAccountLimit::semaphoreKey(<provider>)` (`vendor-a
 
 `SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
 
+A `ReviewJobFailed` with an account error is turned into the same exceptions by that error (`TypedProviderFailure`), once the job's usage is settled; without one it is thrown as it is ([Review job](review-job.md#account-errors-of-a-job)).
+
 The substitute is the chosen model and its provider when `ResolvedModel::isTheSameModelAs()` says it is not the tier's own model (`TierResolver::configured()`; another model on the tier's own provider counts, a pinned fallback of the same model does not, so a disabled own provider counts too), never read from text.
 
 The fallback pair is read from the same chosen model, by `ResolvedModel::isPinnedFallbackOf()`, the rule `TierPlatform` ranks pinned fallbacks by: the same model naming another router provider than the configured one (an unpinned alias, a routing policy such as `:fastest` or the own pin with other `?options` is none). It is set only on a verdict the model gave, never on a review blocked by a cut stream, whose evidence already names the call.
@@ -80,17 +84,19 @@ A `claude_code` call in a [review job](review-job.md) has no review server: its 
 
 A call with that server counts only when one of the attempt's rounds also reports a completed read through it (`Core/Ai/Contract/ReviewServerReads`, see [AI providers](ai-providers.md)); otherwise it is `Verdict::unreadApproval()`. The `Vendor` service is `AccountLimitedVendor`, which wraps `SymfonyAiVendor` (in the test environment it is the journeys' `ScriptedJourneyVendor`, which answers as `JourneyVendor` unless a process has a script directory and then is `SymfonyAiVendor` itself, see [Journeys](journeys.md); tests of these classes build them directly).
 
+When the chosen model is a substitute and `ReviewRequest::$substitution` is `Substitution::NotYet`, `SymfonyAiVendor` throws `SubstituteRequired` before it reserves usage or calls a model; the round decides whether to ask again ([A substitute's turn](review-rounds.md)).
+
 When a tier has substitutes (`TierResolver::hasSubstitutes()`, asked first, so a disabled own provider is never resolved), it throws `VendorAccountOut` for `ProviderRateLimited`, `ProviderFailedTransiently` and `ProviderRejectedTheKey` even when every account of the provider is out, so a review cut off before its first answer delta starts again from the beginning, in a new conversation, on whichever provider `answering()` chooses then, or ends in `NoProviderLeft`.
 
 A carried wait that no store holds is thrown as `ProviderRateLimited` with that wait instead (see "Pinned provider cooldowns" in [AI providers](ai-providers.md)).
 
-Without substitutes, a `ProviderRejectedTheKey` throws `VendorAccountOut` only when its previous exception is `Core/Ai/Contract/KeyRejected`, which `AccountFailoverPlatform` throws while another account of the provider is free.
+Without substitutes, a `ProviderRejectedTheKey` throws `VendorAccountOut` only when its previous exception is `Core/Ai/Contract/KeyRejected`, which `AccountFailoverPlatform` throws, and `CodexCliAccountErrors` gives for a review job, while another account of the provider is free.
 
 Any other rejection (`EveryKeyRejected`, or the provider's own, also on a provider not listed under `accounts:`, which has its one `default` account) is rethrown and ends the reviewer as `failed`, because only `KeyRejected` proves that another account is free and a cooldown reading is not that proof, so a rejected key is never called again at once.
 
-When the call fails with `ProviderRateLimited` or `ProviderFailedTransiently`, the failing account is cooling down by then, and `AccountLimitedVendor` uses the wait of an `EveryAccountCoolingDown` in the cause chain. Only when the chain carries none does it ask `TierInvoker::secondsUntilFree()` for the tier's own model (the account windows and the router provider it pins), where zero means an account can serve the model, and it throws `Plugin/Vendor/Contract/VendorAccountOut` (declared on `Vendor::review`).
+When the call fails with `ProviderRateLimited` or `ProviderFailedTransiently`, the failing account is cooling down by then, and `AccountLimitedVendor` uses the wait of an `EveryAccountCoolingDown` in the cause chain. Only when the chain carries none does it ask `TierInvoker::secondsUntilFree()` for the tier's own model (the account windows and the router provider it pins), without the account a catch-up retry leaves out, where zero means an account can serve the model, and it throws `Plugin/Vendor/Contract/VendorAccountOut` (declared on `Vendor::review`).
 
-Otherwise both are thrown as `ProviderRateLimited` with that wait (until the first account is free, not the failed account's own reset), so the handler hands the reviewer back to wait out the shared cooldown instead of recording a failure.
+Otherwise both are thrown as `ProviderRateLimited` with that wait (until the first account the call may go to is free, not the failed account's own reset), so the handler hands the reviewer back to wait out the shared cooldown instead of recording a failure.
 
 A call whose accounts all failed with a limit while an account is free again carries a wait too, instead of the failover's generic error counting as a failure (see "Cooldowns and failover" in [AI providers](ai-providers.md)): one second when the free account is one the call never sent to, so the reviewer is handed back for a second and the retry reaches that account.
 
@@ -119,6 +125,8 @@ The sizing call is not a method of `Vendor`: `SizingVendor::size(SizingRequest)`
 ### Token figures
 
 `TokenUsageRow::figures()` turns one usage entry into a `TokenFigures` (`Plugin/SymfonyAiVendor/Contract/`): `prompt`, `cacheRead`, `cacheWrite`, `cached`, `completion`, and `total()`, always `prompt + completion`, never the vendor's `total` (Anthropic reports none, so a total read from the vendor was 0). `prompt` holds every input token, cached ones included, but the vendors count them differently, so the rule follows the provider the entry's `account` key names (`Account::providerOfKey()`, the part before the dot of `Account::key()`): for a provider whose `Provider::countsCacheApartFromPrompt()` is true (`anthropic` and `claude_code`, whose `input_tokens` leaves the cache out) `prompt` is the vendor's prompt plus `cache_read` and `cache_creation`, shown as `cacheRead` and `cacheWrite`, plus the part of the combined `cached` beyond those two (never below 0), shown as `cached`: all of it when only the combined figure is reported (the Claude Code bridge adds the two up), none when it equals their sum (the Anthropic bridge). For any other provider (`openai`, `openai_compatible` and `codex` count cached tokens within the prompt) and for an entry without an account key or with an unknown provider, `prompt` is the vendor's prompt as reported, `cacheRead` is `cache_read`, else `cached`, and `cacheWrite` is `cache_creation`. A figure the vendor did not report counts as 0 in the token figures; a round's cost does not price an entry without `prompt` as 0 but shows it as unknown (see [Round cost](round-cost.md)). `RoundLedgerReading::tokensOf()` (the console's `intakt:review`) and the dashboard's `LedgerTokens` both add up these figures, so they show the same numbers for a round (`tests/Plugin/SymfonyAiVendor/Contract/TokenUsageRowTest.php` feeds recorded usage answers through the Anthropic, Claude Code and Generic bridges' extractors).
+
+`TokenUsageRow::cacheBesidePrompt()` gives only the cache figures the vendor's prompt leaves out, all 0 where the prompt holds them. The [task report](task-report.md) adds them to the prompt and completion itself, so a sum past PHP's largest integer becomes a minimum.
 
 ### Verdict step
 

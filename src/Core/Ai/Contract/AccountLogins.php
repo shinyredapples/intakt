@@ -8,13 +8,13 @@ use Symfony\AI\Platform\Exception\AuthenticationException;
 
 interface AccountLogins
 {
-    // The free account the ranking by measured room puts first, because a call in the app's own process takes it too.
+    // The free account the ranking by measured room puts first, because a call in the app's own process takes it too; never $except, the key of an account a review may not run on (AccountChoice) or a build just met the limit of.
     /**
      * @throws EveryAccountCoolingDown
      * @throws EveryKeyRejected
      * @throws NoAccountEnabled
      */
-    public function claudeCode(): AccountLogin;
+    public function claudeCode(?string $except = null): AccountLogin;
 
     // Picked as claudeCode() picks, among the enabled accounts with a kept login; its token is the account's whole auth.json, refreshed and copied as for a call in the app's own process, so a job never refreshes it. A refused refresh is thrown as the AuthenticationException, because the account is out then.
     /**
@@ -23,7 +23,7 @@ interface AccountLogins
      * @throws NoAccountEnabled
      * @throws AuthenticationException
      */
-    public function codex(): AccountLogin;
+    public function codex(?string $except = null): AccountLogin;
 
     // The same account's kept login, refreshed under its lock whatever its age, because the backend called the access token of the copy expired before the age rule made it due; the kept login as it is when another caller refreshed it since the copy was handed over. A refused refresh is thrown as codex() throws it.
     /**

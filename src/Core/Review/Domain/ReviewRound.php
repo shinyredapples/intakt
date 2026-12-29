@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\IdentityField;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewerNames;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictStanding;
@@ -28,6 +29,9 @@ final class ReviewRound implements HasPlace
 {
     // The pauses after a verdict that is not published, in minutes: the original publication's, then each retry's; the last one repeats, because a verdict is retried until it is published or its head is superseded.
     private const array RETRY_PAUSES = [5, 15, 45, 60];
+
+    // A count no claim reaches, because a round whose approval a later withdrawal of its head ended has nothing left to publish.
+    private const int RETRIES_ENDED = -1;
 
     // The properties are not readonly because the lazy proxy a reviewer holds for its round sets them again when it loads. The reviewers are ordered by id, the panel order the ids are handed out in, because an engine returns unordered rows as it keeps them, and PostgreSQL moves a row it updates, so repeated rounds listed their reviewers differently.
     /** @var Collection<int, RoundReviewer> */
@@ -134,11 +138,7 @@ final class ReviewRound implements HasPlace
     // Null for an identity that cannot be read, as sharesHeadWith() reads it as no shared head.
     public function headHash(): ?string
     {
-        try {
-            return $this->identity()->commits->head->hash;
-        } catch (RecordedIdentityMalformed) {
-            return null;
-        }
+        return VerdictIdentity::headHashOfRecorded($this->identity);
     }
 
     public function hasStaleVerdicts(): bool
@@ -158,9 +158,17 @@ final class ReviewRound implements HasPlace
         $this->publicationRetryAt = $this->afterPause($now, 0);
     }
 
+    public function endPublicationRetries(): void
+    {
+        $this->publicationRetries = self::RETRIES_ENDED;
+    }
+
+    // Due again once the round itself is marked stale, because its own withdrawal is still to be published.
     public function publicationRetryIsDue(DateTimeImmutable $now): bool
     {
-        return !$this->publicationRetryAt instanceof DateTimeImmutable || $this->publicationRetryAt <= $now;
+        $ended = self::RETRIES_ENDED === $this->publicationRetries && !$this->verdictsStale;
+
+        return !$ended && (!$this->publicationRetryAt instanceof DateTimeImmutable || $this->publicationRetryAt <= $now);
     }
 
     // The next deadline is set when the retry is queued, so a worker that dies with it still leaves a later one stored.
@@ -305,6 +313,11 @@ final class ReviewRound implements HasPlace
         return array_all($this->reviewers(), static fn (RoundReviewer $reviewer): bool => $reviewer->isFinished());
     }
 
+    public function endedWithReplacedHead(): bool
+    {
+        return array_any($this->reviewers(), static fn (RoundReviewer $reviewer): bool => $reviewer->endedWithReplacedHead());
+    }
+
     // A stopped reviewer ends with a verdict, so only the ledger knows it was stopped, and the caller names it.
     /**
      * @param list<string> $stopped
@@ -326,7 +339,7 @@ final class ReviewRound implements HasPlace
             }
         }
 
-        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started);
+        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started, waitingOn: $this->unfinishedReviewers());
     }
 
     public function state(): RoundState
@@ -349,5 +362,12 @@ final class ReviewRound implements HasPlace
         $minutes = self::RETRY_PAUSES[min($attempt, count(self::RETRY_PAUSES) - 1)];
 
         return $now->modify(sprintf('+%d minutes', $minutes));
+    }
+
+    private function unfinishedReviewers(): ReviewerNames
+    {
+        $unfinished = array_filter($this->reviewers(), static fn (RoundReviewer $reviewer): bool => !$reviewer->isFinished());
+
+        return new ReviewerNames(...array_map(static fn (RoundReviewer $reviewer): string => $reviewer->roleName(), array_values($unfinished)));
     }
 }

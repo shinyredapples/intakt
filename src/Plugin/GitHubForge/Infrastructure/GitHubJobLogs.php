@@ -18,7 +18,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Uri\Rfc3986\Uri;
 
-// Inside the plugin: the only caller is `GitHubCiExcerpt`, which redacts the selected lines together as one text, so no caller gets a raw log.
+// Inside the plugin, so no raw log leaves it: `GitHubCiExcerpt` redacts the lines it selects together as one text, `GitHubCiGateEvidence` hands out gate names and `GitHubCheckTestReports` test paths and times.
 final readonly class GitHubJobLogs
 {
     public const int MOST_BYTES = 8 * 1024 * 1024;

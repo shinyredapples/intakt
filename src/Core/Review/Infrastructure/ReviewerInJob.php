@@ -59,10 +59,22 @@ final readonly class ReviewerInJob implements JobReviewer
     #[Override]
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
     {
+        $answer = $this->answeredInAJob($request, $job, $model);
+        // Only for a job that gave a result, because a review that throws may have asked no account, and a retry kept off that account could wait for good; so a runner that fails after the job started names none either.
+        $request->accounts?->sentTo($answer->account);
+
+        return $answer;
+    }
+
+    /**
+     * @throws ReviewJobFailure
+     */
+    private function answeredInAJob(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
+    {
         // The account the call runs on, never another's, because its usage is settled on that account; none for an API-key provider, because the review job refuses it for want of a CLI.
         $login = match ($model->provider) {
-            Provider::ClaudeCode => $this->logins->claudeCode(),
-            Provider::Codex => $this->logins->codex(),
+            Provider::ClaudeCode => $this->logins->claudeCode($request->accounts?->except),
+            Provider::Codex => $this->logins->codex($request->accounts?->except),
             default => null,
         };
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
@@ -136,7 +148,7 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // Once only, so a login whose fresh token the backend expires again fails the reviewer as any account error does.
+    // Once only, so a login whose fresh token the backend expires again ends the job as any account error does.
     /**
      * @return array{ReviewJobRequest, ReviewJobAnswer}
      *
@@ -153,7 +165,7 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // A refused refresh has taken the account out already, so the reviewer fails with what its expired job reported.
+    // A refused refresh has taken the account out already, so what the expired job reported is thrown with that rejection.
     /**
      * @throws ReviewJobFailure
      */
@@ -162,7 +174,7 @@ final readonly class ReviewerInJob implements JobReviewer
         try {
             return $this->logins->codexRefreshed($expired->login);
         } catch (AuthenticationException) {
-            throw $expired->failure;
+            throw $this->jobs->failureAfterARefusedRefresh($expired);
         }
     }
 

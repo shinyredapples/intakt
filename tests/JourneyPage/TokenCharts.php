@@ -7,12 +7,12 @@ namespace Intakt\Tests\JourneyPage;
 use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\FigureKind;
 
-// Only measured tokens are drawn, since adding estimated reservations would mix kinds; days and merges come from the usage file and its kept counts, so the charts change only with it.
+// Only measured tokens are drawn, since adding estimated reservations would mix kinds; days and merges come from the usage file and its kept counts, so the chart changes only with it.
 final readonly class TokenCharts
 {
     public const string PER_MERGE = 'tokens-per-merge';
-    public const string USAGE = "the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`";
-    public const string RESERVED = 'the reservations of steps that were killed before they reported usage, from the `reserved` field of `docs/journey/usage.jsonl` and never added to the measured tokens';
+    public const string USAGE = "the providers' usage answers in `docs/journey/usage.jsonl`";
+    public const string RESERVED = 'the reservations in the same file, never added to the measured tokens';
 
     /**
      * @param array<string, int> $mergesPerDay
@@ -21,77 +21,33 @@ final readonly class TokenCharts
      */
     public function charts(Usage $usage, array $mergesPerDay): array
     {
-        $days = new DayRange()->days(array_map(static fn (TokenUsage $row): DateTimeImmutable => $row->day, $usage->rows));
-
-        $measured = new FigureSource(FigureKind::Measured, self::USAGE);
-        $perMerge = new FigureSource(FigureKind::Measured, "the day's tokens from ".self::USAGE.', divided by the pull requests merged that day, counted from the GitHub API');
+        $recorded = array_map(static fn (TokenUsage $row): DateTimeImmutable => $row->day, $usage->rows);
+        $weeks = [] === $recorded ? [] : JourneyDates::weekEnds(min($recorded), max($recorded));
+        $perMerge = new FigureSource(FigureKind::Measured, "the week's tokens from ".self::USAGE.', divided by the counted merges of the same days');
 
         return [
-            new DailyChart('tokens-by-lane', 'Tokens per day by lane', ChartForm::StackedBars, $days, $this->byLane($usage, $days), $measured),
-            new DailyChart('tokens-by-account', 'Tokens per day by account', ChartForm::StackedBars, $days, $this->byAccount($usage, $days), $measured),
-            new DailyChart(self::PER_MERGE, 'Tokens per merged pull request', ChartForm::Line, $days, [$this->perMerge($usage, $mergesPerDay, $days)], $perMerge),
+            new DailyChart(self::PER_MERGE, 'Tokens per merged pull request, per week', ChartForm::Line, $weeks, [$this->perMerge($usage, $mergesPerDay, $weeks)], $perMerge),
         ];
     }
 
     /**
-     * @param list<DateTimeImmutable> $days
-     *
-     * @return list<ChartSeries>
+     * @param array<string, int>      $mergesPerDay
+     * @param list<DateTimeImmutable> $weeks
      */
-    private function byLane(Usage $usage, array $days): array
+    private function perMerge(Usage $usage, array $mergesPerDay, array $weeks): ChartSeries
     {
-        $series = [];
+        $tokensPerDay = $this->tokensPerDay($usage->rows);
+        $values = array_map(function (DateTimeImmutable $end) use ($tokensPerDay, $mergesPerDay): ?int {
+            $merges = $this->inWeekTo($end, $mergesPerDay);
 
-        foreach (UsageVendor::cases() as $vendor) {
-            foreach (UsageLane::cases() as $lane) {
-                $series[] = $this->series($vendor->label().', '.$lane->label(), array_filter($usage->rows, static fn (TokenUsage $row): bool => $row->vendor === $vendor && $row->lane === $lane), $days);
-            }
-        }
-
-        return array_values(array_filter($series));
-    }
-
-    /**
-     * @param list<DateTimeImmutable> $days
-     *
-     * @return list<ChartSeries>
-     */
-    private function byAccount(Usage $usage, array $days): array
-    {
-        $series = array_map(fn (UsageAccount $account): ?ChartSeries => $this->series($account->label(), array_filter($usage->rows, static fn (TokenUsage $row): bool => $row->account === $account), $days), UsageAccount::cases());
-
-        return array_values(array_filter($series));
-    }
-
-    /**
-     * @param array<string, int>      $merges
-     * @param list<DateTimeImmutable> $days
-     */
-    private function perMerge(Usage $usage, array $merges, array $days): ChartSeries
-    {
-        $tokens = $this->tokensPerDay($usage->rows);
-        $values = array_map(static fn (DateTimeImmutable $day): ?int => isset($merges[$day->format('Y-m-d')]) ? intdiv($tokens[$day->format('Y-m-d')] ?? 0, $merges[$day->format('Y-m-d')]) : null, $days);
+            return 0 === $merges ? null : intdiv($this->inWeekTo($end, $tokensPerDay), $merges);
+        }, $weeks);
 
         return new ChartSeries('Tokens per merge', $values);
     }
 
     /**
-     * @param array<int, TokenUsage>  $rows
-     * @param list<DateTimeImmutable> $days
-     */
-    private function series(string $label, array $rows, array $days): ?ChartSeries
-    {
-        if ([] === $rows) {
-            return null;
-        }
-
-        $tokens = $this->tokensPerDay($rows);
-
-        return new ChartSeries($label, array_map(static fn (DateTimeImmutable $day): int => $tokens[$day->format('Y-m-d')] ?? 0, $days));
-    }
-
-    /**
-     * @param array<int, TokenUsage> $rows
+     * @param list<TokenUsage> $rows
      *
      * @return array<string, int>
      */
@@ -104,5 +60,16 @@ final readonly class TokenCharts
         }
 
         return $tokens;
+    }
+
+    /**
+     * @param array<string, int> $perDay
+     */
+    private function inWeekTo(DateTimeImmutable $end, array $perDay): int
+    {
+        $monday = JourneyDates::monday($end)->format('Y-m-d');
+        $last = $end->format('Y-m-d');
+
+        return array_sum(array_filter($perDay, static fn (string $day): bool => $day >= $monday && $day <= $last, ARRAY_FILTER_USE_KEY));
     }
 }

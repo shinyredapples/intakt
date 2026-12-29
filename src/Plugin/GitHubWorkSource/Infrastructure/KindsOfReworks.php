@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
+use Intakt\Core\Build\Contract\OwedRework;
 use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -33,10 +34,10 @@ final readonly class KindsOfReworks
      */
     public function of(string $project, array $reworks): array
     {
-        return array_map(fn (BranchPullRequest $pull): OpenPullRequestWork => match (true) {
-            $this->sentBack->isSentBack($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt)) => OpenPullRequestWork::SentBackRework,
-            $this->conflicts->conflictsWithBase($project, $pull) => OpenPullRequestWork::MergeOfMain,
-            default => OpenPullRequestWork::Other,
+        return array_map(fn (BranchPullRequest $pull): OpenPullRequestWork => match ($this->sentBack->reworkOwedOn($project, new OpenChange(new ChangeId($pull->url), $pull->head, $pull->updatedAt))) {
+            OwedRework::SentBack => OpenPullRequestWork::SentBackRework,
+            OwedRework::MergeOfMain => OpenPullRequestWork::MergeOfMain,
+            null => $this->conflicts->conflictsWithBase($project, $pull) ? OpenPullRequestWork::MergeOfMain : OpenPullRequestWork::Other,
         }, $reworks);
     }
 }

@@ -35,6 +35,17 @@ final class ChangeAddressTest extends TestCase
         self::assertNull(ChangeAddress::pullRequestNumber('https://example.com/acme/widgets/pull/7'));
     }
 
+    public function testAGitHubPullRequestIsShortlyNamedByItsNumber(): void
+    {
+        self::assertSame('#7', ChangeAddress::shortName('HTTPS://GitHub.com/Acme/Widgets/pull/7/'));
+    }
+
+    public function testAnAddressThatIsNotAGitHubPullRequestIsShortlyNamedAsRecorded(): void
+    {
+        self::assertSame('Feat/Pull/7', ChangeAddress::shortName('Feat/Pull/7'));
+        self::assertSame('https://example.com/acme/widgets/pull/7', ChangeAddress::shortName('https://example.com/acme/widgets/pull/7'));
+    }
+
     public function testTheRepositoryOfAGitHubPullRequestAddressIsItsOwnerAndNameInLowerCase(): void
     {
         self::assertSame('acme/widgets', ChangeAddress::repository('HTTPS://GitHub.com/Acme/Widgets/pull/7/'));

@@ -5,6 +5,10 @@ Part 3 of #349 (plan task T67). Owner notices go through the `Plugin/Notifier` c
 ```mermaid
 flowchart LR
   ho[HandOverTask] --> n[Notices::send]
+  s[CheckBlockerStallsHandler] --> n
+  a[AdvisoryAlertsOfMain] --> n
+  c[GivenUpCatchUps] --> n
+  u[UnfiledCatchUpTasks] --> n
   t[intakt:notifier:test] --> n
   n -- not owner --> x[nothing pushed]
   n -- earlier attempt for the key --> x
@@ -58,8 +62,16 @@ A failed delivery, never an exception, comes from:
 - `HandOverTask` sends one `owner` notice after the comment and before `hand_over_completed`, with the hand-over's key as the state, item `#<issue>` and the message `Task #<issue> of <project> needs you: <cause>.` Right before the notice, it checks again that the hand-over is still the current one; a build step recorded since refuses it as superseded, without a push. See [Hand-overs](hand-overs.md).
   - A build step recorded after that last check and before the push can still leave one notice that is out of date, because a push to an outside service cannot be part of a ledger transaction. This window is accepted: the notice points to the dashboard, which shows the current state.
   - A run of a completed hand-over sends no notice, not even after a failed push, because a build step can land after its last check and the push would then announce an item that is gone.
+- `CheckBlockerStallsHandler` sends one `owner` notice per stalled head and hold, item `#<pull request>`, with the message `Blocker #<pull request> of <project> is held by <hold> <address>`. The hold reads `an open finding, <severity>: <title>`, `a missing approval` or `a red check`. The state is the head and the finding's id, or `missing_approval` or `red_check` and the head.
+
+  It calls `send()` on every check while the stall stands, so a check that died after it recorded the stall loses no notice; the key keeps it to one push. See [The Maintainer](maintainer.md#the-blocker-stall-check).
+- `AdvisoryAlertsOfMain` sends one `owner` notice per filed advisory blocker, item `#<issue>`, state `advisory_blocker`, with the message `Main of <project> has security advisories, and no build starts by itself. Blocker #<issue> waits for a repair: <address>`. See [The alert](maintainer.md#the-alert).
+- `GivenUpCatchUps` sends one `owner` notice per catch-up review that failed three times, item `#<pull request>`, state `catch_up_given_up <reviewer id>`, with the message `The catch-up review of merged pull request #<pull request> of <project> by <role> failed three times and is given up; the merge stands: <address>`. It calls `send()` on every `RunCatchUp` message, and the key keeps it to one push. See [Review rounds](review-rounds.md).
+- `UnfiledCatchUpTasks` sends one `owner` notice per catch-up rejection whose task a try an hour or more after the rejection could not file, item `#<pull request>`, state `catch_up_task_unfiled <run id>`. The message is `The task of the catch-up review of merged pull request #<pull request> of <project> by <role> was still not filed an hour or more after the review asked for changes; the merge stands: <address> Reason: <reason>`.
+
+  The reason is that of the rejection's newest `catch_up_task_unfiled` row. It calls `send()` on every `RunCatchUp` message for each rejection with such a row, also one settled since, and the key keeps it to one push. See [Review rounds](review-rounds.md).
 - `intakt:notifier:test` sends a test `owner` notice (project `intakt`, item `test notice`, a random UUID as state, so every run is new, also two runs within the same second) and prints `delivered through <notifier>` (exit 0), `not delivered through <notifier>: <reason>` (exit 1), or, when nothing was pushed, `not sent: another test notice is being sent right now, or the ledger did not record the attempt (see the log)` (exit 1).
 
 Outage notices (`Core/Budget`) and the watchdog's notices are not sent through it yet.
 
-Tests: `LedgerNoticesTest`, `HomeAssistantNotifierTest`, `TestNoticeCommandTest`, `HandOverTaskTest`.
+Tests: `LedgerNoticesTest`, `HomeAssistantNotifierTest`, `TestNoticeCommandTest`, `HandOverTaskTest`, `CheckBlockerStallsTest`, `AdvisoryAlertsOfMainTest`, `RunCatchUpHandlerTest`, `SubstitutedRoundLandsTest`.

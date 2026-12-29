@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Job\Infrastructure;
 
 use Closure;
+use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
@@ -48,8 +49,10 @@ final readonly class ContainerJobRunner implements JobRunner
     {
         $this->orphans->removeAll($spec->id);
         $directory = $this->outputs->prepare($spec->id);
-        $look = $watcher instanceof JobWatcher ? function (Closure $signal) use ($watcher, $directory): void {
-            $this->lookAt($watcher, $directory, $signal);
+        // One read for the looks and the end, so a look never refuses an output the end would hand back.
+        $output = fn (): JobOutput => $this->outputs->read($directory, $spec->optionalOutput);
+        $look = $watcher instanceof JobWatcher ? function (Closure $signal) use ($watcher, $output): void {
+            $this->lookAt($watcher, $output, $signal);
         } : null;
 
         try {
@@ -57,27 +60,31 @@ final readonly class ContainerJobRunner implements JobRunner
             $failedStartChecks = $this->recordStartCheck($spec, $ended);
             $this->ledger->jobEnded($spec->id, $ended->end);
 
-            return new JobResult($ended->end, $this->outputs->read($directory), $failedStartChecks, $ended->egressRefusals);
+            return new JobResult($ended->end, $output(), $failedStartChecks, $ended->egressRefusals, $ended->vendorLimit, $ended->loginRejected);
         } finally {
             $this->outputs->remove($spec->id);
         }
     }
 
     /**
-     * @param Closure(): bool $signal
+     * @param Closure(): JobOutput $output
+     * @param Closure(): bool      $signal
      */
-    private function lookAt(JobWatcher $watcher, string $directory, Closure $signal): void
+    private function lookAt(JobWatcher $watcher, Closure $output, Closure $signal): void
     {
-        if ($this->asks($watcher, $directory) && $signal()) {
+        if ($this->asks($watcher, $output) && $signal()) {
             $watcher->signalled();
         }
     }
 
     // A running job's output that the runner would refuse is still a look, because the job writes it and must not escape the watcher's clock that way; the refusal at its end still applies.
-    private function asks(JobWatcher $watcher, string $directory): bool
+    /**
+     * @param Closure(): JobOutput $output
+     */
+    private function asks(JobWatcher $watcher, Closure $output): bool
     {
         try {
-            $soFar = $this->outputs->read($directory);
+            $soFar = $output();
         } catch (JobOutputRefused) {
             return $watcher->shouldWindDownSeeingNothing();
         }

@@ -9,6 +9,7 @@ on:
       - .github/ci/Dockerfile
       - .github/ci/build-image.sh
       - .github/ci/publish-ci-image.sh
+      - .github/ci/push-with-retry.sh
       - .github/workflows/ci-image.yml
       - composer.json
       - config/gates/php/check.ini

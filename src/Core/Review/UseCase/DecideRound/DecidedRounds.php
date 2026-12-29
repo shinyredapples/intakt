@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
 use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
@@ -13,7 +14,6 @@ use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PanelVerdict;
-use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Verdict;
@@ -22,7 +22,6 @@ use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\MissingFileOrTestClaim;
 use Intakt\Core\Review\Domain\ReviewedHeadBudget;
 use Intakt\Core\Review\Domain\ReviewRound;
-use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\AddedLinesInCheckout;
@@ -35,9 +34,11 @@ use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\Infrastructure\SoughtName;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHandOffs;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewedHeads;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
@@ -48,6 +49,7 @@ use Intakt\Core\Watcher\Contract\ReviewRoundEnds;
 final readonly class DecidedRounds
 {
     private RoundDecision $roundDecision;
+    private ReviewedHeads $reviewedHeads;
 
     public function __construct(
         private ReviewRounds $rounds,
@@ -64,9 +66,11 @@ final readonly class DecidedRounds
         private RoundLedgerReading $judgedRounds,
         private ChangeDecision $decision,
         private ReviewRoundEnds $ends,
+        private BudgetHandOffs $handOffs,
         private ScopedFindings $scoped = new ScopedFindings(),
     ) {
         $this->roundDecision = new RoundDecision($verdicts, $judgedRounds, $decision);
+        $this->reviewedHeads = new ReviewedHeads($rounds, $judgedRounds);
     }
 
     /**
@@ -172,8 +176,14 @@ final readonly class DecidedRounds
             $this->findings->lockChangeOf($locked);
 
             if (!$this->failedJudgings->isRecorded($locked->id()->toRfc4122()) && $this->findings->markJudged($locked)) {
-                $this->ledger->judgeDone($locked, $judged, $this->votesOf($locked, $judged));
+                $votes = $this->votesOf($locked, $judged);
+                $this->ledger->judgeDone($locked, $judged, $votes);
                 $this->recurringP1s->of($locked);
+
+                if (BudgetOutcome::Merge === $votes->budget) {
+                    $this->handOffs->queue($locked);
+                }
+
                 $this->rejected->send(...$settle);
                 $this->ends->ended($locked->id()->toRfc4122());
                 $recorded = true;
@@ -207,7 +217,7 @@ final readonly class DecidedRounds
             }
         }
 
-        $reviewedHead = $this->rounds->reviewedHeadPosition($round, $this->codeReviewerVoted(...));
+        $reviewedHead = $this->reviewedHeads->positionOf($round);
         $counted = new CountedVotes($votes, otherReviewers: $otherReviewers)->withSplitApproval($reviewedHead, $codeVerdicts, $judged);
 
         return $this->asksForChanges($round, $counted, $judged) ? $counted->withBudget(new ReviewedHeadBudget()->outcomeOfRejection($reviewedHead, $judged)) : $counted;
@@ -217,18 +227,6 @@ final readonly class DecidedRounds
     private function withProof(?Verdict $verdict, ?ApprovalProof $proof): ?Verdict
     {
         return $proof instanceof ApprovalProof ? $verdict?->provedBy($proof) : $verdict;
-    }
-
-    // A counted vote of a Code reviewer that is not blocked, because a head on which every Code reviewer failed or was blocked was never reviewed; none for a round judged before votes were counted, so such a round gives no reviewed head and the split comes no earlier. None for a replay either, because its votes were never given on that head.
-    private function codeReviewerVoted(ReviewRound $earlier): bool
-    {
-        if (ReplayMark::Replay === $earlier->replayMark()) {
-            return false;
-        }
-
-        $votes = $this->judgedRounds->votesOf($earlier->id()->toRfc4122());
-
-        return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
     }
 
     // The outcome the loop publishes, over the votes this step is counting, because only a rejection spends the budget: the RoundDecision the published verdict uses, and an approval whose act list holds a P1, which LoopReviewComment::verdict() publishes as changes. Only with a Code vote that is not blocked, because a head no Code reviewer judged is no reviewed head.

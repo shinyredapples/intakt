@@ -6,6 +6,7 @@ namespace Intakt\Core\Lanes\Domain;
 
 use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Component\Uid\Uuid;
 
@@ -57,7 +58,26 @@ final readonly class ReviewLaneHead
         // Set when the look that recorded this head's first green confirmed it a blocker and marked it, and kept only for this head, so a push that replaces it must be confirmed again before it goes first: see docs/design/05-architecture/08-merge.md#blockers.
         #[ORM\Column(options: ['default' => false])]
         public bool $blocker = false,
+        // The redacted reason of a failed boot the watcher handed back, with or without a review round on the head, kept only for this head, so the Maintainer reads who must fix what until a push replaces it.
+        #[ORM\Column(name: 'boot_failure', type: 'text', nullable: true)]
+        public ?string $bootFailure = null,
+        // The blocker's pull request that held this red head, so a later look can tell whether it merged or closed: see docs/design/05-architecture/08-merge.md#blockers.
+        #[ORM\Column(name: 'held_by', length: 255, nullable: true)]
+        public ?string $heldBy = null,
+        // Set while the watcher keeps the head's boot retry because main could not be booted, so the head keeps ciFinishedAt, its place, without holding the review cap.
+        #[ORM\Column(name: 'waits_for_main', options: ['default' => false])]
+        private bool $waitsForMain = false,
     ) {
+    }
+
+    // CI first, because a head whose finished mark was taken away waits for CI, whatever its boot retry waited for before.
+    public function waitsFor(): HeadWait
+    {
+        return match (true) {
+            !$this->ciFinishedAt instanceof DateTimeImmutable => HeadWait::ForCi,
+            $this->waitsForMain => HeadWait::ForMain,
+            default => HeadWait::ForReviewer,
+        };
     }
 
     public function commitId(): CommitId

@@ -157,7 +157,7 @@ final class RunCheckJobDependenciesTest extends TestCase
         $install = $this->ran[1];
         self::assertEquals([new JobInput($this->history->folder.'/dependency-installs/'.$this->key(self::LOCK)->value.'/lock', '/input/lock')], $install->inputs);
         self::assertSame(['/input/lock', PhpGateSteps::PHP_VERSION_PROBE, PhpGateSteps::LOCKED_INSTALL, 'composer.json', 'composer.lock'], array_slice([...$install->command], 4));
-        self::assertSame(['repo.packagist.org', 'api.github.com', 'codeload.github.com'], [...$install->egress->hosts]);
+        self::assertSame(['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com'], [...$install->egress->hosts]);
         self::assertFileExists($this->checks->snapshotsFolder().'/'.$this->key(self::LOCK)->value.'/vendor/composer/installed.json');
         self::assertDirectoryDoesNotExist($this->history->folder.'/dependency-installs/'.$this->key(self::LOCK)->value);
     }
@@ -172,7 +172,7 @@ final class RunCheckJobDependenciesTest extends TestCase
         $check = $this->checkSpec();
         self::assertEquals(new JobInput($this->checks->snapshotsFolder().'/'.$this->key(self::LOCK)->value, '/input/dependencies'), array_last($check->inputs));
         self::assertSame(
-            ['task', '--dependencies', '/input/dependencies', self::PLATFORM, PhpGateSteps::PHP_VERSION_PROBE, PhpGateSteps::INSTALL, PhpGateSteps::GENERATE, 'composer.json', $this->blobOf(self::MANIFEST), 'composer.lock', $this->blobOf(self::LOCK), '--', PhpGateSteps::INSTALL, PhpGateSteps::CHECK],
+            ['task', '--gates-cache', PhpGateSteps::GATES_CACHE_VARIABLE, PhpGateSteps::CHECK, '--dependencies', '/input/dependencies', self::PLATFORM, PhpGateSteps::PHP_VERSION_PROBE, PhpGateSteps::INSTALL, PhpGateSteps::GENERATE, 'composer.json', $this->blobOf(self::MANIFEST), 'composer.lock', $this->blobOf(self::LOCK), '--', PhpGateSteps::INSTALL, PhpGateSteps::CHECK],
             array_slice([...$check->command], 6),
         );
     }
@@ -237,7 +237,7 @@ final class RunCheckJobDependenciesTest extends TestCase
 
         $this->whenTheCheckRuns();
 
-        self::assertSame(['probe', 'install', 'check'], $this->jobsThatRan());
+        self::assertSame(['probe', 'install', 'probe', 'check'], $this->jobsThatRan());
         self::assertNotContains('--dependencies', [...$this->checkSpec()->command]);
         self::assertNull($this->checks->snapshots()->lease($this->key(self::LOCK)));
     }
@@ -279,7 +279,8 @@ final class RunCheckJobDependenciesTest extends TestCase
 
             $this->whenTheCheckRuns();
 
-            self::assertSame(['probe', 'check'], $this->jobsThatRan(), (string) $platform);
+            // The second probe is the gates cache's own, because no snapshot brought it a platform.
+            self::assertSame(['probe', 'probe', 'check'], $this->jobsThatRan(), (string) $platform);
         }
     }
 
@@ -292,7 +293,7 @@ final class RunCheckJobDependenciesTest extends TestCase
         $outcome = $this->whenTheCheckRuns();
 
         self::assertSame(CheckVerdict::Passed, $outcome instanceof CheckJobOutcome ? $outcome->verdict : null);
-        self::assertSame(['probe', 'check'], $this->jobsThatRan());
+        self::assertSame(['probe', 'probe', 'check'], $this->jobsThatRan());
     }
 
     public function testACheckWithAConfiguredCommandUsesNoSnapshotAndRunsOnlyTheCheckJob(): void
@@ -315,7 +316,7 @@ final class RunCheckJobDependenciesTest extends TestCase
         self::assertSame(['check'], $this->jobsThatRan());
     }
 
-    public function testABranchBehindMainThatChangedItsLockFileWhereMainDidTooRunsOnlyTheCheckJob(): void
+    public function testABranchBehindMainThatChangedItsLockFileWhereMainDidTooRunsNoInstallJob(): void
     {
         $this->givenMainLocks(self::LOCK);
         $this->history->commitFile('composer.lock', "{\"packages\": [], \"packages-dev\": []}\n", 'Unlock the package');
@@ -326,7 +327,8 @@ final class RunCheckJobDependenciesTest extends TestCase
 
         $this->whenTheCheckRuns();
 
-        self::assertSame(['check'], $this->jobsThatRan());
+        self::assertSame(['probe', 'check'], $this->jobsThatRan());
+        self::assertNotContains('--dependencies', [...$this->checkSpec()->command]);
     }
 
     public function testABranchBehindMainWithMainsOwnLockFilesIsKeyedOnThem(): void

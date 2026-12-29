@@ -287,6 +287,15 @@ final class PublishReviewCyclesHandOverTest extends KernelTestCase
         self::assertSame([[self::COMMENT, self::STATUS, self::COMMENT, self::STATUS, self::STATUS], self::LINE], [$this->github->stored, $this->github->writes[4][1]['description'] ?? null]);
     }
 
+    public function testANewerSizeHandOverOfTheSameHeadSuppressesTheQueuedCycleAnswer(): void
+    {
+        $this->record(LedgerEventKind::HeadSplitRequested, ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'characters' => 216370, 'limit' => 200000]);
+
+        $this->handler(['alpha' => 'reviewer-for-loop'])($this->handOver());
+
+        self::assertSame([[], ['info']], [$this->github->writes, array_column($this->log->cleanLogs(), 0)]);
+    }
+
     public function testAfterTheUpgradeAHeadWithOnlyThePreviousReleasesCommentGetsOnlyTheStatus(): void
     {
         $this->github->commentedBefore('**Review by Intakt** (head abcdef012345) '.self::LINE."\n\n".$this->marker());

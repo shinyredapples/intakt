@@ -17,6 +17,7 @@ final readonly class FailureInWords
         ProviderRejectedTheKey::class => 'the provider rejected the key',
         ProviderFailedTransiently::class => 'the provider kept failing',
         ProviderUnreachable::class => 'the model endpoint could not be reached',
+        // Kept because rounds stored before every unreadable answer had a stage hold the class.
         VerdictUnreadable::class => VerdictUnreadable::IN_WORDS,
         ChangesWithoutFindings::class => 'gave no approval without naming a finding',
     ];

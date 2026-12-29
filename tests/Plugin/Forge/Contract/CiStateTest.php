@@ -45,6 +45,19 @@ final class CiStateTest extends TestCase
         self::assertFalse($this->stateOf($this->ciRun(CiRunState::Failed, 60), $this->ciRun(CiRunState::Unfinished, 55))->hasSettled());
     }
 
+    public function testTheDecidingStateDatesFromItsFirstRunNotReplacedAndNotFromARunInAnotherState(): void
+    {
+        self::assertSame(['09:20', '09:20'], [
+            $this->stateOf($this->ciRun(CiRunState::Failed, 30), $this->ciRun(CiRunState::Failed, 20), $this->ciRun(CiRunState::Succeeded, 10))->decidingSince()?->format('H:i'),
+            $this->stateOf($this->ciRun(CiRunState::Cancelled, 10), $this->ciRun(CiRunState::Cancelled, 20))->decidingSince()?->format('H:i'),
+        ]);
+    }
+
+    public function testAHeadWithoutRunsHasNoTimeItsStateDatesFrom(): void
+    {
+        self::assertNull($this->stateOf()->decidingSince());
+    }
+
     private function stateOf(CiRun ...$runs): CiState
     {
         return new CiState(new CommitId(str_repeat('a', 40)), array_values($runs));

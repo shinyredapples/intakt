@@ -42,7 +42,9 @@ Intakt is to replace that loop for the owner's own use ([plan](../plan.md#replac
 ## An egress allowlist per job through its own proxy
 
 - **The loop:** egress is denied by default (its `test_review_gpt_egress.py`).
-- **Intakt:** a probe job has no network at all; the PHP gate's check job may reach the package registry hosts the gate names ([Check job](check-job.md)) and nothing else; any other job names the exact hosts it may reach, sits on an internal network of its own, and its only way out is a proxy of its own that allows `CONNECT` to port 443 of those hosts and nothing else (it does not check that TLS runs inside the tunnel); each refused request is recorded in the ledger (`job_egress_refused`). Built in `Core/Job` ([Egress](job-containers.md#egress)). The parity item for this behavior stays open until it has run on a host with a Docker daemon.
+- **Intakt:** a probe job has no network at all; the PHP gate's check job may reach the package registry hosts the gate names ([Check job](check-job.md)) and nothing else; any other job names the exact hosts it may reach, sits on an internal network of its own, and its only way out is a proxy of its own that allows `CONNECT` to port 443 of those hosts and nothing else (it does not check that TLS runs inside the tunnel).
+
+  Each refused request is recorded in the ledger (`job_egress_refused`). Built in `Core/Job` ([Egress](job-containers.md#egress)). One build job ran with it on a Docker engine and reached the vendor ([the owner's check](job-containers.md#the-owners-check)). That run records no refused host, so the parity item stays open.
 - **Why:** the allowlist is a property of the job, not of the machine or a user account, so two jobs never share one.
 
 ## Room learned per account from the first reading
@@ -60,8 +62,8 @@ Intakt is to replace that loop for the owner's own use ([plan](../plan.md#replac
 ## Prose measured by words for the size limit
 
 - **The loop:** learned on 2026-11-13 that counting changed lines made a change whose size is documentation look far larger than it reads: two pull requests of about 200k characters each.
-- **Intakt:** the size of a pushed head counts prose (Markdown and plain-text files anywhere in the repository) as a word diff with long unchanged lines trimmed and code by changed lines, and compares their sum with the split tier ([Reviews](../design/05-architecture/07-reviews.md), an oversized head). Planned in T48; nothing of it is built yet.
-- **Why:** measured this way, the two pull requests came to 101k and 186k, so documentation changes stay reviewable.
+- **Intakt:** the size of a pushed head counts prose (Markdown and plain-text files anywhere in the repository) by its removed and added words and code by its removed and added lines, and compares their sum with the project's `review_size_limit` ([Reviews](../design/05-architecture/07-reviews.md), an oversized head). Built: `PushedHeadSize` measures it before the watcher reads a head's CI, sends it back or starts its review, and before a rework run is accepted ([Lanes](lanes.md#size-screening-of-a-pushed-head)).
+- **Why:** as a word diff with long unchanged lines trimmed, the two pull requests came to 101k and 186k, so documentation changes stay reviewable. Intakt's screening leaves the unchanged words out as well.
 
 ## A start check and a reduced mode instead of failing halfway
 

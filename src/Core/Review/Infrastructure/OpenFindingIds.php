@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Core\Review\Contract\VerdictUnreadableStage;
 use Intakt\Core\Review\Domain\GoalpostRule;
 
 // Plain code checks the ids, because only the request knows which findings were open; an id the reviewer invented would otherwise close or revive a finding that never existed. One home for the reviewer in the app's own process and the one in a review job.
@@ -61,7 +62,7 @@ final readonly class OpenFindingIds
         return [] === $contradicted ? $verdict : throw VerdictUnreadable::becauseKeySafe(sprintf('the verdict marks ids both resolved and repeat: %s.', implode(', ', $contradicted)));
     }
 
-    // The ids are the model's own text, so they are recorded only when each has the short shape of a ledger id, which leaves no room for a key.
+    // The ids are the model's own text, so they are recorded only when each has the short shape of a ledger id, which leaves no room for a key; otherwise only the stage is.
     /**
      * @param array<string> $unknown
      */
@@ -69,6 +70,6 @@ final readonly class OpenFindingIds
     {
         $reason = sprintf('the verdict names ids that were not open: %s.', implode(', ', $unknown));
 
-        return [] === preg_grep(self::LEDGER_ID, $unknown, PREG_GREP_INVERT) ? VerdictUnreadable::becauseKeySafe($reason) : VerdictUnreadable::because($reason);
+        return [] === preg_grep(self::LEDGER_ID, $unknown, PREG_GREP_INVERT) ? VerdictUnreadable::becauseKeySafe($reason) : VerdictUnreadable::because($reason, VerdictUnreadableStage::NotLedgerIds);
     }
 }

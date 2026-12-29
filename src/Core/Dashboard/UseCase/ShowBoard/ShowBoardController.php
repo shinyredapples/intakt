@@ -23,6 +23,8 @@ use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Dashboard\UseCase\RunSetup\RunSetupController;
+use Intakt\Core\Job\Contract\ReviewProxy;
+use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Server\Contract\AdminApiNotOnLocalhost;
 use Intakt\Core\Server\Contract\ServerStatus;
@@ -52,6 +54,7 @@ final readonly class ShowBoardController
         private RememberedForgeVerdict $forge,
         private LedgerWaitingHeads $waitingHeads,
         private HeadBannerLines $headBannerLines,
+        private ReviewProxy $reviewProxy,
     ) {
     }
 
@@ -75,6 +78,8 @@ final readonly class ShowBoardController
         // One reading for the Needs you card and the You badge, so a notice that clears meanwhile cannot show one without the other.
         $waiting = $this->waiting->stillRunningOldestFirst();
         $handedOver = $this->waiting->handedOver();
+        $stalled = $this->waiting->stalledBlockers();
+        $advisories = $this->waiting->advisoryAlerts();
         $project = $this->knownProject($placed, $request->query->getString('project'));
         // Only the cards the column pages show are priced and marked; the pages are chosen again on the priced board, because a page names its cards by identity (#4858).
         $shown = $this->columnPagesOf($placed, $project, $request);
@@ -86,13 +91,16 @@ final readonly class ShowBoardController
             'scope' => $project ?? '',
             'paged_column' => $request->query->getString('column'),
             'linked_project' => $project,
+            'waiting_for_proxy' => $this->waitingForProxy(),
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($headLines)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
             'not_fetched' => $this->waitingHeads->notFetchedIn($headLines),
             'working' => $board->whoIsWorking(),
             'waiting' => $waiting,
             'handed_over' => $handedOver,
-            'waiting_listed' => count($waiting) + count($handedOver),
+            'stalled_blockers' => $stalled,
+            'advisory_alerts' => $advisories,
+            'waiting_listed' => count($waiting) + count($handedOver) + count($stalled) + count($advisories),
             'now' => $this->clock->now(),
             'columns' => $board->shownColumns(),
             'coming_next' => $board->comingNext(),
@@ -129,7 +137,7 @@ final readonly class ShowBoardController
     private function quietRoundOf(Board $board): ?RedirectResponse
     {
         $newest = $board->newestReviewAtRest();
-        if (!$newest instanceof Review || [] !== $this->waiting->stillRunningOldestFirst() || [] !== $this->waiting->handedOver()) {
+        if (!$newest instanceof Review || $this->waiting->now() > 0) {
             return null;
         }
 
@@ -174,6 +182,17 @@ final readonly class ShowBoardController
     private function cardsOn(array $pages): array
     {
         return array_merge([], ...array_map(static fn (BoardColumnPage $page): array => $page->cards, array_values($pages)));
+    }
+
+    // Redacted because the detail can quote the engine's own words.
+    /**
+     * @return array{detail: string, command: ?string}|null
+     */
+    private function waitingForProxy(): ?array
+    {
+        $problem = $this->reviewProxy->problem();
+
+        return $problem instanceof ReviewProxyUnavailable ? ['detail' => $this->redactor->redact($problem->detail), 'command' => $problem->command] : null;
     }
 
     // Redacted because the cause quotes an exception, which can carry a credential, as the status report does.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git\UseCase\ListProtectedChanges;
 
+use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\ProtectedChanges;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ChangedPaths::class)]
 #[CoversClass(ProtectedChanges::class)]
 #[CoversClass(ChangeNotRead::class)]
+#[UsesClass(BranchMerge::class)]
 #[UsesClass(ProtectedPaths::class)]
 #[UsesClass(ChangedPath::class)]
 #[UsesClass(HardenedGit::class)]
@@ -180,6 +182,68 @@ final class ListProtectedChangesTest extends TestCase
         self::assertSame(['bin/check'], [...$this->whenTheHeadIsListed($head)->paths]);
     }
 
+    public function testALandingDoesNotListWhatAnEarlierMergeOfMainBroughtInWhenMainChangesItAgain(): void
+    {
+        [$head, $main] = $this->givenAMergeOfMainBeforeMainChangesTheFileAgain();
+
+        self::assertSame([], [...$this->whenTheLandingIsListed($head, $main)->paths]);
+    }
+
+    public function testALandingDoesNotListItAfterASecondMergeOfMainEither(): void
+    {
+        [, $main] = $this->givenAMergeOfMainBeforeMainChangesTheFileAgain();
+        $this->repository->checkout('feat/side');
+        $head = $this->repository->merge('main');
+
+        self::assertSame([], [...$this->whenTheLandingIsListed($head, $main)->paths]);
+    }
+
+    public function testTheOwnerAskStillListsWhatAnEarlierMergeOfMainBroughtIn(): void
+    {
+        [$head] = $this->givenAMergeOfMainBeforeMainChangesTheFileAgain();
+
+        self::assertSame(['bin/check'], [...$this->whenTheHeadIsListed($head)->paths]);
+    }
+
+    public function testALandingListsARevertToAnOlderMainThanTheBranchHoldsInACraftedMerge(): void
+    {
+        [, $main] = $this->givenAMergeOfMainBeforeMainChangesTheFileAgain();
+        $this->repository->checkout('feat/side');
+        $head = $this->repository->craftMerge($this->base, 'bin/check', 'one');
+
+        self::assertSame(['bin/check'], [...$this->whenTheLandingIsListed($head, $main)->paths]);
+    }
+
+    public function testALandingListsACraftedRevertThatALaterCommitUndoes(): void
+    {
+        [, $main] = $this->givenAMergeOfMainBeforeMainChangesTheFileAgain();
+        $this->repository->checkout('feat/side');
+        $this->repository->craftMerge($this->base, 'bin/check', 'one');
+        $head = $this->repository->commitFile('bin/check', 'two');
+
+        self::assertSame(['bin/check'], [...$this->whenTheLandingIsListed($head, $main)->paths]);
+    }
+
+    public function testALandingListsACraftedRevertThatALaterMergeOfMainUndoes(): void
+    {
+        [, $main] = $this->givenAMergeOfMainBeforeMainChangesTheFileAgain();
+        $this->repository->checkout('feat/side');
+        $this->repository->craftMerge($this->base, 'bin/check', 'one');
+        $head = $this->repository->craftMerge($main, 'bin/check', 'three');
+
+        self::assertSame(['bin/check'], [...$this->whenTheLandingIsListed($head, $main)->paths]);
+    }
+
+    public function testALandingListsAProtectedChangeOfTheBranchThatIsUndoneLater(): void
+    {
+        [, $main] = $this->givenAMergeOfMainBeforeMainChangesTheFileAgain();
+        $this->repository->checkout('feat/side');
+        $this->repository->commitFile('bin/check', 'mine');
+        $head = $this->repository->commitFile('bin/check', 'two');
+
+        self::assertSame(['bin/check'], [...$this->whenTheLandingIsListed($head, $main)->paths]);
+    }
+
     public function testTheSubmodulesFileIsProtectedWithoutBeingListed(): void
     {
         $head = $this->givenABranchCommitting('.gitmodules', '[submodule "lib"]');
@@ -328,6 +392,28 @@ final class ListProtectedChangesTest extends TestCase
         $this->repository->checkoutNewBranch($branch);
 
         return $this->repository->commitFile($path, $content);
+    }
+
+    /**
+     * @return array{string, string}
+     */
+    private function givenAMergeOfMainBeforeMainChangesTheFileAgain(): array
+    {
+        $this->givenABranchCommitting('src/a.php', 'two');
+        $this->repository->checkout('main');
+        $this->repository->commitFile('bin/check', 'two');
+        $this->repository->checkout('feat/side');
+        $head = $this->repository->merge('main');
+        $this->repository->checkout('main');
+
+        return [$head, $this->repository->commitFile('bin/check', 'three')];
+    }
+
+    private function whenTheLandingIsListed(string $head, string $main): ProtectedChanges
+    {
+        $landing = new BranchMerge('alpha', 'feat/side', $head, 'main', $main);
+
+        return new ListProtectedChanges(new ChangedPaths(new HardenedGit()))->ofLanding($this->repository->path.'/.git', $landing, new ProtectedPaths(['bin/check', 'config/gates/', '.github']));
     }
 
     private function whenTheHeadIsListed(string $head): ProtectedChanges

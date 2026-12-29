@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -14,6 +17,7 @@ use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildProgress;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
@@ -22,6 +26,7 @@ use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\QuestionRefused;
+use Intakt\Core\Build\Domain\RemainderRefused;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\TaskSoFar;
@@ -37,14 +42,17 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
 use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
-use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunningBuildWatch;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\EgressLogin;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -64,12 +72,15 @@ use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\Gate\Contract\Gate;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -84,6 +95,8 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(BuildJobEndFailed::class)]
 #[CoversClass(RunningBuildWatch::class)]
 #[CoversClass(BuildJobObserver::class)]
+#[UsesClass(AccountLogin::class)]
+#[UsesClass(RejectedBuildLogin::class)]
 #[UsesClass(BuildStopRule::class)]
 #[UsesClass(BuildWatch::class)]
 #[UsesClass(BuildProgress::class)]
@@ -106,6 +119,8 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(BuildQuestion::class)]
 #[UsesClass(QuestionRefused::class)]
+#[UsesClass(BuildRemainder::class)]
+#[UsesClass(RemainderRefused::class)]
 #[UsesClass(GatesAtOnce::class)]
 #[UsesClass(GatesByDefault::class)]
 #[UsesClass(Fence::class)]
@@ -113,6 +128,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(PhpGate::class)]
 #[UsesClass(JobSpec::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(JobId::class)]
 #[UsesClass(JobInput::class)]
 #[UsesClass(JobLimits::class)]
@@ -155,6 +171,8 @@ final class RunBuildJobTest extends TestCase
     private ?string $promptFolder = null;
 
     private ?Gate $gate = null;
+
+    private ?RejectedBuildLogin $rejectedLogin = null;
 
     private string $workingDirectory = '';
 
@@ -318,6 +336,39 @@ final class RunBuildJobTest extends TestCase
         self::assertCount(3, $this->ran->inputs);
     }
 
+    public function testALoginGoesToTheJobsProxyAndTheScriptGetsTheGatewayAndItsPassOnly(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
+            $this->ran = $spec;
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]));
+        });
+
+        (void) $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->jobHolding($this->login()));
+
+        self::assertInstanceOf(JobSpec::class, $this->ran);
+        self::assertSame([RunBuildJob::CLONE, RunBuildJob::PROMPT, DeveloperPrompt::PRECHECK], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
+        $login = $this->ran->egress->login;
+        self::assertInstanceOf(EgressLogin::class, $login);
+        self::assertSame(['api.anthropic.com', 'PLANT-login'], [$login->host, $login->token()]);
+        self::assertSame(['1500', 'http://egress-proxy:3129', $login->pass], array_slice([...$this->ran->command], 11));
+        self::assertStringNotContainsString('PLANT-login', implode("\n", [...$this->ran->command]));
+    }
+
+    #[TestWith([JobCause::Exited, BuildVerdict::Built])]
+    #[TestWith([JobCause::TimedOut, BuildVerdict::TimedOut])]
+    public function testTheOutcomeCarriesTheLoginTheJobHeldWhateverItsVerdict(JobCause $end, BuildVerdict $verdict): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd($end, 0), OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n"])));
+        $login = $this->login();
+
+        $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->jobHolding($login));
+
+        self::assertSame([$verdict, $login], [$outcome->verdict, $outcome->login]);
+    }
+
     public function testADevelopersCheckThatIsNoFileLeavesNoPromptFileAndNeverReachesTheRunner(): void
     {
         $this->precheck = $this->folder.'/missing.sh';
@@ -438,6 +489,71 @@ final class RunBuildJobTest extends TestCase
         self::assertSame(BuildVerdict::QuestionRefused, $outcome->verdict);
         self::assertNull($outcome->question);
         self::assertSame("log\nquestion refused: the recommendation is not one of the choices\n", $outcome->log);
+    }
+
+    public function testABuiltJobThatLeavesAValidRemainderCarriesItAndStaysBuilt(): void
+    {
+        $remainder = '{"title":"Add the export","body":"Build the export screen."}';
+
+        $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'remainder.json' => $remainder]))->run($this->job());
+
+        self::assertTrue($outcome->built());
+        self::assertSame(['Add the export', 'Build the export screen.'], [$outcome->remainder?->title, $outcome->remainder?->body]);
+    }
+
+    public function testABuiltJobWithoutARemainderCarriesNone(): void
+    {
+        $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n"]))->run($this->job());
+
+        self::assertTrue($outcome->built());
+        self::assertNull($outcome->remainder);
+    }
+
+    public function testAJobThatLeavesARefusedRemainderEndsAsRefusedWithTheReasonInItsLogAndHandsBackNoBundle(): void
+    {
+        $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'remainder.json' => '{"title":"","body":"b"}', 'build.log' => "log\n"]))->run($this->job());
+
+        self::assertSame(BuildVerdict::RemainderRefused, $outcome->verdict);
+        self::assertFalse($outcome->built());
+        self::assertNull($outcome->bundle);
+        self::assertSame("log\nremainder refused: the remainder's title is not a non-empty text\n", $outcome->log);
+    }
+
+    public function testAJobWhoseScriptCouldNotCollectTheRemainderIsNotBuiltWhateverItsOutputHolds(): void
+    {
+        $output = OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => "REMAINDER.json is not handed back: it could not be copied\n"]);
+
+        $outcome = $this->runBuilds($output, end: new JobEnd(JobCause::Exited, RunBuildJob::REMAINDER_NOT_COLLECTED))->run($this->job());
+
+        self::assertSame([BuildVerdict::RemainderNotCollected, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
+        self::assertSame('the build job could not collect the work the build left out for size', $outcome->failure());
+        self::assertSame("REMAINDER.json is not handed back: it could not be copied\n", $outcome->log);
+    }
+
+    public function testAJobWithoutAPassForItsGatewayEndsWithAVerdictThatNamesThePassWhateverItsOutputHolds(): void
+    {
+        $output = OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => "the login gateway has no pass\n"]);
+
+        $outcome = $this->runBuilds($output, end: new JobEnd(JobCause::Exited, RunBuildJob::NO_GATEWAY_PASS))->run($this->jobHolding($this->login()));
+
+        self::assertSame([BuildVerdict::NoGatewayPass, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
+        self::assertSame('the build job had no pass for its login gateway', $outcome->failure());
+        self::assertSame("the login gateway has no pass\n", $outcome->log);
+    }
+
+    public function testTheRunnerIsGivenTheLoginToRedactFromWhatItRecords(): void
+    {
+        (void) $this->runBuilds(OutputFiles::of([]))->run($this->jobHolding($this->login()));
+
+        self::assertSame('http://outside.example/[redacted]', $this->ran?->heldLogin?->redactedIn('http://outside.example/PLANT-login'));
+    }
+
+    public function testAJobWithoutALoginGivesTheRunnerNoneToRedact(): void
+    {
+        (void) $this->runBuilds(OutputFiles::of([]))->run($this->job());
+
+        self::assertNotNull($this->ran);
+        self::assertNull($this->ran->heldLogin);
     }
 
     public function testAJobWithoutThePullRequestTextIsNotBuilt(): void
@@ -591,6 +707,30 @@ final class RunBuildJobTest extends TestCase
 
         self::assertSame([false, false, true], $looks);
         self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::RunawayCeiling], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
+    }
+
+    public function testARejectedLoginThatCanNeitherBeTakenOutNorLoggedKeepsTheBuildsStopCauseAndUsage(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('coolDownRejected')->willThrowException(new RuntimeException('no space left on device'));
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new RuntimeException('no space left on device'));
+        $this->rejectedLogin = new RejectedBuildLogin($cooldowns, $logger);
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher): JobResult {
+            self::assertInstanceOf(JobWatcher::class, $watcher);
+            $this->clock->sleep(3300);
+            self::assertTrue($this->asks($watcher, $this->usageOf(42)));
+            $watcher->signalled();
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([...$this->usageOf(42), 'build.log' => self::SESSION_STOPPED]), loginRejected: true);
+        });
+        $this->expectErrorLog();
+
+        $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->jobHolding($this->login()));
+
+        self::assertSame([BuildVerdict::NoCommits, BuildStopCause::RunawayCeiling, 42], [$outcome->verdict, $outcome->stopCause, $outcome->observation?->untrusted->usage->usage?->total()]);
     }
 
     #[TestWith([true])]
@@ -1186,11 +1326,23 @@ final class RunBuildJobTest extends TestCase
         return new BuildJob('demo', $this->folder.'/clone', 'task', new BuildBrief('PLANT-task', new Decisions(), null), $tier, 'intakt-job-demo:1', $this->earlier);
     }
 
+    private function login(): AccountLogin
+    {
+        return new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login');
+    }
+
+    private function jobHolding(AccountLogin $login): BuildJob
+    {
+        $job = $this->job();
+
+        return new BuildJob($job->project, $job->clone, $job->branch, $job->brief, $job->tier, $job->image, $job->earlier, $login);
+    }
+
     private function useCase(JobRunner $runner, ResolvedModel $model, ?Filesystem $filesystem = null): RunBuildJob
     {
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
 
-        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock));
+        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock), $this->rejectedLogin ?? new RejectedBuildLogin(new NoCooldowns(), new NullLogger()));
     }
 }

@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Build\UseCase\BuildTask;
+
+use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Build\Contract\HandOff;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Job\Contract\JobRefused;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Filesystem\Exception\IOException;
+
+// The one build job step of a run, on as many accounts as it takes, because a limit is the account's and not the task's: docs/design/05-architecture/06-budget-and-model-planner.md#a-limit-never-loses-work
+final readonly class ContinuedBuildJob
+{
+    // Bounded, because accounts whose limits end within seconds would otherwise pass one build around for good.
+    public const int MOST_HAND_OFFS = 5;
+
+    public function __construct(
+        private RunBuildJob $builds,
+        private StoppedWork $work,
+        private KeptHandOffs $handOffs,
+        private NextBuildAccount $accounts,
+        private WeeklyShareOfBuild $weeklyShares,
+        private ClockInterface $clock,
+    ) {
+    }
+
+    // The last session's outcome with the usage of all of them, because the run records one build job row and the per-task total counts from it.
+    public function outcomeOf(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
+    {
+        $job = $job->continuing($this->handOffs->of($run));
+        $week = $this->weeklyShares->startOf($job);
+        $startedAt = $this->clock->now()->getTimestamp();
+        $session = $this->session($request, $run, $job);
+        $outcome = $session;
+
+        for ($handOffs = 1;; ++$handOffs) {
+            $handOff = $this->stillStanding($job, $session) ?? $this->keptOf($request, $run, $session);
+            $next = $handOffs <= self::MOST_HAND_OFFS ? $this->nextAfter($session) : null;
+
+            if (!$next instanceof AccountLogin) {
+                $this->weeklyShares->record($week, $outcome);
+
+                return $outcome;
+            }
+
+            // No sample of a build that moved, because each account spent only a part of it and the median must say what a whole build takes.
+            $week = null;
+            $job = $job->after($session, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($next, $handOff);
+            $startedAt = $this->clock->now()->getTimestamp();
+
+            // The stopped sessions' outcome when the next one cannot run, because their commits are pushed and what they spent must still reach the ledger.
+            try {
+                $session = $this->session($request, $run, $job);
+            } catch (BuildCloneIsNoFolder|JobRefused|IOException|BuildJobEndFailed $failure) {
+                return $this->endedBy($failure, $outcome);
+            }
+
+            $outcome = $session->includingUsage($outcome->usage);
+        }
+    }
+
+    private function session(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
+    {
+        $outcome = $this->builds->run($job);
+        $this->accounts->coolDown($outcome);
+
+        if ($outcome->built()) {
+            $this->handOffs->drop($run);
+        }
+
+        return $outcome->stoppedAtALimit() ? $this->work->pushedOf($request, $outcome) : $outcome;
+    }
+
+    // Neither written again nor replaced, because a session without a commit left the task where its hand-off says and has less to tell than the one before it.
+    private function stillStanding(BuildJob $job, BuildJobOutcome $ended): ?HandOff
+    {
+        return null === $ended->bundle ? $job->brief->handOff : null;
+    }
+
+    private function keptOf(BuildTaskRequest $request, BuildRun $run, BuildJobOutcome $ended): ?HandOff
+    {
+        return $ended->stoppedAtALimit() ? $this->handOffs->keep($run, $request->branch, $ended) : null;
+    }
+
+    private function nextAfter(BuildJobOutcome $ended): ?AccountLogin
+    {
+        return $ended->login instanceof AccountLogin && $ended->canBeHandedOn() ? $this->accounts->after($ended->login) : null;
+    }
+
+    private function endedBy(BuildCloneIsNoFolder|JobRefused|IOException|BuildJobEndFailed $failure, BuildJobOutcome $stopped): BuildJobOutcome
+    {
+        return $stopped->stoppedFor($failure instanceof BuildJobEndFailed ? $failure->stopCause : null)->notHandedOn($failure->getMessage());
+    }
+}

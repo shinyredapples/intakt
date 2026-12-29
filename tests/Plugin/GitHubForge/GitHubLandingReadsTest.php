@@ -23,8 +23,11 @@ use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
+use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -33,6 +36,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(WatchedRepositories::class)]
+#[UsesClass(SteeringIdentities::class)]
+#[UsesClass(TrustAnswers::class)]
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
@@ -56,7 +61,106 @@ final class GitHubLandingReadsTest extends TestCase
 
         $pull = $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
 
-        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off'), null), $pull);
+        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off'), null, $pull->content, false, false), $pull);
+    }
+
+    public function testADraftIsReadAsOne(): void
+    {
+        $this->recordPull(['draft' => true]);
+
+        self::assertTrue($this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL))->isDraft);
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function answersThatAreNoDraftState(): iterable
+    {
+        yield 'null' => [null];
+        yield 'a number' => [0];
+        yield 'a word' => ['false'];
+    }
+
+    // Refused instead of taken for ready, because a draft read as ready would land a pull request its owner parked.
+    #[DataProvider('answersThatAreNoDraftState')]
+    public function testAPullRequestAnswerWithoutABooleanDraftFailsTheRead(mixed $draft): void
+    {
+        $this->recordPull(['draft' => $draft]);
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->expectExceptionMessageIsOrContains('"draft"');
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function editsOfAPullRequest(): iterable
+    {
+        yield 'the title' => [['title' => 'Another widget']];
+        yield 'the text' => [['body' => 'Other words.']];
+        yield 'the text removed' => [['body' => null]];
+        yield 'back to a draft' => [['draft' => true]];
+        yield 'locked' => [['locked' => true]];
+        yield 'an assignee' => [['assignees' => [['login' => 'someone']]]];
+        yield 'a comment' => [['comments' => 3]];
+        yield 'a comment on a line' => [['review_comments' => 1]];
+        yield 'a label' => [['labels' => [['id' => 1, 'name' => 'hands-off'], ['id' => 2, 'name' => 'later']]]];
+        yield 'a milestone' => [['milestone' => ['title' => 'Later', 'open_issues' => 4]]];
+    }
+
+    /**
+     * @param array<string, mixed> $edit
+     */
+    #[DataProvider('editsOfAPullRequest')]
+    public function testAnEditOfThePullRequestChangesItsContent(array $edit): void
+    {
+        self::assertNotSame($this->contentAfter([]), $this->contentAfter($edit));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, array<string, mixed>}>
+     */
+    public static function changesThatAreNoEdit(): iterable
+    {
+        yield 'a push' => [[], ['head' => ['ref' => 'feature/widget', 'sha' => self::MAIN], 'updated_at' => '2026-12-19T10:00:01Z', 'commits' => 4, 'mergeable' => null, 'mergeable_state' => 'unknown']];
+        yield 'a new color of its label' => [[], ['labels' => [['id' => 1, 'name' => 'hands-off', 'color' => '000000']]]];
+        yield 'another issue closed in its milestone' => [['milestone' => ['title' => 'Later', 'open_issues' => 4]], ['milestone' => ['title' => 'Later', 'open_issues' => 3]]];
+    }
+
+    /**
+     * @param array<string, mixed> $before
+     * @param array<string, mixed> $after
+     */
+    #[DataProvider('changesThatAreNoEdit')]
+    public function testAPushOrAChangeElsewhereKeepsTheContentOfThePullRequest(array $before, array $after): void
+    {
+        self::assertSame($this->contentAfter($before), $this->contentAfter($after));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function contentFields(): iterable
+    {
+        foreach (['title', 'body', 'draft', 'locked', 'assignees', 'comments', 'review_comments', 'milestone'] as $field) {
+            yield $field => [$field];
+        }
+    }
+
+    #[DataProvider('contentFields')]
+    public function testAPullRequestAnswerWithoutAPartOfItsContentFailsTheRead(string $field): void
+    {
+        $answer = json_decode($this->pullAnswer(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($answer);
+        unset($answer[$field]);
+        $this->github->recorded['/repos/acme/widgets/pulls/8'] = json_encode($answer, JSON_THROW_ON_ERROR);
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->expectExceptionMessageIsOrContains('"'.$field.'"');
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
     }
 
     public function testTheBranchOfAPullRequestFromTheProjectsOwnRepositoryIsRead(): void
@@ -78,6 +182,49 @@ final class GitHubLandingReadsTest extends TestCase
         $this->recordPull(['head' => ['ref' => 'feature/widget', 'sha' => self::HEAD, 'repo' => ['id' => 1]]]);
 
         $this->expectException(ForgeReadFailed::class);
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function authors(): iterable
+    {
+        yield 'Intakt itself' => ['Intakt[bot]', true];
+        yield 'a dependency bot' => ['dependabot[bot]', false];
+        yield 'the Maintainer\'s App' => [RecordedTrust::MAINTAINER_SLUG.'[bot]', false];
+        yield 'a person' => ['someone', false];
+        yield 'a person named like Intakt' => ['Intakt', false];
+    }
+
+    // The Maintainer's App too, because its pull requests land by the forge's merge call like a person's.
+    #[DataProvider('authors')]
+    public function testOnlyAPullRequestOfThisAppIsOpenedByIntakt(string $author, bool $openedByIntakt): void
+    {
+        $this->recordPull(['user' => ['login' => $author]]);
+
+        self::assertSame($openedByIntakt, $this->github->landingReads(maintainerSlug: RecordedTrust::MAINTAINER_SLUG)->pullRequestOf('alpha', new ChangeId(self::PULL))->openedByIntakt);
+    }
+
+    public function testAPullRequestAnswerWithoutItsAuthorFailsTheRead(): void
+    {
+        $this->recordPull(['user' => null]);
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->expectExceptionMessageIsOrContains('"user.login"');
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
+    }
+
+    // Read as neither, because a bot taken for Intakt would have its head moved onto main.
+    public function testABotThatCannotBeToldFromIntaktFailsTheRead(): void
+    {
+        $this->github->appSlug = null;
+        $this->recordPull(['user' => ['login' => 'dependabot[bot]']]);
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->expectExceptionMessageIsOrContains('could not be checked against this App');
 
         $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
     }
@@ -296,6 +443,16 @@ final class GitHubLandingReadsTest extends TestCase
         $this->github = new ScriptedGitHub();
     }
 
+    /**
+     * @param array<string, mixed> $changes
+     */
+    private function contentAfter(array $changes): string
+    {
+        $this->recordPull($changes);
+
+        return $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL))->content;
+    }
+
     // Trimmed from https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
     /**
      * @param array<string, mixed> $changes
@@ -314,10 +471,19 @@ final class GitHubLandingReadsTest extends TestCase
             'number' => 8,
             'state' => 'open',
             'merged' => false,
+            'user' => ['login' => 'someone'],
             'head' => ['ref' => 'feature/widget', 'sha' => self::HEAD],
             'base' => ['ref' => 'main', 'sha' => self::MAIN],
             'updated_at' => '2026-12-19T09:00:00Z',
             'labels' => [['id' => 1, 'name' => 'hands-off', 'color' => 'ededed']],
+            'title' => 'Add a widget',
+            'body' => 'Adds the widget.',
+            'draft' => false,
+            'locked' => false,
+            'assignees' => [],
+            'comments' => 2,
+            'review_comments' => 0,
+            'milestone' => null,
             ...$changes,
         ], JSON_THROW_ON_ERROR);
     }

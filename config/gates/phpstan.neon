@@ -5,6 +5,7 @@ includes:
     - ../../vendor/phpstan/phpstan-symfony/extension.neon
     - ../../vendor/phpstan/phpstan-symfony/rules.neon
     - phpstan-cache.php
+    - phpstan-workers.php
     - phpstan-symfony.php
     - ../../ratchet/provider-literals.neon
 

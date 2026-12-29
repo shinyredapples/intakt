@@ -184,6 +184,40 @@ final class GitHubWatchReadsTest extends TestCase
         self::assertCount(2, $this->listingRequests());
     }
 
+    // 35 seconds, because from half a tick on the slot itself would admit another listing.
+    public function testBelowTheReserveAListingThatCanWaitMakesNoRequestAndLeavesTheNextTickItsListing(): void
+    {
+        $this->remaining = 999;
+        $reads = $this->reads();
+        $reads->ciStateOf('alpha', new CommitId(self::HEAD));
+        $reads->listOpen('alpha', null);
+        $resetsAt = $this->clock->now()->modify('+30 minutes');
+        $this->clock->modify('+35 seconds');
+
+        try {
+            $reads->listOpenAboveReserve('alpha');
+            self::fail('Below the reserve the listing was expected to be refused.');
+        } catch (ForgeRateLimited $limited) {
+            self::assertEquals($resetsAt, $limited->resetsAt);
+        }
+
+        self::assertCount(1, $this->listingRequests());
+        $this->clock->modify('+25 seconds');
+        $reads->listOpen('alpha', null);
+        self::assertCount(2, $this->listingRequests());
+    }
+
+    public function testAtTheReserveAListingThatCanWaitReturnsEveryOpenPullRequest(): void
+    {
+        $this->remaining = 1000;
+        $reads = $this->reads();
+        $reads->ciStateOf('alpha', new CommitId(self::HEAD));
+
+        $open = $reads->listOpenAboveReserve('alpha');
+
+        self::assertSame(['https://github.com/acme/widgets/pull/7', 'https://github.com/acme/widgets/pull/8'], array_map(static fn (OpenChange $change): string => $change->id->value, $open));
+    }
+
     public function testBelowTheReserveTheCiOfAWaitingHeadIsReadOnEveryCall(): void
     {
         $this->remaining = 1;

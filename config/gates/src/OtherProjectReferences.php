@@ -42,6 +42,15 @@ final readonly class OtherProjectReferences
         return $references;
     }
 
+    public function message(?string $reference): string
+    {
+        return match ($reference) {
+            null => 'could not read it for references to another project; shorten or simplify the line',
+            self::AFTER_AN_ADDRESS => $reference.' may link another project; put the address in backticks or add <!-- upstream-link: <reason> --> on its line',
+            default => $reference.' links another project; put it in backticks or add <!-- upstream-link: <reason> --> on its line',
+        };
+    }
+
     // Because a line with a "|" is read cell by cell while GitHub may read it as one address, an address a cell leaves open stays open in the next cell of that line.
     /**
      * @param array<int, string> $paragraph

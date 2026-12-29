@@ -6,7 +6,6 @@ namespace Intakt\Core\Ai\Infrastructure;
 
 use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
-use Symfony\AI\Platform\Exception\RuntimeException;
 
 // The CLI's JSONL keeps only the message of an error event and drops its code, so the fixed messages the CLI writes for these codes are the closed set; any other message stays a failure of the reviewer.
 enum CodexAccountFailure: string
@@ -21,7 +20,7 @@ enum CodexAccountFailure: string
     }
 
     // Typed as the platform's own limit and rejection, so AccountPlatform cools the account down or takes it out as for any provider.
-    public function exception(): RuntimeException
+    public function exception(): RateLimitExceededException|AuthenticationException
     {
         return match ($this) {
             self::UsageLimitReached => new RateLimitExceededException(errorMessage: 'The Codex plan reached its usage limit.'),

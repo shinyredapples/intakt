@@ -1,6 +1,7 @@
 #!/bin/sh
 # The check job's command, so the builder's own run of the checks is never what lets a change through.
-# Usage: check.sh <mirror> <bundle> <branch> [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
+# Usage: check.sh <mirror> <bundle> <branch> [--no-gates-cache | --gates-cache <variable> <gate step> [--warm-from <saved cache> <commit of main> <age in minutes>]] [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
+#    or: check.sh <mirror> --main <commit> [--gates-cache ...] [--dependencies ...] -- <step> [step ...], for main's head, which no bundle brings
 # The result goes to files in INTAKT_JOB_OUTPUT, the job's only way to hand its result back.
 set -u
 
@@ -8,6 +9,27 @@ mirror="$1"
 bundle="$2"
 branch="$3"
 shift 3
+cache_variable=''
+gate_step=''
+names_cache=0
+warm_from=''
+warm_commit=''
+warm_age=''
+if [ "${1-}" = '--no-gates-cache' ]; then
+    names_cache=1
+    shift
+elif [ "${1-}" = '--gates-cache' ]; then
+    names_cache=1
+    cache_variable="$2"
+    gate_step="$3"
+    shift 3
+    if [ "${1-}" = '--warm-from' ]; then
+        warm_from="$2"
+        warm_commit="$3"
+        warm_age="$4"
+        shift 4
+    fi
+fi
 dependencies=''
 platform=''
 platform_probe=''
@@ -40,6 +62,7 @@ fi
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
 log="$output/check.log"
+kept="${INTAKT_JOB_KEPT:-/kept}"
 main=''
 merged=''
 
@@ -64,9 +87,15 @@ apply() {
     (
         INTAKT_MIRROR="$mirror"
         export INTAKT_MIRROR
-        own_git -c safe.directory="$mirror" clone --template= --quiet --no-hardlinks \
+        # No checkout, because the mirror's HEAD can name a tree that cannot be written here, which says nothing about the commit to check; the checkouts below write the files.
+        own_git -c safe.directory="$mirror" clone --template= --quiet --no-checkout --no-hardlinks \
             --upload-pack='git -c safe.directory="$INTAKT_MIRROR" upload-pack' -- "$mirror" "$clone"
     ) || return 1
+    # The given commit and never the clone's HEAD, because main can move between the start of the job and the clone; the variable main stays empty, so nothing is merged into the commit.
+    if [ "$bundle" = '--main' ]; then
+        own_git -C "$clone" checkout --quiet --force --detach "$branch"
+        return
+    fi
     # Read before the checkout moves HEAD; an empty mirror has no main to merge.
     main=$(own_git -C "$clone" rev-parse --verify --quiet HEAD) || main=''
     own_git -C "$clone" fetch --quiet --update-head-ok -- "$bundle" "+refs/heads/$branch:refs/heads/$branch" \
@@ -115,6 +144,42 @@ record_step_start() {
 # Emptied when it cannot be removed, because an empty file is no offset either.
 forget_step_start() {
     rm -f -- "$output/check-step" 2> /dev/null || printf '' 2> /dev/null > "$output/check-step"
+}
+
+# Copied and never used where it is mounted, because the analysers write into the cache they read.
+# Into the kept folder and not the work area, because that is memory, and because the analysers' settings then hold the path they had in main's check.
+warm_the_cache() {
+    if [ -z "$warm_from" ]; then
+        printf 'no gates cache of main was found, so the analysers start from an empty one\n'
+        return
+    fi
+    if [ -d "$warm_from" ] && cp -R "$warm_from/." "$kept/" && chmod -R u+w "$kept"; then
+        printf "the analysers start from the gates cache of main's head %s, %s min old\n" "$warm_commit" "$warm_age"
+        return
+    fi
+    printf "the gates cache of main's head %s could not be copied, so the analysers start from an empty one\n" "$warm_commit"
+    # Without the variable when a part stays, because half a cache can fail an analyser, and the mark that lets the folder be saved is then never left.
+    if ! empty_the_cache; then
+        printf 'the partial copy of the gates cache could not be removed, so the check runs without its folder\n'
+        cache_variable=''
+    fi
+}
+
+# What the folder holds and not the folder, because it is a mount.
+empty_the_cache() {
+    chmod -R u+w "$kept" 2> /dev/null
+    rm -rf -- "${kept:?}"/* "$kept"/.[!.]* "$kept"/..?*
+}
+
+# The cache variable for the gate step only, because no other step keeps results there.
+# The mark goes first, so a check stopped during the step still leaves it, and it is empty, so it takes no room from the log; one that cannot be written costs only the save.
+run_step() {
+    if [ -n "$cache_variable" ] && [ "$1" = "$gate_step" ]; then
+        printf '' 2> /dev/null > "$output/gates-cache-used"
+        env "$cache_variable=$kept" sh -c "$1"
+    else
+        sh -c "$1"
+    fi
 }
 
 # Runs its command on the name of each top-level entry of the snapshot, hidden ones included, and stops at the first that fails.
@@ -231,6 +296,10 @@ if ! merge_main >> "$log" 2>&1; then
     exit 1
 fi
 
+if [ "$names_cache" -eq 1 ]; then
+    warm_the_cache >> "$log" 2>&1
+fi
+
 if [ "$with_dependencies" -eq 1 ]; then
     use_dependencies "$@" >> "$log" 2>&1
     case "$?" in
@@ -259,7 +328,7 @@ for step in "$@"; do
         printf 'the start of the step could not be recorded, so the check stops without a result\n' >> "$log"
         exit 1
     fi
-    sh -c "$step" >> "$log" 2>&1 < /dev/null
+    run_step "$step" >> "$log" 2>&1 < /dev/null
     status=$?
     if [ "$status" -ne 0 ]; then
         result "failed $status"

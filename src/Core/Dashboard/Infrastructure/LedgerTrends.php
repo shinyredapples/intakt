@@ -26,7 +26,7 @@ final readonly class LedgerTrends
     public function read(): TrendsReading
     {
         $events = $this->ledger->readInOrder();
-        $reviews = $this->reviews->reviewsOf($events);
+        $reviews = $this->reviews->reviewsWithoutStatusOf($events);
 
         return new TrendsReading(
             array_merge([], ...array_map(static fn (Review $review): array => $review->rounds, $reviews)),

@@ -384,6 +384,45 @@ final class GitHubChangeOpenerTest extends TestCase
         self::assertSame([['PATCH '.self::API.'/pulls/7', ['title' => 'Title', 'body' => 'Body']]], $github->writes);
     }
 
+    public function testACreatedPullRequestDescriptionPutsAnotherProjectsReferenceInBackticks(): void
+    {
+        $github = new ScriptedGitHub();
+
+        $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('Title', 'Same cause as symfony/symfony#68358 and https://github.com/symfony/ai/pull/12.')));
+
+        self::assertSame('Same cause as `symfony/symfony#68358` and `https://github.com/symfony/ai/pull/12`.', $github->writes[0][1]['body'] ?? null);
+    }
+
+    public function testAnUpdatedPullRequestDescriptionPutsAnotherProjectsReferenceInBackticks(): void
+    {
+        $github = new ScriptedGitHub();
+        $github->openPulls = [['number' => 7, 'head' => ['ref' => 'task'], 'base' => ['ref' => 'main'], 'user' => ['login' => 'intakt[bot]']]];
+
+        $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('Title', 'Same cause as symfony/symfony#68358.')));
+
+        self::assertSame([['PATCH '.self::API.'/pulls/7', ['title' => 'Title', 'body' => 'Same cause as `symfony/symfony#68358`.']]], $github->writes);
+    }
+
+    public function testADescriptionLineThatOptsInToItsUpstreamLinkIsSentUnchanged(): void
+    {
+        $github = new ScriptedGitHub();
+        $body = 'Reported as symfony/symfony#68358 <!-- upstream-link: reply for its maintainers -->';
+
+        $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('Title', $body)));
+
+        self::assertSame($body, $github->writes[0][1]['body'] ?? null);
+    }
+
+    public function testADescriptionThatReferencesItsOwnRepositoryIsSentUnchanged(): void
+    {
+        $github = new ScriptedGitHub();
+        $body = 'Closes #12, after Acme/Widgets#3 and https://github.com/acme/widgets/pull/4.';
+
+        $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('Title', $body)));
+
+        self::assertSame($body, $github->writes[0][1]['body'] ?? null);
+    }
+
     public function testAPullRequestOfAnotherBranchIsNotTakenForTheBranchsOwn(): void
     {
         $github = new ScriptedGitHub();

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -79,16 +80,18 @@ final readonly class CreatedParts
         return $number;
     }
 
-    // By the project, its repository and the number exactly, because the same issue number in another project is another task, and a project alias may be remapped to another repository whose issue of that number is no part. With a split key, the marker must name it between spaces, as every marker does, so one key never matches inside a longer one.
+    // By the project, its repository and the number exactly, because the same issue number in another project is another task, and a project alias may be remapped to another repository whose issue of that number is no part. With a split key, the marker must name it between spaces, as every marker does, so one key never matches inside a longer one. Never a follow-up task, because it is filed the same way but is no part of a split.
     public function holds(PartPlace $place, int $issue, ?string $splitKey = null): bool
     {
         $kept = $this->ledger->readOfKindsMentioning(new Mentions(json_encode($place->project, JSON_THROW_ON_ERROR)), LedgerEventKind::PartIssueCreated);
 
         return array_any([...$kept], static function (RecordedEvent $line) use ($place, $issue, $splitKey): bool {
             $fields = PayloadFields::of($line);
+            $marker = (string) $fields->text('marker');
 
             return $fields->text('project') === $place->project && $fields->text('repository') === $place->repository && $fields->number('issue') === $issue
-                && (null === $splitKey || str_contains((string) $fields->text('marker'), ' '.$splitKey.' '));
+                && !str_starts_with($marker, PartIssue::FOLLOW_UP_OPENS)
+                && (null === $splitKey || str_contains($marker, ' '.$splitKey.' '));
         });
     }
 
@@ -102,6 +105,16 @@ final readonly class CreatedParts
         }
 
         return $unresolved;
+    }
+
+    // The moment of the part's first line, because the intent is kept before the create, so no create of this part is older than it, whatever moment a retry brings.
+    public function firstTriedAt(PartPlace $place, PartIssue $part): ?DateTimeImmutable
+    {
+        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::PartIssueCreated, $this->subjectOf($place, $part)) as $kept) {
+            return $kept->recordedAt;
+        }
+
+        return null;
     }
 
     // Before the create, so a retry that finds no number and no marker stops instead of filing the part a second time.

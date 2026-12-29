@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\MainCiRun;
 use JsonException;
 
 // Shared by the failed-job count and the gate evidence, because both must pick the same runs of one head and the jobs of the same attempt.
@@ -18,6 +19,8 @@ final readonly class GitHubCiJobs
 {
     // Conclusions that are no failure of the gates' evidence; a cancel is left out, because a cancelled run, job or suite is a failure the gates did not name.
     public const array NO_FAILURE = ['success', 'neutral', 'skipped'];
+    // Only this job of .github/workflows/ci.yml, because it runs `bin/check` under the time limit the status watches.
+    public const string CHECK_JOB = 'check';
     // The failed-job count also passes a cancel, because a cancelled job holds no failure to read.
     private const array PASSED = [...self::NO_FAILURE, 'cancelled'];
     private const array STATUSES = ['queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'];
@@ -196,15 +199,18 @@ final readonly class GitHubCiJobs
         return $this->entriesOf($this->decoded($read->body), $read->body, 'workflow_runs');
     }
 
-    // The jobs of one exact attempt, because a rerun started after the run was listed must not lend its jobs to the attempt asked for.
+    // The job of one exact attempt, because a rerun started after the run was listed must not lend its jobs to the attempt asked for. Every job's name is read as text, because a check job without a readable name would otherwise pass for an attempt without a check.
     /**
-     * @return list<array<mixed>>
+     * @return ?array<mixed>
      *
      * @throws ForgeReadFailed
      */
-    public function jobsOfAttempt(RepositoryAddress $repository, int $run, int $attempt): array
+    public function checkJobOf(RepositoryAddress $repository, MainCiRun $run): ?array
     {
-        return $this->ofAttempt($this->listed($repository->path().'/actions/runs/'.$run.'/attempts/'.$attempt.'/jobs', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs'), $run, $attempt);
+        $jobs = $this->ofAttempt($this->listed($repository->path().'/actions/runs/'.$run->id.'/attempts/'.$run->attempt.'/jobs', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs'), $run->id, $run->attempt);
+        $checks = array_values(array_filter($jobs, fn (array $job): bool => self::CHECK_JOB === $this->text($job, 'name')));
+
+        return count($checks) > 1 ? throw new ForgeReadFailed(sprintf('GitHub listed more than one "%s" job for attempt %d of run %d.', self::CHECK_JOB, $run->attempt, $run->id)) : $checks[0] ?? null;
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.

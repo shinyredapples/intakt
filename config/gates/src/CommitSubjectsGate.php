@@ -113,14 +113,11 @@ final readonly class CommitSubjectsGate implements Gate
     private function referenceFindings(string $hash, string $message): array
     {
         $findings = [];
+        $references = new OtherProjectReferences();
 
-        foreach (new OtherProjectReferences()->in($message) as [$line, $reference]) {
+        foreach ($references->in($message) as [$line, $reference]) {
             $where = substr($hash, 0, 8).' '.(1 === $line ? 'subject' : 'message line '.$line);
-            $findings[] = $where.': '.match ($reference) {
-                null => 'could not read it for references to another project; shorten or simplify the line',
-                OtherProjectReferences::AFTER_AN_ADDRESS => $reference.' may link another project; put the address in backticks or add <!-- upstream-link: <reason> --> on its line',
-                default => $reference.' links another project; put it in backticks or add <!-- upstream-link: <reason> --> on its line',
-            };
+            $findings[] = $where.': '.$references->message($reference);
         }
 
         return $findings;
