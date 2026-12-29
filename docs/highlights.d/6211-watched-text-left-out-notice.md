@@ -1,0 +1,2 @@
+## Symfony components
+| Serializer | the `review_started` ledger payload's optional `published_text_left_out` is left out when null (`SKIP_NULL_VALUES`), so older rows stay readable and an older release ignores the key; the board card and the Full record then say why a watched round left out the pull request's title and description; no new Symfony feature | in progress | #6211 (part 2 of #6203), `src/Core/Review/Contract/ReviewStarted.php`, `src/Core/Dashboard/Domain/ReviewedRound.php`, `tests/Plugin/GitHubForge/WatchTickOverRecordedGitHubTest.php` |

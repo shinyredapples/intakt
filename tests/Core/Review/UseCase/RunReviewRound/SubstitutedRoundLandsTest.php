@@ -147,6 +147,8 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -496,6 +498,50 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertStringContainsString("+++ b/src/Thing.php\n", $request->brief->change->diff);
         self::assertStringNotContainsString('later.txt', $request->brief->change->diff);
         self::assertStringNotContainsString($note, serialize($request->brief).$request->conversation->rolePrompt);
+    }
+
+    // The page is read at each step, because the owner follows a catch-up nowhere else.
+    public function testTheDashboardFollowsASubstitutedMergeFromTheQueueToTheApprovalAndItsSuggestions(): void
+    {
+        $this->migrateTheInstall();
+        $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        self::assertSame([], $this->catchUpsOnTheDashboard());
+        $this->landTheApprovedHead();
+        $this->catchUpVerdict = new Verdict(Decision::Approve, [], [], [new FollowUpNote('Name the constant.')]);
+
+        $this->secondsUntilRoom = 300;
+        $this->aMinutePasses();
+        self::assertSame(['Waiting to run | 0 |'], $this->catchUpsOnTheDashboard());
+        self::assertSame([], $this->caughtUp);
+
+        $this->secondsUntilRoom = 0;
+        $this->aMinutePasses();
+
+        self::assertSame(['Approved | 1 | Name the constant.'], $this->catchUpsOnTheDashboard());
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
+        self::assertSame([], $this->tracker->requests);
+    }
+
+    public function testTheDashboardFollowsASubstitutedMergeFromTheQueueToTheRejectionAndItsOneTask(): void
+    {
+        $this->migrateTheInstall();
+        $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->landTheApprovedHead();
+        $this->catchUpVerdict = $this->rejection();
+
+        $this->secondsUntilRoom = 300;
+        $this->aMinutePasses();
+        self::assertSame(['Waiting to run | 0 |'], $this->catchUpsOnTheDashboard());
+        self::assertSame([], $this->caughtUp);
+
+        $this->secondsUntilRoom = 0;
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertSame(['Changes asked, task #1 filed | 1 |'], $this->catchUpsOnTheDashboard());
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended', 'catch_up_task_settled'], $this->catchUpHistory());
+        self::assertSame(['Follow-up of #7: changes its catch-up review asked for'], array_column($this->tracker->filed(), 'title'));
+        self::assertSame($this->head, $this->git->tipOf('main'));
     }
 
     public function testAnApprovingCatchUpIsClosedWithItsRedactedFollowUpsInTheLedgerAndFilesNoIssue(): void
@@ -1054,7 +1100,9 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $round = $this->landedWithACatchUpOn($failure, $failure);
         $written = $this->github->writes;
         $this->aMinutePasses();
+        $this->assertTheDashboardShowsTheLastRunAs('Failed, waiting for its retry | 1');
         $this->aMinutePasses();
+        $this->assertTheDashboardShowsTheLastRunAs('Failed, waiting for the Maintainer | 2');
         $this->aMinutePasses();
         $failed = $this->payloads(LedgerEventKind::CatchUpEnded)[1]['run'];
         self::assertIsString($failed);
@@ -1064,7 +1112,9 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertStringContainsString(self::PULL, $listed->getDisplay());
         self::assertSame(Command::SUCCESS, $this->maintainersCatchUps($failed)->getStatusCode());
         self::assertSame(Command::FAILURE, $this->maintainersCatchUps($failed)->getStatusCode());
+        $this->assertTheDashboardShowsTheLastRunAs('Failed, one more run asked for | 2');
         $this->aMinutePasses();
+        $this->assertTheDashboardShowsTheLastRunAs('Failed, given up | 3');
         $this->aMinutePasses();
         $this->aMinutePasses();
 
@@ -1353,6 +1403,29 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
                 $queue->ack($queued);
             }
         }
+    }
+
+    // Only state, tries and notes, because the other columns name what differs from run to run.
+    /**
+     * @return list<string>
+     */
+    private function catchUpsOnTheDashboard(): array
+    {
+        $kernel = self::$kernel ?? self::fail('The kernel is booted in setUp().');
+        $response = $kernel->handle(Request::create('http://localhost:7780/reviews'));
+        self::assertSame(200, $response->getStatusCode());
+        $rows = new Crawler((string) $response->getContent())->filter('#catch-ups tbody tr');
+
+        return $rows->each(static fn (Crawler $row): string => trim(implode(' | ', array_slice($row->filter('td')->each(static fn (Crawler $cell): string => $cell->text()), 4))));
+    }
+
+    private function assertTheDashboardShowsTheLastRunAs(string $stateAndTries): void
+    {
+        $reason = array_last($this->payloads(LedgerEventKind::CatchUpEnded))['reason'] ?? null;
+        self::assertIsString($reason);
+        self::assertNotSame('', $reason);
+
+        self::assertSame([$stateAndTries.' | '.$reason], $this->catchUpsOnTheDashboard());
     }
 
     private function aMessageComesAfter(string $wait): void

@@ -139,12 +139,13 @@ final readonly class HolderReReviews
         return $kept instanceof EscalationVerdictKept || ($kept instanceof EscalationVerdictReused && true === $kept->settledQueued);
     }
 
-    // With the labels of the rejected round, because they steer its panel and a re-review must not get a weaker one.
+    // With the labels of the rejected round, because they steer its panel and a re-review must not get a weaker one, and with its left-out reason, because the re-review has the same task.
     private function commandAfter(ReviewRound $round, ReviewStarted $start): StartReview
     {
         $source = new ChangeSource((string) $start->repository, (string) $start->base);
+        $next = new RequestedRound($round->change(), $round->number() + 1, $source, publishedTextLeftOut: $start->publishedTextLeftOut);
 
-        return new StartReview($round->project(), $round->task(), new RequestedRound($round->change(), $round->number() + 1, $source), $start->labels ?? new Labels());
+        return new StartReview($round->project(), $round->task(), $next, $start->labels ?? new Labels());
     }
 
     // Marked again, because a withdrawal that came between the check and the start did not see the new round.

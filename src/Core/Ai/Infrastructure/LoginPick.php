@@ -17,7 +17,7 @@ use Intakt\Core\Budget\Contract\RankedAccounts;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// One pick among one provider's usable accounts, built for each login, so the Claude Code tokens and the kept Codex logins are picked by the same rules.
+// One pick among one provider's usable accounts, built for each login, so the Claude Code tokens and the kept Codex logins are picked by the same rules. The account a call may not use is read with the others and never picked, because its reset can be the earliest one the owner is told.
 #[Exclude]
 final readonly class LoginPick
 {
@@ -27,6 +27,7 @@ final readonly class LoginPick
     public function __construct(
         private Provider $provider,
         private array $accounts,
+        private ?string $except,
         private AccountCooldowns $cooldowns,
         private AccountRanking $ranking,
         private ClockInterface $clock,
@@ -72,7 +73,8 @@ final readonly class LoginPick
         $left = array_column(array_map(static fn (LeftOutAccount $left): array => [$left->account->name, $left], $ranked->leftOut), 1, 0);
         $readings = [];
         foreach ($this->withRejectedReadAgain($ends, $rejected) as $name => $end) {
-            $readings[$name] = new LoginReading($this->accounts[$name], $left[$name] ?? null, $end, in_array($name, $rejected, true));
+            $account = $this->accounts[$name];
+            $readings[$name] = new LoginReading($account, $left[$name] ?? null, $end, in_array($name, $rejected, true), $account->key() === $this->except);
         }
 
         return $readings;
@@ -107,12 +109,15 @@ final readonly class LoginPick
         return array_keys(array_filter($this->accounts, $this->cooldowns->isRejected(...)));
     }
 
+    // Over the accounts the call may use, and never when there is none, because such a call waits for another login instead (EnvironmentAccountLogins).
     /**
      * @param list<string> $rejected
      */
     private function refuseWhenEveryKeyIsIn(array $rejected): void
     {
-        if (count($rejected) === count($this->accounts)) {
+        $allowed = array_filter($this->accounts, fn (Account $account): bool => $account->key() !== $this->except);
+
+        if ([] !== $allowed && [] === array_diff(array_keys($allowed), $rejected)) {
             throw new EveryKeyRejected($this->provider);
         }
     }
@@ -133,7 +138,7 @@ final readonly class LoginPick
         return $ends;
     }
 
-    // Left out is every account the login below would not be, because an account whose hold ended before the clock read is open for both. LoginReading decides the entry, and CoolingAccounts::pickOf() only adds the end of a running cooldown, by the same later-end rule as the wait, because the in-process call records by it.
+    // Left out is every account the login below would not be, except one the call may not use that nothing holds, because an account whose hold ended before the clock read is open for both. LoginReading decides the entry, and CoolingAccounts::pickOf() only adds the end of a running cooldown, by the same later-end rule as the wait, because the in-process call records by it.
     /**
      * @param array<string, LoginReading> $readings
      */

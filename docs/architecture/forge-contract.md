@@ -517,11 +517,13 @@ For the mark's owner, the same file tests: a person's mark, another App's, a per
 
 ### Pull request author trust
 
-`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App that pushed the head into the repository itself (Intakt's own and the maintainer's identity included).
+`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)).
+
+Trusted is a person with write access, or a GitHub App (Intakt's own and the maintainer's identity included) that pushed the head or an earlier one to its branch in the repository itself, when the head was pushed by that App, by a person with write access or by another App (#6210).
 
 A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
 
-`GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by the branch activity that shows its own account pushed the head (issues #4967 and #5102), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository.
+`GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by the branch activity that shows its own push and who pushed the head (issues #4967, #5102 and #6210), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository.
 
 A head in a fork (also a deleted one, whose `head.repo` is null) is untrusted without a permission or activity lookup, because the fork's owner can push under the author's name, and an answer without `head.repo` is invalid and counts as untrusted.
 
@@ -545,7 +547,7 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` for each settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description (Unicode whitespace too, such as non-breaking or ideographic spaces) leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
 
-The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change, head)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author: a person with write access or an App that pushed the head itself (Intakt's own App and the maintainer's App included), with a head in the base repository; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
+The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change, head)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author at that head ([above](#pull-request-author-trust)), so an App's pull request keeps them when a person with write access or another App pushes a later head to its branch (#6210). Otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
 
 Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
 
@@ -558,6 +560,10 @@ With no room for any of the description, the `watch.task` follows the title dire
 Such a task is over the ceiling, so the review cuts it like any long task: `FencedText` puts the notice `Intakt cut this text: <shown> of <all> bytes are shown ...` after the task fence, and `ReviewerAgent` and `ReviewerInJob` turn an approval into `cut-approval` (`blocked`). The verdict step wraps the whole stored task without a cut.
 
 A trust check that throws anyway counts as untrusted too: `WatchedProject` logs the warning `The pull request title and description stay out of the task, because the trust check failed.` and the round starts with the `watch.task` alone.
+
+Either way the `WatchedTask` carries `publishedTextLeftOut` = `RequestedRound::UNCONFIRMED_TRUST` (`unconfirmed_trust`), one value because the check answers only yes or no (#6211). It stays apart from the task text, which the verdict identity holds. `WatchedProject::startAt()` puts it into `RequestedRound`, and `ReviewChangeInput` and `LocalChangeReview` keep it.
+
+`RoundLedger::reviewStarted()` writes it as `published_text_left_out` of the `review_started` row, left out when null. `ReviewStarts::startNextOf()` and `HolderReReviews` copy it with the task they reuse. The [board and the Full record](dashboard.md) show it.
 
 The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title and description on its first use, so a head with no earlier round and no start asks and reads nothing.
 
@@ -603,13 +609,15 @@ Tests: `WatchedTaskTextTest` covers the empty side: an empty or whitespace-only 
 
 It also covers the ceiling: the title, description and instruction in order, a description that fills the ceiling exactly and one a byte over it, a long description kept whole around the instruction, the prompt cut of such a task with the whole instruction inside the fence and the notice outside, a split at a multibyte character, an instruction that fits after the title alone and still fits with a description, and an instruction that leaves no room).
 
-Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
+Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author who is not trusted or a trust check that throws).
 
 Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch activity read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one whose head the App pushed itself gets its title and description before the instruction, though its recorded collaborator permission is `none`; a pull request by Intakt's own App, judged by the real `GitHubAuthorTrust` over recorded GitHub answers, gets its title and description in its task).
 
-`WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967, #5102): the boot gate asks to boot the App's recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
+`WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967, #5102, #6210), once each for a head the App, a person with write access and another App pushed: the boot gate asks to boot the recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
 
-Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
+Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title; both carry `unconfirmed_trust`, a trusted round carries none).
+
+`WatchTickOverRecordedGitHubTest` also records `unconfirmed_trust` in the `review_started` of a head a reader pushed, and stores the instruction alone.
 
 `OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
 

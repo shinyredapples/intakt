@@ -6,6 +6,8 @@ namespace Intakt\Core\Review\UseCase\RunCatchUp;
 
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
+use Intakt\Core\Review\Contract\CatchUpState;
+use Intakt\Core\Review\Contract\CatchUpStatus;
 use Intakt\Core\Review\Contract\CatchUpTaskSettled;
 use Intakt\Core\Review\Contract\CatchUpTaskUnfiled;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -22,6 +24,9 @@ final readonly class CatchUpHistory
 
     // With each run the Maintainer starts, because a review that failed this often is given up instead of using up an account.
     private const int MOST_RUNS = 3;
+
+    // Blames nobody, because a blocked row without its reason does not say what stopped the review.
+    private const string NO_REASON = 'No reason was recorded.';
 
     /**
      * @param list<RecordedRun>        $runs
@@ -87,6 +92,18 @@ final readonly class CatchUpHistory
         return $this->hasOnlyFailed() && count($this->runs) >= self::MOST_RUNS;
     }
 
+    // From the same rules as the runs, so the dashboard never says anything else than what Intakt does next.
+    public function state(): CatchUpState
+    {
+        $owed = $this->owedTask();
+
+        if ($owed instanceof OwedTask) {
+            return new CatchUpState($this->due, CatchUpStatus::TaskOwed, count($this->runs), $owed->lastFailure?->reason);
+        }
+
+        return $this->hasOnlyFailed() ? $this->openState() : $this->closedState();
+    }
+
     // As a round publishes it, because an approval that still lists a P1 on merged code would otherwise stay in a row nobody is pointed to.
     private function hasRejected(CatchUpEnded $run): bool
     {
@@ -106,7 +123,12 @@ final readonly class CatchUpHistory
     // A run whose row cannot be read closes the catch-up, because it may hold a verdict and a review nobody asked for costs an account.
     private function hasOnlyFailed(): bool
     {
-        return array_all($this->runs, fn (RecordedRun $run): bool => $run->ended instanceof CatchUpEnded && $this->hasFailed($run->ended));
+        return array_all($this->runs, fn (RecordedRun $run): bool => !$this->closes($run));
+    }
+
+    private function closes(RecordedRun $run): bool
+    {
+        return !$run->ended instanceof CatchUpEnded || !$this->hasFailed($run->ended);
     }
 
     // Also a rejection whose text may not be filed, because nobody would ever read that review.
@@ -123,5 +145,38 @@ final readonly class CatchUpHistory
     private function isAnswered(): bool
     {
         return in_array($this->lastRun()?->run, $this->answeredRuns, true);
+    }
+
+    private function openState(): CatchUpState
+    {
+        $status = match (true) {
+            [] === $this->runs => CatchUpStatus::Waiting,
+            $this->isGivenUp() => CatchUpStatus::GivenUp,
+            $this->handOver() instanceof FailedCatchUp => CatchUpStatus::HandedOver,
+            count($this->runs) < self::AUTOMATIC_RUNS => CatchUpStatus::WaitingForRetry,
+            default => CatchUpStatus::RunRequested,
+        };
+
+        return new CatchUpState($this->due, $status, count($this->runs), $this->lastProblem());
+    }
+
+    // The recorded reason also of a blocked run, because a run is recorded as blocked only for a verdict Intakt gave, so its reason is Intakt's own sentence.
+    private function lastProblem(): ?string
+    {
+        $failed = $this->lastRun();
+
+        return $failed instanceof CatchUpEnded ? $failed->reason ?? $this->settledTaskOf($failed)->refusal ?? self::NO_REASON : null;
+    }
+
+    private function closedState(): CatchUpState
+    {
+        $closing = array_find($this->runs, $this->closes(...))?->ended;
+        $tries = count($this->runs);
+
+        return match (true) {
+            !$closing instanceof CatchUpEnded => new CatchUpState($this->due, CatchUpStatus::Unreadable, $tries),
+            $this->hasRejected($closing) => new CatchUpState($this->due, CatchUpStatus::TaskFiled, $tries, task: $this->settledTaskOf($closing)?->task),
+            default => new CatchUpState($this->due, CatchUpStatus::Approved, $tries, followUps: $closing->followUps),
+        };
     }
 }

@@ -84,13 +84,12 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
      */
     private function pickAmong(Provider $provider, array $accounts, ?string $except): Account
     {
-        $allowed = array_filter($accounts, static fn (Account $account): bool => $account->key() !== $except);
         // A wait for a call that must avoid an account also when no login is left at all, because NoAccountEnabled would spend the one retry that call has.
-        if ([] === $allowed && null !== $except) {
+        if ([] === $accounts && null !== $except) {
             throw EveryAccountCoolingDown::besideTheRefusedOne($provider);
         }
 
-        return new LoginPick($provider, $allowed, $this->cooldowns, $this->ranking, $this->clock)->account();
+        return new LoginPick($provider, $accounts, $except, $this->cooldowns, $this->ranking, $this->clock)->account();
     }
 
     // Only the accounts a call in the app's own process could use, because an enabled account without its kept login has no credential (ConfiguredAccountCredentials).

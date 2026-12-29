@@ -142,6 +142,8 @@ The card shows the change's number and its project. Once the latest round has an
 
 The card then shows "Review of" the change, its round (with the word's explanation when you point at it), the number of reviewers and the cost so far, and opens the review page of its latest round. A round from before Intakt recorded its change shows its round id instead.
 
+When the latest round left the pull request's title and description out for want of trust, the card says why in one sentence (see the watched round's task under [Capability tiers per project](#capability-tiers-per-project)).
+
 A card whose latest round (the one it shows and opens) was stored as a replay (a recording played back for the demo) carries a **Replay** label beside its project: that round's verdicts were never given on the change and never count as one.
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
@@ -384,6 +386,8 @@ The project filter is hidden on a phone, so every project is shown (History is t
   The whole row is one link to the round's review, at least 44 px tall. The round id is below the link in small type; one click selects it for copying. `/reviews?project=<name>` chooses that project in the top bar's project filter (below); each project on the first page links there.
 
   Above the rounds, under "Merged at the review budget", a table lists every completed merge of a head the [round budget](#reviewing-a-branch) marked `merge`: the project, the change, the reviewed commit and when it merged (UTC), newest first. A head that has not landed, or that landing refused, is not listed. The project filter applies to it, and the section is absent while there is no such merge.
+
+  Under it, "Catch-up reviews" lists the [catch-up reviews](#substitutes) that are due or done. The project filter applies to it too, and the section is absent while none is due.
 
   Also above the rounds, under "Pull requests that failed", a card for each watched pull request whose head failed last time it was tried names the pull request and whether it is backing off or was handed over to the Maintainer ("Pull request 7: backing off"), shows the cause in red, then the failures in a row and the next try (UTC).
 
@@ -1069,7 +1073,11 @@ When main then times out with an empty log a second time, that result is kept, a
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
-The watcher boots a pull request head before its review starts, whether its CI is green or the review lane picked it after 30 minutes of pending CI, but only when the pull request's author is trusted: a person with write access, or a GitHub App (Intakt's own and the maintainer's included) that pushed the head itself, as GitHub's activity list for the head's branch shows, and only when the head is a branch of the project's own repository.
+The watcher boots a pull request head before its review starts, whether its CI is green or the review lane picked it after 30 minutes of pending CI, but only when the pull request's author is trusted and the head is a branch of the project's own repository. A person is trusted with write access.
+
+A GitHub App (Intakt's own and the maintainer's included) is trusted when GitHub's activity list for the branch shows two things: the App itself pushed the head or an earlier one to the branch, and the head was pushed by the App, by a person with write access or by another App.
+
+Only the 100 newest entries count. A head that arrived by a merge does not, and neither does the App's push to an earlier branch of the same name that was deleted.
 
 GitHub reports an App's collaborator permission as `none` even when its installation can write, so Intakt does not read it for Apps.
 
@@ -1831,7 +1839,7 @@ With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes t
 
 `resets_at` is the first moment the account can start again: a window's reset or the expiry of an override that lowered its ceiling. For a window at its ceiling whose reading names no reset, its reset is the reading's time plus the window's length. It is `null` only when no reading gives an end.
 
-A build start writes one such row, also when every account is left out and no job starts.
+A build start writes one such row, also when every account is left out and no job starts. A build that [reaches a limit](#a-build-at-a-limit) writes another for its next account, with the limited one in `left_out` and its reset. When Intakt could not save that account's pause, or the pause is already over, the row does not name it, unless it is at a ceiling; with no other account there is then no row.
 
 A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
@@ -1911,7 +1919,23 @@ A head that is still open makes no catch-up due, and neither does one its own re
 
 Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
 
-The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Showing a catch-up on the dashboard is planned.
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says.
+
+The dashboard's **Reviews** page (`/reviews`) lists them under **Catch-up reviews**. Those still to run come first, in the order they run, then the others with the newest merge first. Each row names the project, the merged pull request and the reviewer, when it merged, its state and how often it was tried.
+
+The states are:
+
+- waiting to run
+- failed, waiting for its retry
+- failed, waiting for the Maintainer
+- failed, one more run asked for
+- failed, given up
+- approved
+- changes asked, task not filed yet
+- changes asked, task filed (with its number)
+- closed, its result cannot be read
+
+A row also gives the reason of a failed try, or why a task was not filed, and an approval's follow-ups, which have no issue. A run in progress still shows the state before it.
 
 When the review asks for changes, or approves but still lists a P1, Intakt files one task in the repository the change landed in. It names the merged pull request and holds the whole review, marked as outside text. It has no label, so nothing is built from it until a person with write access adds one. The ledger gets a `catch_up_task_settled` event with the issue's number.
 
@@ -1952,6 +1976,8 @@ It serves **Reviewer: <role>** for each reviewer of a project's panel (with ever
 A Developer provider other than `claude_code` or `codex` is marked `(the build runtime cannot run it)`, because a build runs on the CLI of one of these two. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
 
 After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
+
+After a build reached a limit, this line lists the limited account as `cooling-down`, or at its ceiling when that ends later, so its reset counts for the earliest one. It can be missing here only when Intakt could not save its pause, or the pause was already over.
 
 After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call or build that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
 
@@ -2093,7 +2119,19 @@ That check also reads the new head from the local repository and fetches it as d
 
 A round the watcher starts gets the pull request's title and description as GitHub shows them at the start, each followed by a blank line, then the `task` text; an empty description, or one of only spaces and line breaks (including non-breaking and other Unicode spaces), leaves the title, a blank line and the `task` text.
 
-The title and description count only when the pull request's author is trusted (a person with write access to the repository, or a GitHub App that pushed the head to it itself, Intakt's own and the maintainer's included) and its head is a branch of the project's own repository; otherwise the round gets the `task` text alone. A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
+The title and description count only when the pull request's author is trusted and its head is a branch of the project's own repository, by the same check that decides whether the head is booted ([above](#checking-that-an-install-boots)); otherwise the round gets the `task` text alone.
+
+So a pull request a GitHub App opened and pushed to keeps them when a person with write access or another App pushes a later head.
+
+Intakt asks GitHub for a person's write access on each check, so the title and description are left out at a head pushed by a person who has no write access, or has lost it since.
+
+An App's push keeps counting: when an App loses its write access, the heads it already pushed stay trusted, and so do later heads that a person with write access or another App pushes to a branch the author App pushed to before. The App itself can push no new head then.
+
+A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
+
+A round that left them out for want of this trust shows this sentence on its board card, while it is the latest round, and on its pass in the Full record: `The pull request title and description were left out, because the author or the account that pushed the head is not trusted, or the check could not answer.`
+
+The `task` text is not changed by it. A next round that reuses that task (started from the dashboard, or a re-review) shows the sentence too. Rounds started before Intakt recorded the reason show none.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole, as long as the title and the `task` text together fit within 100000 bytes (a title long enough to push the `task` text past that limit gets it cut like any long task): they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out.
 
@@ -2296,7 +2334,7 @@ The watch reads the open pull requests and their CI from GitHub through the App 
 
 Since #4609, the open P2 section, when there is one, is scanned with the comment, and a secret found posts no section either. The section is one more write Intakt makes to the pull request, next to the comment and the status (see the list above).
 
-A round can be marked stale after it started, when its head is refused later because it no longer boots or its CI turns red. The watcher boots a green head only when its pull request author is trusted (a person with write access, or a GitHub App that pushed the head to the repository itself, such as Intakt's own or the maintainer's) and the head is a branch of the project's own repository.
+A round can be marked stale after it started, when its head is refused later because it no longer boots or its CI turns red. The watcher boots a green head only when its pull request author is trusted (a person with write access, or a GitHub App that pushed to the branch itself while it, a person with write access or another App pushed the head) and the head is a branch of the project's own repository.
 
 A new green head that waits for a free review slot is not booted while it waits: its boot result arrives when the review lane admits it. A head you asked to [retry](#retrying-a-review) waits the same way.
 
@@ -4037,7 +4075,9 @@ A question that breaks the question rule fails the step. So does one that holds 
 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
-<a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. `intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
+<a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. It is never the account that just reached its limit, also when Intakt could not save that account's pause.
+
+`intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
 
 The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost. When a session stops before it commits anything, the note and the words of the session before it are kept and given to the next one instead.
 

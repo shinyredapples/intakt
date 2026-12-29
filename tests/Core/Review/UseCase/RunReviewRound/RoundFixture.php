@@ -331,6 +331,16 @@ final readonly class RoundFixture
         return $this->startWith(new RunReviewRound($target, $command->panel, new RequestedRound($change, null, new ChangeSource('/repos/alpha', 'main'), $labels)), $this->bus);
     }
 
+    // As startFromRepositoryAtHead(), so a re-review test can start from a round whose pull request text was left out.
+    public function startWithPublishedTextLeftOutAtHead(string $change, string $head): string
+    {
+        $command = $this->commandAt($change, $head, 2);
+        $target = new ReviewTarget(new ReviewSubject('alpha', $this->checkoutRoot, self::TASK, self::DIFF_OF_RECORDING_BUS), $command->target->identity);
+        $requested = new RequestedRound($change, null, new ChangeSource('/repos/alpha', 'main'), publishedTextLeftOut: RequestedRound::UNCONFIRMED_TRUST);
+
+        return $this->startWith(new RunReviewRound($target, $command->panel, $requested), $this->bus);
+    }
+
     public function commandFor(string $change, int $reviewers): RunReviewRound
     {
         return $this->commandAt($change, SampleIdentity::HEAD, $reviewers);

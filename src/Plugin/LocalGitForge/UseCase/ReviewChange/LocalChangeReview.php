@@ -144,7 +144,7 @@ final readonly class LocalChangeReview
     {
         $panel = $this->panelFor($forge, $input, $change);
         $identity = $this->identityOf($input, $change, $panel);
-        $round = new RequestedRound($input->change, $input->round, new ChangeSource($this->absolute($input->repository), $input->base), $input->labels ?? new Labels());
+        $round = new RequestedRound($input->change, $input->round, new ChangeSource($this->absolute($input->repository), $input->base), $input->labels ?? new Labels(), $input->publishedTextLeftOut);
 
         return static fn (string $snapshot): ChangeReviewRequest => new ChangeReviewRequest($input->project, $snapshot, $input->task, $change->diff->patch, $round, $identity, $panel);
     }

@@ -67,7 +67,8 @@ final readonly class ReviewStarts
     // Built from the ledger and not from the form, because the repository path of a request would be an input to read the disk with; the number is only checked against the one the round gets.
     private function commandFor(Review $review, RoundSource $source, int $number): StartReview
     {
-        $round = new RequestedRound($review->change, $number, new ChangeSource($source->repository, $source->base));
+        // With the latest round's reason, because the task it starts on is that round's and lacks the pull request text for the same cause.
+        $round = new RequestedRound($review->change, $number, new ChangeSource($source->repository, $source->base), publishedTextLeftOut: $review->latest()->publishedTextLeftOut);
 
         return new StartReview($review->project, $source->task, $round);
     }
