@@ -175,7 +175,10 @@ if ('fake-members' === $mode) {
         }
 
         // The entry can be there already, because a test may put a process in the table before the launch.
-        is_dir($folder) || mkdir($folder, 0777, true);
+        if (!is_dir($folder)) {
+            mkdir($folder, 0777, true);
+        }
+
         file_put_contents($folder.'/stat', $line);
         if (null !== $environment) {
             file_put_contents($folder.'/environ', $environment);
@@ -183,7 +186,7 @@ if ('fake-members' === $mode) {
     };
 
     // In a session of its own that neither it nor the deploy leads, because then only its marker links it to the deploy.
-    $elsewhere = static fn (int $pid, string $state = 'S', int $threads = 1, int $start = 300): string => $statLine($pid, $state, $anotherSession, $anotherSession, $threads, $start);
+    $elsewhere = static fn (int $pid, string $state = 'S', int $start = 300): string => $statLine($pid, $state, $anotherSession, $anotherSession, 1, $start);
     // Each time 4240, a zombie of the session, is checked, one scan's listing is over: the third is the confirming scan's. So a process that comes with the second is first listed by that scan, and the child that comes with the third is missed by it.
     $inTheConfirmingListing = '/.on-4240-0/.on-4240-0/4242';
     $afterTheConfirmingListing = '/.on-4240-0/.on-4240-0/.on-4240-0/4243';
@@ -198,7 +201,7 @@ if ('fake-members' === $mode) {
         'detached-without-a-readable-status' => ['/4242' => ["4242 (a b\n", $marked."\0"]],
         'detached-without-a-start-time' => ['/4242' => [substr($elsewhere(4242), 0, -strlen(" 0 300\n"))."\n", $marked."\0"]],
         'detached-of-the-kernel' => ['/4242' => [$statLine(4242, 'S', 0, 0, 1, 300), null]],
-        // The table deploy-owner.php wrote before the launch has this process already, with this start time or another.
+        // Written over the entry deploy-owner.php made before the launch, because only its start time there, this one or another, may decide.
         'unreadable-since-before-the-launch' => ['/4242' => [$statLine(4242, 'S', 4194305, 4194305, 1, 300), null]],
         'detached-zombie' => ['/4242' => [$elsewhere(4242, 'Z'), '']],
         'detached-at-the-group-kill' => ['/.on-group-9/4242' => [$elsewhere(4242), $marked."\0"]],

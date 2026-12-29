@@ -34,7 +34,6 @@ final readonly class DeployProcessScan
 
         $scan = new DeploySessionScan($session);
         $inOtherSessions = [];
-        $strangers = [];
         foreach ($pids as $pid) {
             $status = $this->table->statusOf($pid);
             if (!$status instanceof DeployProcessStatus || $status->session === $session || $status->isBeingReaped()) {
@@ -44,17 +43,10 @@ final readonly class DeployProcessScan
             }
 
             $inOtherSessions[$pid] = $status;
-            $isOfTheDeploy = $this->marker->isOfTheDeploy($pid, $status);
-            if (false === $isOfTheDeploy) {
-                $strangers[$pid] = $status;
-
-                continue;
-            }
-
-            $scan = $this->withTheDetachedOrUnknown($pid, $status, $isOfTheDeploy, $scan);
+            $scan = $this->withTheFindingElsewhereOf($pid, $status, $scan);
         }
 
-        return $scan->withTheOtherSessions($inOtherSessions, $strangers);
+        return $scan->withTheOtherSessions($inOtherSessions);
     }
 
     // The status is read again right before the signal, so a pid another process took since the scan gets none, and only a signal kill(2) delivered counts as sent; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
@@ -114,12 +106,15 @@ final readonly class DeployProcessScan
     }
 
     // A zombie has no environment left to name its run, so it is kept with the deploy's zombies, because it may have forked a marked child after the listing. A live process without a readable marker or start time may be the deploy's and cannot safely be signaled, so it only keeps the scan going.
-    private function withTheDetachedOrUnknown(int $pid, DeployProcessStatus $status, ?bool $isOfTheDeploy, DeploySessionScan $scan): DeploySessionScan
+    private function withTheFindingElsewhereOf(int $pid, DeployProcessStatus $status, DeploySessionScan $scan): DeploySessionScan
     {
-        if ($status->isZombie()) {
-            return $scan->withAZombie($pid, $status);
-        }
+        $isOfTheDeploy = $this->marker->isOfTheDeploy($pid, $status);
 
-        return true === $isOfTheDeploy && null !== $status->start ? $scan->withADetached($pid, $status) : $scan->withAnUnknownElsewhere();
+        return match (true) {
+            false === $isOfTheDeploy => $scan,
+            $status->isZombie() => $scan->withAZombie($pid, $status),
+            null === $isOfTheDeploy || null === $status->start => $scan->withAnUnknownElsewhere($pid),
+            default => $scan->withADetached($pid, $status),
+        };
     }
 }

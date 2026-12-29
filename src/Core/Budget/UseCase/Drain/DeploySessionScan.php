@@ -17,7 +17,7 @@ final readonly class DeploySessionScan
      * @param array<int, true>                $vanished
      * @param array<int, DeployProcessStatus> $inOtherSessions
      * @param array<int, DeployProcessStatus> $detached
-     * @param array<int, DeployProcessStatus> $strangers
+     * @param array<int, true>                $unknownElsewhere
      */
     public function __construct(
         public int $session,
@@ -28,8 +28,7 @@ final readonly class DeploySessionScan
         private array $vanished = [],
         private array $inOtherSessions = [],
         public array $detached = [],
-        private bool $detachedMayBeAlive = false,
-        private array $strangers = [],
+        private array $unknownElsewhere = [],
     ) {
     }
 
@@ -54,9 +53,9 @@ final readonly class DeploySessionScan
     }
 
     // Apart from an unknown that may be in the group, because this one is surely in another session and so must not hold back the group's SIGKILL.
-    public function withAnUnknownElsewhere(): self
+    public function withAnUnknownElsewhere(int $pid): self
     {
-        return clone($this, ['detachedMayBeAlive' => true]);
+        return clone($this, ['unknownElsewhere' => $this->unknownElsewhere + [$pid => true]]);
     }
 
     public function withAZombie(int $pid, DeployProcessStatus $status): self
@@ -71,11 +70,10 @@ final readonly class DeploySessionScan
 
     /**
      * @param array<int, DeployProcessStatus> $inOtherSessions
-     * @param array<int, DeployProcessStatus> $strangers
      */
-    public function withTheOtherSessions(array $inOtherSessions, array $strangers): self
+    public function withTheOtherSessions(array $inOtherSessions): self
     {
-        return clone($this, ['inOtherSessions' => $inOtherSessions, 'strangers' => $strangers]);
+        return clone($this, ['inOtherSessions' => $inOtherSessions]);
     }
 
     /**
@@ -103,14 +101,14 @@ final readonly class DeploySessionScan
     public function confirms(self $earlier): bool
     {
         return $this->showsNothing()
-            && [] === array_diff_key($this->vanished, $earlier->strangers)
-            && $this->areAllIn($earlier->strangers, $this->strangers)
+            && [] === array_diff_key($this->vanished, $earlier->strangers())
+            && $this->areAllIn($earlier->strangers(), $this->strangers())
             && $this->areAllIn($earlier->zombies, $this->zombies);
     }
 
     public function showsNothing(): bool
     {
-        return !$this->groupMayBeAlive && !$this->detachedMayBeAlive && [] === $this->outsiders && [] === $this->detached;
+        return !$this->groupMayBeAlive && [] === $this->outsiders && [] === $this->detached && [] === $this->unknownElsewhere;
     }
 
     // The deploy's leader was reaped before the cleanup began and its group cannot reach another session, so either one there shows that the id was reused.
@@ -130,6 +128,15 @@ final readonly class DeploySessionScan
         );
 
         return !$this->areAllIn($earlier->inOtherSessions, $leaders);
+    }
+
+    // Derived from what may be the deploy's, because most processes of a machine are strangers and copying them one by one would slow every scan.
+    /**
+     * @return array<int, DeployProcessStatus>
+     */
+    private function strangers(): array
+    {
+        return array_diff_key($this->inOtherSessions, $this->detached, $this->unknownElsewhere, $this->zombies);
     }
 
     /**

@@ -11,7 +11,7 @@ final class RacingLeaderProcessTable extends WrappedProcessTable
 {
     public const string SCHEME = 'racing';
 
-    // Names the variable with the folder through which the test, the leader and this table agree on the order.
+    // An environment variable names the folder of the race, because PHP builds this wrapper itself and passes it nothing.
     public const string RACE = 'INTAKT_TEST_RACE';
 
     private const int SECONDS_TO_WAIT = 20;
@@ -42,7 +42,7 @@ final class RacingLeaderProcessTable extends WrappedProcessTable
         touch($race.'/fork');
         $until = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
 
-        // A leader no one has reaped yet is a zombie, which runs nothing either.
+        // A zombie leader has exited too, because it only waits for its new parent to reap it.
         while (!is_file($race.'/child') || 1 === preg_match('/^\d+ \(.*\) [^ZX] /s', (string) @file_get_contents($leader))) {
             if (hrtime(true) >= $until) {
                 throw new RuntimeException('The detached leader did not fork and exit in time.');
