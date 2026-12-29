@@ -247,7 +247,7 @@ A drain is meant for the minutes an update takes, so one that has held new build
 
 - A first line with the drain's start ("A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours").
 - "All projects" and how long it has waited, counted from two hours after the drain's start.
-- What is held: no free build slot takes a task until the drain ends (its UTC end is named; for a deploy's drain, what lifts it). Running builds finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until `intakt:undrain` lifts the drain. Check whether the update it was placed for has stalled.
+- What is held: no free build slot takes a task until the drain ends (its UTC end is named; for a deploy's drain, what lifts it). Running builds finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until that deploy or `intakt:undrain` lifts the drain. Check whether the update it was placed for has stalled.
 - The button "See the queue on the board", which says that the build queue waits while the drain lasts and that the card leaves when the drain ends.
 
 The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. You place a drain with `intakt:drain` ([Draining and undraining](#draining-and-undraining)).
@@ -3116,7 +3116,7 @@ Before a call to an AI company, nothing checks a hold yet, the failure back-off 
 
 Two lanes read holds before they start work, though: the build lane reads a pause or a drain to keep free slots free, and the review lane reads a pause. During a pause, no new review round opens and a queued reviewer waits, asking again every minute.
 
-Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
+Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until that deploy or `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
 
 To see what Intakt would decide over a day, write a script and replay it:
 
@@ -3203,7 +3203,7 @@ Your own drain lets reviews go on. A deploy's drain differs once the deploy find
 
 While a deploy holds reviews back, a review you ask for yourself (`intakt:review`, the MCP tool, the bench or the dashboard's button) is refused with a message saying so, and a re-review after a rejected escalation starts later.
 
-That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back whatever happens to that drain (a drain of your own is refused then, as above). Once the deploy has ended, `intakt:undrain` (also after a killed deploy) removes it and reopens reviews, and a drain you placed or place later lets them go on.
+That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back whatever happens to that drain (a drain of your own is refused then, as above). A deploy that lifts its own drain removes it and reopens reviews; when a deploy ended without that lift, such as a killed one, `intakt:undrain` does. Once the deploy has ended, a drain you placed or place later lets them go on.
 
 If something else stands at that path (a symbolic link, a folder, a file Intakt did not write), or Intakt cannot read it, reviews stay held back, and `intakt:drain` and `intakt:undrain` fail and say why without changing the drain; remove what stands there yourself, as Intakt never deletes or writes through it.
 
