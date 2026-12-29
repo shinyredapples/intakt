@@ -6,9 +6,11 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use Intakt\Core\Budget\UseCase\Drain\DeployEnd;
 use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
+use Intakt\Core\Budget\UseCase\Drain\DeployMarkerCheck;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcesses;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcessScan;
 use Intakt\Core\Budget\UseCase\Drain\DeployProcessStatus;
+use Intakt\Core\Budget\UseCase\Drain\DeployProcessTable;
 use Intakt\Core\Budget\UseCase\Drain\DeployRun;
 use Intakt\Core\Budget\UseCase\Drain\DeploySessionScan;
 use Intakt\Core\Budget\UseCase\Drain\DeploySessionStop;
@@ -24,6 +26,8 @@ use Symfony\Component\Process\Process;
 #[CoversClass(DeployGroupCleanup::class)]
 #[CoversClass(DeployProcessStatus::class)]
 #[CoversClass(DeployProcessScan::class)]
+#[CoversClass(DeployProcessTable::class)]
+#[CoversClass(DeployMarkerCheck::class)]
 #[CoversClass(DeploySessionScan::class)]
 #[CoversClass(DeploySessionStop::class)]
 #[CoversClass(DeployRun::class)]
@@ -375,7 +379,193 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('10000', $this->clockMoved($deploy));
     }
 
-    // The parent holds the member unreaped in a session of its own until the test kills it after the result, and the leader exits only after it has seen the state Z, so a check by signal zero finds the member and fails.
+    // The child reports its new session before the leader exits, and records SIGTERM and keeps running, so a cleanup that looks only at the group and the session ends succeeded while it runs.
+    public function testAMarkedChildInASessionOfItsOwnGetsSigtermAndIsKilledBeforeTheResult(): void
+    {
+        $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-the-session', $this->directory.'/sigterm']);
+        $seen = $this->matched('/^child (\d+) group (\d+) session (\d+)$/m', $deploy);
+        [$end, $group] = $this->deployed($deploy);
+
+        self::assertNotSame($group, (int) $seen[3], 'The child should have left the session.');
+        self::assertSame($seen[1], $seen[3], 'The child should lead a session of its own.');
+        self::assertSame(DeployEnd::Succeeded->value, $end);
+        self::assertFalse($this->isLive((int) $seen[1]), 'The child should be gone when the result is returned.');
+        self::assertStringEqualsFile($this->directory.'/sigterm', "SIGTERM\n");
+    }
+
+    // The cleanup as production builds it, so the end is not asserted, as for the child that left the group above.
+    public function testTheCleanupOfTheMachinesOwnProcessTableKillsAMarkedChildInASessionOfItsOwn(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-the-session', $this->directory.'/sigterm'],
+            ownerArguments: ['--cleanup-of-the-machine'],
+        );
+        $child = (int) $this->matched('/^child (\d+) group \d+ session \d+$/m', $deploy)[1];
+
+        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+        self::assertStringEqualsFile($this->directory.'/sigterm', "SIGTERM\n");
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function listingsTheLeaderOutruns(): iterable
+    {
+        yield 'the scan the cleanup begins with' => [1];
+        yield 'the scan of the first round' => [2];
+    }
+
+    // The process table captures a listing with the leader in it, then has the leader fork and exit before the listing is returned, so that scan sees neither of them; a cleanup that ends at an empty scan ends succeeded while the child runs.
+    #[DataProvider('listingsTheLeaderOutruns')]
+    public function testAMarkedLeaderThatStartsASessionForksAndExitsDuringAScanLeavesNoChildBehind(int $listing): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/race/listing', (string) $listing);
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-racing-leader', $this->directory.'/race'],
+            ownerArguments: ['--cleanup-race='.$this->directory.'/race'],
+        );
+        $child = (int) file_get_contents($this->directory.'/race/child');
+        $this->children[] = $child;
+
+        self::assertGreaterThan(1, $child, 'The leader should have forked during the scan.');
+        self::assertFalse($this->isLive((int) file_get_contents($this->directory.'/race/leader')));
+        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function markedProcessesOfAnotherSession(): iterable
+    {
+        yield 'there from the start' => ['detached'];
+        yield 'first found by the confirming scan' => ['detached-at-the-group-kill'];
+    }
+
+    #[DataProvider('markedProcessesOfAnotherSession')]
+    public function testAMarkedProcessOfAnotherSessionGetsSigtermThenSigkillAfterTheGrace(string $detached): void
+    {
+        $deploy = $this->fakeTable($detached, '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('1050', $this->clockMoved($deploy));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function processesOfAnotherSessionThatAreNotTheDeploys(): iterable
+    {
+        yield 'the marker of another run' => ['detached-of-another-run'];
+        yield 'a value that only begins with the marker' => ['detached-with-a-longer-value'];
+        yield 'a variable whose name only ends like the marker' => ['detached-with-a-longer-name'];
+        yield 'a kernel thread, whose environment the user may not read' => ['detached-of-the-kernel'];
+        yield 'a zombie, which runs nothing' => ['detached-zombie'];
+    }
+
+    #[DataProvider('processesOfAnotherSessionThatAreNotTheDeploys')]
+    public function testAProcessOfAnotherSessionThatIsNotTheDeploysGetsNoSignalAndCostsNoTime(string $process): void
+    {
+        $deploy = $this->fakeTable($process, '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame('0', $this->clockMoved($deploy));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function processesThatMayBeTheDeploys(): iterable
+    {
+        yield 'an unreadable environment' => ['detached-without-a-readable-environment'];
+        yield 'an empty environment, as in the middle of an exec' => ['detached-with-an-empty-environment'];
+        yield 'the marker and an unreadable status line' => ['detached-without-a-readable-status'];
+        yield 'the marker and no start time' => ['detached-without-a-start-time'];
+    }
+
+    // The process may be a marked one that still runs, so a cleanup that takes what it cannot read for nothing ends succeeded, and one that signals it may reach a process the deploy never started.
+    #[DataProvider('processesThatMayBeTheDeploys')]
+    public function testAProcessThatMayBeAMarkedOneGetsNoSignalAndEndsAsNotCleanedUp(string $process): void
+    {
+        $deploy = $this->fakeTable($process, '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame('10000', $this->clockMoved($deploy));
+    }
+
+    /**
+     * @return iterable<string, array{string, DeployEnd}>
+     */
+    public static function startTimesBeforeTheLaunch(): iterable
+    {
+        yield 'the same process' => ['300', DeployEnd::Succeeded];
+        yield 'an earlier process with its pid' => ['299', DeployEnd::NotCleanedUp];
+    }
+
+    // The environment of 4242 cannot be read, so only the listing made before the launch can show that the deploy did not start it, and only for the process that ran then.
+    #[DataProvider('startTimesBeforeTheLaunch')]
+    public function testAnUnreadableProcessIsNotTheDeploysOnlyIfItRanBeforeTheLaunch(string $start, DeployEnd $end): void
+    {
+        $deploy = $this->fakeTable('unreadable-since-before-the-launch', '--cleanup-synthetic=4242', '--cleanup-running-before-the-launch='.$start);
+
+        self::assertSame($end->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function detachedPidsTakenBeforeASignal(): iterable
+    {
+        yield 'before its SIGTERM' => ['detached-replaced-at-the-sigterm', '4241:15 4241:9'];
+        yield 'before its SIGKILL' => ['detached-replaced-at-the-sigkill', '4241:15 4242:15 4241:9'];
+    }
+
+    // The signal to 4241 hands pid 4242 to a process without the marker after the scan found 4242 marked, so a cleanup that does not read the status again right before the signal reaches the new process.
+    #[DataProvider('detachedPidsTakenBeforeASignal')]
+    public function testAPidOfAMarkedProcessTakenByAnotherGetsNoFurtherSignal(string $detached, string $signals): void
+    {
+        $deploy = $this->fakeTable($detached, '--cleanup-synthetic=4241,4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame($signals, $this->signalsTo($deploy));
+    }
+
+    // Another session's group has the deploy's id, so the group and the session get no signal, but the marker still names the process outside them.
+    public function testAMarkedProcessIsStoppedAlsoOnceAnotherGroupHasTheDeploysId(): void
+    {
+        $deploy = $this->fakeTable('detached-while-the-group-id-is-taken', '--cleanup-synthetic=4242,4243');
+
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('0', $this->matched('/^group kills (\d+)$/m', $deploy)[1]);
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function detachedParentsTheConfirmingScanDoesNotSeeRunning(): iterable
+    {
+        yield 'gone before its read' => ['late-child-of-a-vanished'];
+        yield 'a zombie' => ['late-child-of-a-zombie'];
+        yield 'without the marker after an exec' => ['late-child-of-one-that-dropped-the-marker'];
+    }
+
+    // The parent is first listed by the confirming scan and forks a marked child right after that listing, so a cleanup that trusts the scan, because it shows no marked process, ends succeeded at once while the child runs.
+    #[DataProvider('detachedParentsTheConfirmingScanDoesNotSeeRunning')]
+    public function testAMarkedChildForkedDuringTheConfirmingScanIsFoundByTheNextRoundAndKilled(string $parent): void
+    {
+        $deploy = $this->fakeTable($parent, '--cleanup-synthetic=4240,4242,4243');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4243:15 4243:9', $this->signalsTo($deploy));
+        self::assertSame('1100', $this->clockMoved($deploy), 'The second round should send SIGTERM at 50 ms, and SIGKILL should follow a second later.');
+    }
+
+    // The parent holds the member unreaped in a session of its own, without the marker, until the test kills it after the result, and the leader exits only after it has seen the state Z, so a check by signal zero finds the member and fails.
     public function testAGroupWhoseOnlyMemberIsAZombieCountsAsGone(): void
     {
         $deploy = $this->deploy([$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-a-zombie']);
