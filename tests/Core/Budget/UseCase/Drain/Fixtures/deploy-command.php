@@ -174,9 +174,9 @@ if ('fake-members' === $mode) {
     };
 
     // The pids of this table start at 4194310, because Linux gives none above 4194304: this command can never run under one of them, nor can the ids derived from its pid reach them.
-    // Each parent forks after a scan's listing and ends or leaves the session before its read: 4194310 in the scan the cleanup begins with, 4194311 in the first round's, and its child, which brings 4194313, in the confirming one. A signal-zero kill of that scan brings the child, because the listing is over by then.
     $begin = $outsider(4194310, 'Z');
     $chain = match ($arguments[3]) {
+        // Each parent forks after a scan's listing and ends or leaves the session before its read: 4194310 in the scan the cleanup begins with, 4194311 in the first round's, and its child, which brings 4194313, in the confirming one. A signal-zero kill of that scan brings the child, because the listing is over by then.
         'chain-vanished' => ['/4194310' => $begin, '/.on-4194310-0/4194311' => null, '/.on-4194310-0/.on-4194311-0/4194312' => null, '/.on-4194310-0/.on-4194311-0/.on-4194312-0/4194313' => $outsider(4194313)],
         'chain-zombie' => ['/4194310' => $begin, '/.on-4194310-0/4194311' => $outsider(4194311, 'Z'), '/.on-4194310-0/.on-4194311-0/4194312' => $outsider(4194312, 'Z'), '/.on-4194310-0/.on-4194311-0/.on-4194312-0/4194313' => $outsider(4194313)],
         'chain-zombie-in-the-group' => ['/4194310' => $begin, '/.on-4194310-0/4194311' => $outsider(4194311, 'Z'), '/.on-4194310-0/.on-4194311-0/4194312' => $format(4194312, 'Z'), '/.on-4194310-0/.on-4194311-0/.on-4194312-0/4194313' => $outsider(4194313)],
