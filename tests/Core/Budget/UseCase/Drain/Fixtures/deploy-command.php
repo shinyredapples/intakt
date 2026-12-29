@@ -266,6 +266,8 @@ if ('fake-members' === $mode) {
         'late-child-of-a-vanished' => [...$lateChild, $inTheConfirmingListing => [null]],
         'late-child-of-a-zombie' => [...$lateChild, $inTheConfirmingListing => [$elsewhere(4242, 'Z'), '']],
         'late-child-of-one-that-dropped-the-marker' => [...$lateChild, $inTheConfirmingListing => [$elsewhere(4242)]],
+        'unrelated-gone-in-the-confirming-listing' => ['/4240' => [$outsider(4240, 'Z')], $inTheConfirmingListing => [null]],
+        'unreadable-late-child-of-a-vanished' => ['/4240' => [$outsider(4240, 'Z')], $inTheConfirmingListing => [null], $afterTheConfirmingListing => [$elsewhere(4243), null]],
         default => null,
     };
 

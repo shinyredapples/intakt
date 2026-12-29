@@ -615,6 +615,47 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('1100', $this->clockMoved($deploy), 'The second round should send SIGTERM at 50 ms, and SIGKILL should follow a second later.');
     }
 
+    // Nothing names the run of a pid gone before its status read, so even one that started nothing costs the round whose confirming scan lists it first.
+    public function testAnUnrelatedPidGoneBeforeItsStatusReadInTheConfirmingScanCostsOneRound(): void
+    {
+        $deploy = $this->fakeTable('unrelated-gone-in-the-confirming-listing', '--cleanup-synthetic=4240,4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame('50', $this->clockMoved($deploy), 'The second round should confirm the end after one pause.');
+    }
+
+    // The parent forks right after the listing that names it and is gone at its read, and its child cannot be told to be the deploy's or a stranger.
+    public function testAnUnreadableChildOfAPidGoneBeforeItsStatusReadEndsAsNotCleanedUp(): void
+    {
+        $deploy = $this->fakeTable('unreadable-late-child-of-a-vanished', '--cleanup-synthetic=4240,4242,4243');
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame('10000', $this->clockMoved($deploy));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function sessionsUnderProcessChurn(): iterable
+    {
+        yield 'empty, so no round is trusted with a group SIGKILL' => ['none', '0'];
+        yield 'holding a zombie, so no confirming scan is trusted' => ['outsider-zombie', '1'];
+    }
+
+    // Each listing names another pid that is gone before its status read, so only the deadline ends the rounds, although each table without them ends succeeded.
+    #[DataProvider('sessionsUnderProcessChurn')]
+    public function testNewPidsGoneBeforeTheirStatusReadInEveryScanEndAsNotCleanedUp(string $members, string $groupKills): void
+    {
+        $deploy = $this->fakeTable($members, '--cleanup-synthetic=4194312', '--cleanup-churning');
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame($groupKills, $this->matched('/^group kills (\d+)$/m', $deploy)[1]);
+        self::assertSame('10000', $this->clockMoved($deploy));
+    }
+
     // The parent holds the member unreaped in a session of its own, without the marker, until the test kills it after the result, and the leader exits only after it has seen the state Z, so a check by signal zero finds the member and fails.
     public function testAGroupWhoseOnlyMemberIsAZombieCountsAsGone(): void
     {

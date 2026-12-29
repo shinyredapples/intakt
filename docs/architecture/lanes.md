@@ -305,7 +305,11 @@ That `SIGKILL` does not reach an outsider or a detached process, so the same can
 - It was gone at its read, or its line showed session -1 (Linux shows that while the parent reaps it), and the earlier scan did not read it as a stranger.
 - It is a stranger that the earlier scan did not read as the same stranger, because it may have been the deploy's until it left the session with `setsid()` or dropped the marker with an `exec`, after it forked.
 
-On a host with many short-lived processes this can only end in a false `not_cleaned_up`. A pid that was gone at its read has only its number to compare, so a limit remains for such a pid: Linux can give it to another process within the same round, which needs the pid counter to wrap around in that time.
+**A pid gone before its status read** (issue #5388) has no session, group, start time or environment to read. Nothing shows that it started nothing, so it may have forked. The rule stays: clearing such a pid could report `succeeded` while a child that no scan listed still runs.
+
+It costs the round in the confirming scan, unless the scan before read that pid as a stranger. Once no known process of the session is left, it also does so in the round's first scan. No count of listings bounds this, only the 10 seconds. When every round meets such a pid, as on a busy host, the end is a false `not_cleaned_up`.
+
+A limit remains for that stranger: only the number is compared. Linux can give it to another process within the same round, which needs the pid counter to wrap around in that time.
 
 The `SIGKILL` must also have been delivered: `kill()` succeeded, or failed with `ESRCH` because the group has no process at all. Any other failure, such as `EPERM` for a member the deploy's user may not signal, leaves the scan after it untrusted.
 
@@ -356,6 +360,8 @@ An unreadable or empty environment, and a marked process without a readable stat
 In a session whose member from before the launch still lives, or is a zombie, an unreadable or empty environment costs no signal and no time. It ends `not_cleaned_up` when that member's pid went to another process or the member left the session, and in a new session of its own. A marked process in the older session is killed.
 
 A parent the confirming scan lists first, and reads as gone, a zombie or without the marker, costs one more round, which finds and kills the marked child it forked after that listing.
+
+A pid gone at that read that started nothing costs one round too. When its child has no readable environment, the end is `not_cleaned_up`. So is the end when every listing names a new such pid (`Fixtures/ChurningProcessTable`), with the session empty or holding a zombie.
 
 ### A long drain is an owner notice
 
