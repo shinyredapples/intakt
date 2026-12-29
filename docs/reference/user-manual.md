@@ -3203,7 +3203,9 @@ Your own drain lets reviews go on. A deploy's drain differs once the deploy find
 
 While a deploy holds reviews back, a review you ask for yourself (`intakt:review`, the MCP tool, the bench or the dashboard's button) is refused with a message saying so, and a re-review after a rejected escalation starts later.
 
-That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back whatever happens to that drain (a drain of your own is refused then, as above). A deploy that lifts its own drain removes it and reopens reviews; when a deploy ended without that lift, such as a killed one, `intakt:undrain` does. Once the deploy has ended, a drain you placed or place later lets them go on.
+That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back whatever happens to that drain (a drain of your own is refused then, as above).
+
+A deploy that lifts its own drain removes that file and reopens reviews; when a deploy ended without that lift, such as a killed one, `intakt:undrain` does. Once the deploy has ended, a drain you placed or place later lets them go on.
 
 If something else stands at that path (a symbolic link, a folder, a file Intakt did not write), or Intakt cannot read it, reviews stay held back, and `intakt:drain` and `intakt:undrain` fail and say why without changing the drain; remove what stands there yourself, as Intakt never deletes or writes through it.
 
