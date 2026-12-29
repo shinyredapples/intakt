@@ -44,7 +44,7 @@ Project memory keeps short notes about a project's files and the findings a judg
   - A note two spellings shared before the upgrade goes to the spelling its row was written under.
   - After a rollback, the release before starts without the notes this release wrote.
   - Migrating down discards the notes this release wrote.
-  - A note without a head goes to no later run: one stored before heads were, or by a run whose clone's head could not be read.
+  - A note without a head goes to no later run: one stored before heads were, or by a run that pushed nothing and whose clone could not be read.
   - When two spellings both have the same issue number and a rollback happened in between, one of them can start a build without its note or with an outdated one.
 
   `Build\UseCase\BuildTask\KeptHandOffs` is the only writer. The note holds Intakt's own facts: the issue number, the branch and its pushed head, what is left, and the open findings of a rework. When the push of the session's commits is [not confirmed](build-task.md#a-build-at-its-accounts-limit), it says so instead of naming a head. What the stopped session's model said goes through the `Redactor` into the Agent's message store as one assistant message; the note holds only its id.
