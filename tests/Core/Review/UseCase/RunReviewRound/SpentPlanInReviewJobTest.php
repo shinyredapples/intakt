@@ -454,12 +454,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
                 throw $this->engineFailure;
             }
             if ($this->engine instanceof FakeDockerEngine) {
-                $this->engine->proxyHealth($spec->id->value, 'starting');
-                if ($this->proxyIsKept) {
-                    $this->engine->refuseProxyRemoval($spec->id->value);
-                }
-
-                return $this->containerRunner($this->engine)->run($spec);
+                return $this->runBehindAStartingProxy($this->engine, $spec);
             }
 
             return Provider::ClaudeCode === $this->cli ? $this->failedClaudeCodeJob() : $this->codexJob();
@@ -480,6 +475,16 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
     private function codexLogins(): CodexLogins
     {
         return new CodexLogins($this->folder.'/codex', new CodexTokenRefresh(new MockHttpClient(), new NativeClock()), new LockFactory(new InMemoryStore()));
+    }
+
+    private function runBehindAStartingProxy(FakeDockerEngine $fake, JobSpec $spec): JobResult
+    {
+        $fake->proxyHealth($spec->id->value, 'starting');
+        if ($this->proxyIsKept) {
+            $fake->refuseProxyRemoval($spec->id->value);
+        }
+
+        return $this->containerRunner($fake)->run($spec);
     }
 
     private function containerRunner(FakeDockerEngine $fake): ContainerJobRunner
