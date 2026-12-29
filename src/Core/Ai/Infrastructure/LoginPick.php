@@ -13,25 +13,31 @@ use Intakt\Core\Ai\Contract\NoAccountEnabled;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
+use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\RankedAccounts;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// One pick among one provider's usable accounts, built for each login, so the Claude Code tokens and the kept Codex logins are picked by the same rules. The account a call may not use is read with the others and never picked, because its reset can be the earliest one the owner is told.
+// One pick among the usable accounts of one provider, or of several for a build that goes on after a limit, built for each login, so the Claude Code tokens and the kept Codex logins are picked by the same rules. Every account goes by its key, because two providers can each have an account of one name. The account a call may not use is read with the others and never picked, because its reset can be the earliest one the owner is told.
 #[Exclude]
 final readonly class LoginPick
 {
+    /** @var array<string, Account> */
+    private array $accounts;
+
+    // The provider only names a refusal.
     /**
-     * @param array<string, Account> $accounts
+     * @param list<Account> $accounts
      */
     public function __construct(
         private Provider $provider,
-        private array $accounts,
+        array $accounts,
         private ?string $except,
         private AccountCooldowns $cooldowns,
         private AccountRanking $ranking,
         private ClockInterface $clock,
     ) {
+        $this->accounts = array_column(array_map(static fn (Account $account): array => [$account->key(), $account], $accounts), 1, 0);
     }
 
     /**
@@ -50,12 +56,8 @@ final readonly class LoginPick
         // Decided anew after the write and nothing of the pick is used again, because another worker's limit, reading or rejected key can land during it.
         $readings = $this->decided();
         $now = $this->clock->now();
-        $first = array_first($this->openOf($readings, $now));
-        if (null === $first) {
-            throw new EveryAccountCoolingDown($this->provider, $this->secondsToWait($readings, $now));
-        }
 
-        return $this->accounts[$first->name];
+        return array_first($this->openOf($readings, $now)) ?? throw new EveryAccountCoolingDown($this->provider, $this->secondsToWait($readings, $now));
     }
 
     // The rejections last, and the cooldown of a key seen rejected again after them, because nothing read before a rejection may decide it.
@@ -70,11 +72,10 @@ final readonly class LoginPick
         // Typed apart and recorded as no pick, because a wait brings nothing back when every key was rejected.
         $this->refuseWhenEveryKeyIsIn($rejected);
 
-        $left = array_column(array_map(static fn (LeftOutAccount $left): array => [$left->account->name, $left], $ranked->leftOut), 1, 0);
+        $left = array_column(array_map(static fn (LeftOutAccount $left): array => [$left->account->key(), $left], $ranked->leftOut), 1, 0);
         $readings = [];
-        foreach ($this->withRejectedReadAgain($ends, $rejected) as $name => $end) {
-            $account = $this->accounts[$name];
-            $readings[$name] = new LoginReading($account, $left[$name] ?? null, $end, in_array($name, $rejected, true), $account->key() === $this->except);
+        foreach ($this->withRejectedReadAgain($ends, $rejected) as $key => $end) {
+            $readings[$key] = new LoginReading($this->accounts[$key], $left[$key] ?? null, $end, in_array($key, $rejected, true), $key === $this->except);
         }
 
         return $readings;
@@ -94,7 +95,7 @@ final readonly class LoginPick
     {
         $ends = [];
         foreach ([...$ranked->inOrder, ...array_map(static fn (LeftOutAccount $left): Account => $left->account, $ranked->leftOut)] as $account) {
-            $ends[$account->name] = $this->cooldowns->freeAt($account);
+            $ends[$account->key()] = $this->cooldowns->freeAt($account);
         }
 
         return $ends;
@@ -115,7 +116,7 @@ final readonly class LoginPick
      */
     private function refuseWhenEveryKeyIsIn(array $rejected): void
     {
-        $allowed = array_filter($this->accounts, fn (Account $account): bool => $account->key() !== $this->except);
+        $allowed = array_filter($this->accounts, fn (string $key): bool => $key !== $this->except, ARRAY_FILTER_USE_KEY);
 
         if ([] !== $allowed && [] === array_diff(array_keys($allowed), $rejected)) {
             throw new EveryKeyRejected($this->provider);
@@ -131,14 +132,14 @@ final readonly class LoginPick
      */
     private function withRejectedReadAgain(array $ends, array $rejected): array
     {
-        foreach ($rejected as $name) {
-            $ends[$name] = $this->cooldowns->freeAt($this->accounts[$name]);
+        foreach ($rejected as $key) {
+            $ends[$key] = $this->cooldowns->freeAt($this->accounts[$key]);
         }
 
         return $ends;
     }
 
-    // Left out is every account the login below would not be, except one the call may not use that nothing holds, because an account whose hold ended before the clock read is open for both. LoginReading decides the entry, and CoolingAccounts::pickOf() only adds the end of a running cooldown, by the same later-end rule as the wait, because the in-process call records by it.
+    // Left out is every account the login below would not be, except one the call may not use that nothing holds, because an account whose hold ended before the clock read is open for both. LoginReading decides the entry, and CoolingAccounts::withCooldowns() only adds the end of a running cooldown, by the same later-end rule as the wait, because the in-process call records by it.
     /**
      * @param array<string, LoginReading> $readings
      */
@@ -146,9 +147,9 @@ final readonly class LoginPick
     {
         $now = $this->clock->now();
         $leftOut = array_map(static fn (LoginReading $reading): ?LeftOutAccount => $reading->leftOutBesideACooldown($now), array_values($readings));
-        $read = new AccountWaits(array_filter(array_map(static fn (LoginReading $reading): ?DateTimeImmutable => 0 < $reading->secondsCooling($now) ? $reading->freeAt : null, $readings)));
+        $cooling = array_map(static fn (LoginReading $reading): ?LeftOutAccount => 0 < $reading->secondsCooling($now) ? new LeftOutAccount($reading->account, LeftOutCause::CoolingDown, $reading->freeAt) : null, array_values($readings));
 
-        return new CoolingAccounts($this->provider, $this->ranking)->pickOf(new RankedAccounts($this->openOf($readings, $now), array_values(array_filter($leftOut))), $read);
+        return CoolingAccounts::withCooldowns(new RankedAccounts($this->openOf($readings, $now), array_values(array_filter($leftOut))), array_values(array_filter($cooling)));
     }
 
     // For the recorded pick and the login alike, because two ways to choose would let them name different accounts.

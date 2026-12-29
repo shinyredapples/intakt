@@ -29,6 +29,12 @@ final readonly class OneLogin implements AccountLogins
         throw new LogicException('A build job runs on Claude Code only.');
     }
 
+    // Null, because this one account is the limited one whenever a build asks for another.
+    public function firstFreeOf(array $providers, string $except): ?AccountLogin
+    {
+        return null;
+    }
+
     public function codexRefreshed(AccountLogin $expired): AccountLogin
     {
         throw new LogicException('A build job runs on Claude Code only.');

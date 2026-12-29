@@ -12,12 +12,16 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
+use Intakt\Core\Ai\Contract\CodexSignIn;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\NoAccountEnabled;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierNotMapped;
+use Intakt\Core\Ai\Contract\TierProviderDisabled;
+use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\WeeklyBuildShares;
@@ -66,6 +70,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\ContinuationTiers;
 use Intakt\Core\Build\UseCase\BuildTask\ContinuedBuildJob;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
@@ -243,6 +248,7 @@ use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -262,6 +268,7 @@ use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(BuildTask::class)]
 #[CoversClass(ContinuedBuildJob::class)]
+#[CoversClass(ContinuationTiers::class)]
 #[CoversClass(StoppedWork::class)]
 #[UsesClass(LockedTaskRuns::class)]
 #[UsesClass(TaskRunMarker::class)]
@@ -2287,9 +2294,11 @@ final class BuildTaskTest extends TestCase
     {
         $started = 0;
         $this->logins = self::createStub(AccountLogins::class);
-        $this->logins->method('claudeCode')->willReturnCallback(static function () use (&$started): AccountLogin {
+        $next = static function () use (&$started): AccountLogin {
             return new AccountLogin(new Account(Provider::ClaudeCode, 0 === ++$started % 2 ? 'team' : 'default'), 'PLANT-login');
-        });
+        };
+        $this->logins->method('claudeCode')->willReturnCallback($next);
+        $this->logins->method('firstFreeOf')->willReturnCallback($next);
         $this->runner = self::createStub(JobRunner::class);
         $this->runner->method('run')->willReturn($this->limitedWithoutWork());
         $ledger = new InMemoryLedger();
@@ -2299,6 +2308,59 @@ final class BuildTaskTest extends TestCase
         self::assertSame([BuildStep::BuildJob, BuildJobOutcome::AT_A_LIMIT], [$outcome->last, $outcome->failure]);
         self::assertSame(1 + ContinuedBuildJob::MOST_HAND_OFFS, $started);
         self::assertSame(['task', 'mirror', 'clone', 'build_job'], array_column($this->stepsIn($ledger), 'step'));
+    }
+
+    /**
+     * @param array<string, Provider|TierResolutionFailure> $others
+     * @param list<Provider>                                $allowed
+     */
+    #[DataProvider('tiersBesideTheRoutedOne')]
+    public function testALimitedBuildAsksOnlyForAccountsOfItsOwnAndStrongerTiersABuildCanRunOn(array $others, array $allowed): void
+    {
+        $this->mapTiers(['standard' => Provider::ClaudeCode, ...$others]);
+        $this->logins = $this->createMock(AccountLogins::class);
+        $this->logins->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, 'default'), 'PLANT-login'));
+        $this->logins->expects(self::once())->method('firstFreeOf')->with($allowed, 'claude_code.default')->willReturn(null);
+        $this->runner = self::createStub(JobRunner::class);
+        $this->runner->method('run')->willReturn($this->limitedWithoutWork());
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::BuildJob, BuildJobOutcome::AT_A_LIMIT], [$outcome->last, $outcome->failure]);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, Provider|TierResolutionFailure>, list<Provider>}>
+     */
+    public static function tiersBesideTheRoutedOne(): iterable
+    {
+        yield 'a stronger tier of another vendor' => [['strong' => Provider::Codex], [Provider::ClaudeCode, Provider::Codex]];
+        yield 'a stronger tier of the same vendor' => [['strong' => Provider::ClaudeCode], [Provider::ClaudeCode]];
+        yield 'another vendor on a cheaper tier only' => [['strong' => Provider::ClaudeCode, 'light' => Provider::Codex], [Provider::ClaudeCode]];
+        yield 'a vendor whose CLI no build runs' => [['strong' => Provider::OpenAi], [Provider::ClaudeCode]];
+        yield 'a disabled vendor' => [['strong' => new TierProviderDisabled('alpha', Tier::Strong, 'it is disabled')], [Provider::ClaudeCode]];
+        yield 'a tier the project does not map' => [['strong' => new TierNotMapped('alpha', Tier::Strong)], [Provider::ClaudeCode]];
+    }
+
+    public function testEachSessionRunsOnTheModelOfItsAccountsTierAndTheThirdOnTheRoutedTierAgain(): void
+    {
+        $this->mapTiers(['standard' => Provider::ClaudeCode, 'strong' => Provider::Codex]);
+        $this->logins = $this->loginsInTurn(
+            new AccountLogin(new Account(Provider::ClaudeCode, 'default'), 'PLANT-first'),
+            new AccountLogin(new Account(Provider::Codex, 'default'), 'PLANT-file', new CodexSignIn('dummy-account', 'PLANT-second')),
+            new AccountLogin(new Account(Provider::ClaudeCode, 'team'), 'PLANT-third'),
+        );
+        $sessions = [];
+        $this->runner = self::createStub(JobRunner::class);
+        $this->runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$sessions): JobResult {
+            $sessions[] = [[...$spec->command][7], $spec->egress->login?->token()];
+
+            return $this->limitedWithoutWork();
+        });
+
+        (void) $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([['claude_code-standard', 'PLANT-first'], ['codex-strong', 'PLANT-second'], ['claude_code-standard', 'PLANT-third']], $sessions);
     }
 
     public function testAThirdSessionReceivesTheFirstSessionsNoteAndConversationWhenTheSecondMadeNoCommit(): void
@@ -2735,6 +2797,19 @@ final class BuildTaskTest extends TestCase
         return $this->runnerOfSessions($limited, ...$next);
     }
 
+    /**
+     * @param array<string, Provider|TierResolutionFailure> $providers
+     */
+    private function mapTiers(array $providers): void
+    {
+        $this->tiers = self::createStub(TierResolver::class);
+        $this->tiers->method('resolve')->willReturnCallback(static function (string $project, Tier $tier) use ($providers): ResolvedModel {
+            $mapped = $providers[$tier->value] ?? new TierNotMapped($project, $tier);
+
+            return $mapped instanceof Provider ? new ResolvedModel($mapped, $mapped->value.'-'.$tier->value) : throw $mapped;
+        });
+    }
+
     private function cooldownStoreIsDown(): void
     {
         $this->cooldowns = self::createStub(AccountCooldowns::class);
@@ -2766,8 +2841,15 @@ final class BuildTaskTest extends TestCase
 
     private function loginsOf(string ...$accounts): AccountLogins
     {
+        return $this->loginsInTurn(...array_map(static fn (string $name): AccountLogin => new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name), array_values($accounts)));
+    }
+
+    // The first for the start of the build and each other one for a hand-off.
+    private function loginsInTurn(AccountLogin $first, AccountLogin ...$next): AccountLogins
+    {
         $logins = self::createStub(AccountLogins::class);
-        $logins->method('claudeCode')->willReturnOnConsecutiveCalls(...array_map(static fn (string $name): AccountLogin => new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name), array_values($accounts)));
+        $logins->method('claudeCode')->willReturn($first);
+        $logins->method('firstFreeOf')->willReturnOnConsecutiveCalls(...array_values($next), ...[null]);
 
         return $logins;
     }
