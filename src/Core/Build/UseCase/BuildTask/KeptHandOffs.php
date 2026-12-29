@@ -67,7 +67,7 @@ final readonly class KeptHandOffs
         return new HandOff($this->withFindingsOf($run, $progress->note), $progress->conversation);
     }
 
-    // Once a build finished its work, because the note then no longer says where the task stands.
+    // Once a finished head is pushed, because the note then no longer says where the task stands.
     public function drop(BuildRun $run): void
     {
         $this->unlessAStoreFails($run, function () use ($run): null {

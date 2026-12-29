@@ -12,6 +12,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\CloneHead;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Job\Contract\JobRefused;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -41,7 +42,7 @@ final readonly class ContinuedBuildJob
         $job = $job->continuing($this->handOffs->of($run));
         $week = $this->weeklyShares->startOf($job);
         $startedAt = $this->clock->now()->getTimestamp();
-        $session = $this->session($request, $run, $job);
+        $session = $this->session($request, $job);
         $outcome = $session;
 
         for ($handOffs = 1;; ++$handOffs) {
@@ -61,7 +62,7 @@ final readonly class ContinuedBuildJob
 
             // The stopped sessions' outcome when the next one cannot run, because their commits are pushed and what they spent must still reach the ledger.
             try {
-                $session = $this->session($request, $run, $job);
+                $session = $this->session($request, $job);
             } catch (BuildCloneIsNoFolder|JobRefused|IOException|BuildJobEndFailed $failure) {
                 return $this->endedBy($failure, $outcome);
             }
@@ -70,14 +71,20 @@ final readonly class ContinuedBuildJob
         }
     }
 
-    private function session(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
+    // Not when the job finished, because a finished head that a check or the push refuses leaves the branch where the note says, and the next run goes on from there.
+    public function afterThePush(BuildRun $run, PushedBranch|EndedStep|string $push): PushedBranch|EndedStep|string
+    {
+        if ($push instanceof PushedBranch) {
+            $this->handOffs->drop($run);
+        }
+
+        return $push;
+    }
+
+    private function session(BuildTaskRequest $request, BuildJob $job): BuildJobOutcome
     {
         $outcome = $this->builds->run($job);
         $this->accounts->coolDown($outcome);
-
-        if ($outcome->built()) {
-            $this->handOffs->drop($run);
-        }
 
         return $outcome->stoppedAtALimit() ? $this->work->pushedOf($request, $outcome) : $outcome;
     }

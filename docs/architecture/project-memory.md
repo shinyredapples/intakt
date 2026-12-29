@@ -51,7 +51,9 @@ Project memory keeps short notes about a project's files and the findings a judg
 
   **Open findings are not stored (#6231).** `KeptHandOffs` adds them when it hands the note to a run, from that run's own act list (`Rework::$actList`), or `none.` when it has none. So a later rework never reads the findings of an earlier one. A note stored before this rule still ends with its findings; they are cut off when it is read.
 
-  The next session of the same run always gets both; a later run gets them only at the note's head. The note is dropped once a build job of the task finishes its work. The conversation expires with [the reviewers' conversations](reviewer-agent.md), and a note whose conversation is gone is read alone.
+  The next session of the same run always gets both; a later run gets them only at the note's head. The conversation expires with [the reviewers' conversations](reviewer-agent.md), and a note whose conversation is gone is read alone.
+
+  **Dropped after the push (#6189).** The note is dropped once the push step has pushed a finished head of the task. When the hand-back check, the pre-push check or the push refuses that head, the note stays, because the branch is still where the note says and the next run goes on from there.
 
   Tests: `KeptHandOffsOnSqliteTest` (also the open findings of the reading run), `StoredHandOffNotesTest` (the head stored with the text, notes without one, and projects that differ only in case; its SQLite table compares names with `NOCASE`) and `HandOffNoteMigrationTest` (the upgrade, rows of the release before, migrating down).
 - **Projects kept apart:** one install serves several projects from one store, so every `MemoryQuery` names its project and `StoreProjectMemory` hands the `Retriever` the store's `filter` option with `MemoryDocuments::ofProject()`: only documents whose metadata names that project are ranked at all. A document without a project (written before entries had one) belongs to no project and is never retrieved.
