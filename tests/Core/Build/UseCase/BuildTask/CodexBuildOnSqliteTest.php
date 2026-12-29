@@ -894,7 +894,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         $clock = self::getContainer()->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
         $lastRefresh ??= $clock->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
-        $tokens = ['id_token' => $this->token('id'), 'access_token' => $this->accessToken($account),'refresh_token' => $this->token('refresh'), ...(null === $accountId ? [] : ['account_id' => $accountId])];
+        $tokens = ['id_token' => $this->token('id'), 'access_token' => $this->accessToken($account), 'refresh_token' => $this->token('refresh'), ...(null === $accountId ? [] : ['account_id' => $accountId])];
         new Filesystem()->dumpFile($this->folder.'/codex/logins/'.$account.'/auth.json', json_encode(['OPENAI_API_KEY' => null, 'tokens' => $tokens, 'last_refresh' => $lastRefresh], JSON_THROW_ON_ERROR));
     }
 
