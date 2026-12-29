@@ -446,7 +446,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         new Filesystem()->dumpFile($this->folder.'/codex/logins/'.Account::DEFAULT.'/auth.json', CodexLoginTest::json(new NativeClock()->now()->format('Y-m-d\TH:i:s\Z')));
         $enabled = self::createStub(EnabledAccounts::class);
         $enabled->method('of')->willReturnCallback(fn (Provider $provider): array => array_map(static fn (string $name): Account => new Account($provider, $name), $this->accounts));
-        $logins = new EnvironmentAccountLogins([Account::DEFAULT => 'job-login'], $this->cooldowns, new OwnersOrderRanking(), new NativeClock(), $enabled, $this->codexLogins());
+        $logins = new EnvironmentAccountLogins([Account::DEFAULT => 'job-login'], $this->cooldowns, new OwnersOrderRanking(), new NativeClock(), $enabled, $this->codexLogins(), new NullLogger());
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
             ++$this->jobs;

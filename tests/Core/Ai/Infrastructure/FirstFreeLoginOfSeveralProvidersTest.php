@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\CodexLogins;
+use Intakt\Core\Ai\Infrastructure\CodexLoginUnusable;
 use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
 use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
 use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
@@ -27,12 +28,20 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\JsonMockResponse;
+use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Lock\Exception\LockAcquiringException;
+use Symfony\Component\Lock\Exception\LockStorageException;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Throwable;
 
 // The login a build goes on with after a limit, over the real ranking and the kept Codex files; both providers have a `default` and a `team` account, because their names must never be taken for each other.
 #[CoversClass(EnvironmentAccountLogins::class)]
@@ -58,6 +67,10 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
     private PicksInMemory $picks;
 
     private MockHttpClient $tokenEndpoint;
+
+    private PersistingStoreInterface $locks;
+
+    private LoggerInterface $logger;
 
     /**
      * @param list<Provider> $providers
@@ -139,6 +152,60 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
 
         self::assertSame('codex.team', $this->takenFrom(self::BOTH));
         self::assertTrue($this->cooldowns->isRejected(new Account(Provider::Codex, 'default')));
+        self::assertSame(['claude_code.team', 'codex.default'], $this->lastLeftOut());
+    }
+
+    /**
+     * @param array<string, mixed> $answer
+     */
+    #[TestWith([['error' => 'unavailable'], 503], 'a server error')]
+    #[TestWith([['error' => 'invalid_request'], 400], 'a refused request')]
+    #[TestWith([['token_type' => 'bearer'], 200], 'an answer without an access token')]
+    #[TestWith([[], 0], 'no answer at all')]
+    public function testAnAccountWhoseLoginCannotBeRefreshedNowIsPassedOverForAnotherVendorsAccount(array $answer, int $status): void
+    {
+        $this->measure('codex.default', 10.0, '+1 hour');
+        $this->keepCodexLogin('default', self::DUE);
+        $this->tokenEndpoint = new MockHttpClient(0 === $status ? new MockResponse(info: ['error' => 'timed out']) : new JsonMockResponse($answer, ['http_code' => $status]));
+
+        $this->expectThePassedOverLogged(1, CodexLoginUnusable::class);
+
+        self::assertSame('claude_code.team', $this->takenFrom(self::BOTH));
+        self::assertSame(1, $this->tokenEndpoint->getRequestsCount());
+        self::assertFalse($this->cooldowns->isCoolingDown(new Account(Provider::Codex, 'default')), 'the next build may find it well again');
+    }
+
+    public function testAnAccountWhoseLoginCannotBeLockedIsPassedOver(): void
+    {
+        $this->measure('codex.default', 10.0, '+1 hour');
+        $this->locks = self::createStub(PersistingStoreInterface::class);
+        $this->locks->method('save')->willThrowException(new LockStorageException('the lock store is down'));
+
+        $this->expectThePassedOverLogged(1, LockAcquiringException::class);
+
+        self::assertSame('claude_code.team', $this->takenFrom(self::BOTH));
+    }
+
+    public function testAnAccountWhoseLoginCannotBeCopiedIsPassedOver(): void
+    {
+        $this->measure('codex.default', 10.0, '+1 hour');
+        new Filesystem()->dumpFile($this->root.'/homes', 'a file where the folder of the copies belongs');
+
+        $this->expectThePassedOverLogged(1, IOException::class);
+
+        self::assertSame('claude_code.team', $this->takenFrom(self::BOTH));
+    }
+
+    public function testNoAccountWhoseLoginCanBeHandedOverGivesNoLoginAfterOneTryEach(): void
+    {
+        $this->keepCodexLogin('default', self::DUE);
+        $this->keepCodexLogin('team', self::DUE);
+        $this->tokenEndpoint = new MockHttpClient(static fn (): JsonMockResponse => new JsonMockResponse(['error' => 'unavailable'], ['http_code' => 503]));
+
+        $this->expectThePassedOverLogged(2, CodexLoginUnusable::class);
+
+        self::assertNull($this->takenFrom([Provider::Codex]));
+        self::assertSame(2, $this->tokenEndpoint->getRequestsCount());
     }
 
     public function testRefusedRefreshesWhoseCooldownsAreNotKeptEndAfterOneTryPerAccount(): void
@@ -159,6 +226,8 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
         $this->readings = new ReadingsInMemory($this->clock);
         $this->picks = new PicksInMemory();
         $this->tokenEndpoint = new MockHttpClient();
+        $this->locks = new InMemoryStore();
+        $this->logger = new NullLogger();
         $this->keepCodexLogin('default', self::RECENT);
         $this->keepCodexLogin('team', self::RECENT);
     }
@@ -171,6 +240,15 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
     private function measure(string $key, float $usedPercent, string $reset): void
     {
         $this->readings->record(new WindowReading($this->accountOf($key), UsageWindow::Weekly, new Usage($usedPercent, $this->clock->now()->modify($reset))));
+    }
+
+    /**
+     * @param class-string<Throwable> $failure
+     */
+    private function expectThePassedOverLogged(int $times, string $failure): void
+    {
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::exactly($times))->method('error')->with(self::stringContains('{account}'), self::callback(static fn (array $context): bool => str_starts_with((string) $context['account'], 'codex.') && $context['exception'] instanceof $failure));
     }
 
     // Never claude_code.default, because it stands for the account that has just met its limit.
@@ -204,9 +282,9 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
     {
         $enabled = self::createStub(EnabledAccounts::class);
         $enabled->method('of')->willReturnCallback(static fn (Provider $provider): array => [new Account($provider, 'default'), new Account($provider, 'team')]);
-        $codexLogins = new CodexLogins($this->root, new CodexTokenRefresh($this->tokenEndpoint, $this->clock), new LockFactory(new InMemoryStore()));
+        $codexLogins = new CodexLogins($this->root, new CodexTokenRefresh($this->tokenEndpoint, $this->clock), new LockFactory($this->locks));
 
-        return new EnvironmentAccountLogins(['default' => 'PLANT-first', 'team' => 'PLANT-second'], $cooldowns ?? $this->cooldowns, $ranking ?? $this->ranking(), $this->clock, $enabled, $codexLogins);
+        return new EnvironmentAccountLogins(['default' => 'PLANT-first', 'team' => 'PLANT-second'], $cooldowns ?? $this->cooldowns, $ranking ?? $this->ranking(), $this->clock, $enabled, $codexLogins, $this->logger);
     }
 
     private function accountOf(string $key): Account

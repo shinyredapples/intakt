@@ -13,15 +13,17 @@ use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
-use Intakt\Core\Ai\Contract\NoAccountEnabled;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use InvalidArgumentException;
 use Override;
+use Psr\Log\LoggerInterface;
 use SensitiveParameter;
 use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Lock\Exception\ExceptionInterface;
 
 final readonly class EnvironmentAccountLogins implements AccountLogins
 {
@@ -40,6 +42,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         private ClockInterface $clock,
         private EnabledAccounts $enabled,
         private CodexLogins $codexLogins,
+        private LoggerInterface $logger,
     ) {
         $logins = [];
         // No plain tokens, because a trace prints the objects its frames were called with and everything they hold.
@@ -69,19 +72,27 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     public function firstFreeOf(array $providers, string $except): ?AccountLogin
     {
         $accounts = array_merge(...array_map($this->usableAccountsOf(...), $providers));
-
-        // Once per account at most, because a refused refresh takes its account out, also when the cooldown that says so was not kept.
-        for ($tries = count($accounts); 0 < $tries; --$tries) {
-            try {
-                return $this->loginOf(new LoginPick($accounts[0]->provider, $accounts, $except, $this->cooldowns, $this->ranking, $this->clock)->account());
-            } catch (EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled) {
-                return null;
-            } catch (AuthenticationException) {
-                continue;
-            }
+        if ([] === $accounts) {
+            return null;
         }
 
-        return null;
+        $passedOver = [$except];
+
+        for (;;) {
+            try {
+                $account = new LoginPick($accounts[0]->provider, $accounts, $passedOver, $this->cooldowns, $this->ranking, $this->clock)->account();
+            } catch (EveryAccountCoolingDown|EveryKeyRejected) {
+                return null;
+            }
+
+            $login = $this->loginUnlessUnusable($account);
+            if ($login instanceof AccountLogin) {
+                return $login;
+            }
+
+            // Never tried again in this pick, because it still ranks first when no cooldown holds it.
+            $passedOver[] = $account->key();
+        }
     }
 
     // The same account and no new pick, because the usage of the run that met the expiry is settled on it.
@@ -105,7 +116,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
             throw EveryAccountCoolingDown::besideTheRefusedOne($provider);
         }
 
-        return new LoginPick($provider, $accounts, $except, $this->cooldowns, $this->ranking, $this->clock)->account();
+        return new LoginPick($provider, $accounts, null === $except ? [] : [$except], $this->cooldowns, $this->ranking, $this->clock)->account();
     }
 
     // None for a provider without a login of its own to hand over. For Codex only the accounts a call in the app's own process could use, because an enabled account without its kept login has no credential (ConfiguredAccountCredentials).
@@ -119,6 +130,21 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
             Provider::Codex => array_values(array_filter($this->enabled->of(Provider::Codex), fn (Account $account): bool => $this->codexLogins->hasLogin($account->name))),
             default => [],
         };
+    }
+
+    // Null for an account whose login cannot be handed over now, because the accounts ranked behind it can still take the build.
+    private function loginUnlessUnusable(Account $account): ?AccountLogin
+    {
+        try {
+            return $this->loginOf($account);
+        } catch (AuthenticationException) {
+            // Not logged, because the rejection that took the account out is reported already.
+            return null;
+        } catch (CodexLoginUnusable|ExceptionInterface|IOException $unusable) {
+            $this->logger->error('The login of {account} could not be handed over, so a build at its limit passes the account over.', ['account' => $account->key(), 'exception' => $unusable]);
+
+            return null;
+        }
     }
 
     private function loginOf(Account $account): AccountLogin

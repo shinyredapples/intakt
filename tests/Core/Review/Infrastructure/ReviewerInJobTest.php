@@ -674,7 +674,7 @@ final class ReviewerInJobTest extends TestCase
         $endpoint = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
         $enabled = self::createStub(EnabledAccounts::class);
         $enabled->method('of')->willReturn([new Account(Provider::Codex, 'team')]);
-        $logins = new EnvironmentAccountLogins([], $cooldowns, new OwnersOrderRanking(), new MockClock('2026-12-03 02:00:00'), $enabled, $this->keptCodexLogins($endpoint));
+        $logins = new EnvironmentAccountLogins([], $cooldowns, new OwnersOrderRanking(), new MockClock('2026-12-03 02:00:00'), $enabled, $this->keptCodexLogins($endpoint), new NullLogger());
 
         $answer = $this->reviewer($this->answeringInTurn($this->expiredAsCodex()), logins: $logins)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
 

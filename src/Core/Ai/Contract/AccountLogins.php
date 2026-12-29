@@ -25,7 +25,7 @@ interface AccountLogins
      */
     public function codex(?string $except = null): AccountLogin;
 
-    // One ranking over the accounts of all these providers, so none of them comes first for its provider's sake; between accounts the ranking holds equal, the order of the providers decides, then the owner's. Null when no account but $except is free. An account whose refresh is refused is out, so the next one is taken.
+    // One ranking over the accounts of all these providers, so none of them comes first for its provider's sake; between accounts the ranking holds equal, the order of the providers decides, then the owner's. Null when no account but $except is free. An account whose login cannot be handed over is passed over, whatever the reason, so the next one is taken.
     /**
      * @param list<Provider> $providers
      */

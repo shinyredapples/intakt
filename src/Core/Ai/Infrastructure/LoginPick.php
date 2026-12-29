@@ -18,7 +18,7 @@ use Intakt\Core\Budget\Contract\RankedAccounts;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// One pick among the usable accounts of one provider, or of several for a build that goes on after a limit, built for each login, so the Claude Code tokens and the kept Codex logins are picked by the same rules. Every account goes by its key, because two providers can each have an account of one name. The account a call may not use is read with the others and never picked, because its reset can be the earliest one the owner is told.
+// One pick among the usable accounts of one provider, or of several for a build that goes on after a limit, built for each login, so the Claude Code tokens and the kept Codex logins are picked by the same rules. Every account goes by its key, because two providers can each have an account of one name. An account a call may not use is read with the others and never picked, because its reset can be the earliest one the owner is told.
 #[Exclude]
 final readonly class LoginPick
 {
@@ -28,11 +28,12 @@ final readonly class LoginPick
     // One provider also for a pick among several, because a refusal names one.
     /**
      * @param list<Account> $accounts
+     * @param list<string>  $except
      */
     public function __construct(
         private Provider $provider,
         array $accounts,
-        private ?string $except,
+        private array $except,
         private AccountCooldowns $cooldowns,
         private AccountRanking $ranking,
         private ClockInterface $clock,
@@ -75,7 +76,7 @@ final readonly class LoginPick
         $left = array_column(array_map(static fn (LeftOutAccount $left): array => [$left->account->key(), $left], $ranked->leftOut), 1, 0);
         $readings = [];
         foreach ($this->withRejectedReadAgain($ends, $rejected) as $key => $end) {
-            $readings[$key] = new LoginReading($this->accounts[$key], $left[$key] ?? null, $end, in_array($key, $rejected, true), $key === $this->except);
+            $readings[$key] = new LoginReading($this->accounts[$key], $left[$key] ?? null, $end, in_array($key, $rejected, true), in_array($key, $this->except, true));
         }
 
         return $readings;
@@ -116,7 +117,7 @@ final readonly class LoginPick
      */
     private function refuseWhenEveryKeyIsIn(array $rejected): void
     {
-        $allowed = array_filter($this->accounts, fn (string $key): bool => $key !== $this->except, ARRAY_FILTER_USE_KEY);
+        $allowed = array_filter($this->accounts, fn (string $key): bool => !in_array($key, $this->except, true), ARRAY_FILTER_USE_KEY);
 
         if ([] !== $allowed && [] === array_diff(array_keys($allowed), $rejected)) {
             throw new EveryKeyRejected($this->provider);
