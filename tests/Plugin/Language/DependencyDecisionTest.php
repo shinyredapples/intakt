@@ -71,6 +71,13 @@ final class DependencyDecisionTest extends TestCase
         self::assertNull(DependencyDecision::combined($first, $unread)->identity);
     }
 
+    public function testAChangeComparedWithNothingNeedsTheOwnerAndHasNoIdentity(): void
+    {
+        $decision = DependencyDecision::combined();
+
+        self::assertSame([true, null], [$decision->needsOwner(), $decision->identity]);
+    }
+
     public function testFindingsWhoseSubjectAndReasonOnlyJoinAlikeStayApart(): void
     {
         $decision = DependencyDecision::of([new DependencyFinding('a', 'bc'), new DependencyFinding('ab', 'c')], []);

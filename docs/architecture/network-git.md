@@ -6,7 +6,7 @@ A `GitCall` from `HardenedGit` allows no transport protocol, so `NetworkGit` ove
 
 Only calls that read from a remote go through `NetworkGit`: a retried write could happen twice. Its caller is `UpdateMirror` (`src/Core/Git/UseCase/UpdateMirror/UpdateMirror.php`), which keeps the bare mirror per project (`docs/architecture/mirror.md`): its `clone --mirror`, both fetches and `ls-remote` run through `NetworkGit`.
 
-The upstream tag lookup of the [Dependency policy](dependency-policy.md) uses `runOnce()` too, with 10 seconds, because the watcher's pass will wait for it.
+The upstream tag lookup of the [Dependency policy](dependency-policy.md) uses `runOnce()` too, with at most 10 seconds, because the watcher's pass will wait for it.
 
 `PullRequestHeadFetch` (`src/Plugin/LocalGitForge/Infrastructure/PullRequestHeadFetch.php`) is the second caller, through `runOnce()`, one attempt with its own time limit (60 seconds) and no retry, because it runs inside the watcher's tick, which tries again a minute later: it fetches a pull request's head and base into the watched clone, which the owner made and Intakt does not own, see [Forge contract](forge-contract.md).
 

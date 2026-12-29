@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\ProtectedDiff;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\Git\Domain\ChangedPath;
 use Intakt\Core\Git\Domain\ChangeNotRead;
+use Intakt\Core\Git\Domain\ComparedHead;
 use Intakt\Core\Git\Domain\ProtectedPaths;
 use NoDiscard;
 
@@ -40,36 +41,33 @@ final readonly class ListProtectedChanges
         return ProtectedChanges::touching(new Paths(...$protected->touchedBy($changes)));
     }
 
-    // Whether the repository's main holds this commit, because a head read against an older main than it holds shows main's own changes as its own. False when that cannot be told.
+    // The head against the repository's main of this moment, for every later read of it. Null unless that main holds the newest main in the head, because an older one shows main's own changes as the head's; also when that cannot be told.
     /**
      * @throws CommitNameRefused
      */
     #[NoDiscard]
-    public function hasOnMain(string $repository, string $commit): bool
-    {
-        $this->changed->mustBeFullCommitName($commit);
-
-        try {
-            $repository = $this->changed->repositoryAt($repository);
-
-            return $this->changed->isHeldBy($repository, $this->changed->mainOf($repository), $commit);
-        } catch (ChangeNotRead|RepositoryAttributesRefused) {
-            return false;
-        }
-    }
-
-    // Null when the change cannot be read. The digest covers each protected path with what the head changes there against each merge base, so it stays only while the same change would reach main.
-    /**
-     * @throws CommitNameRefused
-     */
-    #[NoDiscard]
-    public function diffOf(string $repository, string $head, ProtectedPaths $protected): ?ProtectedDiff
+    public function againstMain(string $repository, string $head, string $newestMainInHead): ?ComparedHead
     {
         $this->changed->mustBeFullCommitName($head);
+        $this->changed->mustBeFullCommitName($newestMainInHead);
 
         try {
             $repository = $this->changed->repositoryAt($repository);
             $main = $this->changed->mainOf($repository);
+
+            return $this->changed->isHeldBy($repository, $main, $newestMainInHead) ? new ComparedHead($repository, $main, $head) : null;
+        } catch (ChangeNotRead|RepositoryAttributesRefused) {
+            return null;
+        }
+    }
+
+    // Null when the change cannot be read. The digest covers each protected path with what the head changes there against each merge base, so it stays only while the same change would reach main.
+    #[NoDiscard]
+    public function diffOf(ComparedHead $compared, ProtectedPaths $protected): ?ProtectedDiff
+    {
+        [$repository, $main, $head] = [$compared->repository, $compared->main, $compared->head];
+
+        try {
             $this->changed->mustBeCommit($repository, $head);
             $this->changed->mustBeComplete($repository);
             $sinceEachBase = array_map(fn (string $base): array => $this->changed->between($repository, $base, $head), $this->changed->mergeBases($repository, $main, $head));

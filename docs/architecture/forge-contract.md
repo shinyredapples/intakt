@@ -661,7 +661,7 @@ It answers true only when the pull request's `base.ref` is its repository's `def
 
 `HeadConflicts::mergesIntoMain()` (issue #6087) makes the same read before the owner is asked about a head. It answers true only for a pull request into the `default_branch` that GitHub says merges, so for another base both methods answer false.
 
-`HeadBases::newestMainIn()` (issue #6243) names the newest commit of main an open pull request's exact head holds: the `merge_base_commit` of GitHub's comparison of the `default_branch` with that head. A comparison without one is a `ForgeReadFailed`. `GitHubPullRequestBranches` implements it after the same read of the pull request and with the same failures.
+`HeadBases::newestMainIn()` (issue #6243) names the newest commit of main an open pull request's exact head holds: the `merge_base_commit` of GitHub's comparison of the `default_branch` with that head. A comparison that names no commit id there is a `ForgeReadFailed`. `GitHubPullRequestBranches` implements it after the same read of the pull request and with the same failures.
 
 Like the branch listing it takes no `BudgetReserve` slot, so it never competes with the watcher's listing.
 

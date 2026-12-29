@@ -6,6 +6,10 @@ Other modules ask through `Contract/ProtectedHeads::of(project, head)`, implemen
 
 `Contract/DecisionHeads::of(project, head, newest main in it)` also gives a digest of the head's protected diff (`ListProtectedChanges::diffOf()`) beside its dependency decision, for the question on the first head that shows one, which is not built yet (#6088). The forge names that newest main (`HeadBases::newestMainIn()`): while the mirror's main lacks that commit the head stays unread, because main's own changes would count as the head's.
 
+`ListProtectedChanges::againstMain()` makes that check and reads main once, as a `ComparedHead`; both the protected diff and the dependency decision use that commit, so a mirror update meanwhile changes neither.
+
+The digest covers git's record (modes and object ids) of each protected path against every merge base, so it compares whole files. When main and the head both edited one protected file, a clean merge of main gives another digest, and the owner is asked again. A path changed and put back stays listed, without the contents it had in between.
+
 `ofLanding(landing)` asks the same about a `BranchMerge`, but compares with the main commit the landing names instead of the mirror's own main. A landing fetches main without moving the mirror's ref, so a mirror that trails main would list changes of others as the head's. A main commit that is malformed or not in the mirror is unreadable too.
 
 Two callers ask:

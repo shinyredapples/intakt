@@ -14,10 +14,23 @@ The container wires the PHP plugin as the `Language` contract, with the owner's 
 
 ## Modules
 
-- `src/Plugin/Language/Contract/`: the `Language` interface (`dependencyFiles()`, the files the policy reads from the repository's root, each a `DependencyPath`, and `decideDependencies($old, $new)`), `DependencyFiles` (a list of `DependencyFile`s, each a path and its contents, one per path; a missing file is left out, so `of()` reads it as null and an empty file as an empty string).
-- `DependencyDecision`, in the same folder (the `DependencyFinding`s, each a subject and a reason, and the new packages as `NewPackage`s, each a name, listed once and sorted by name; `needsOwner()` is true when there is a finding). Its `identity` is a digest of the whole dependency change, null when the change could not be read.
+- `src/Plugin/Language/Contract/`: the `Language` interface (`dependencyFiles()`, the files the policy reads from the repository's root, each a `DependencyPath`, and `decideDependencies($bases, $new)`, one decision about the head's files against those of every merge base), `DependencyFiles` (a list of `DependencyFile`s, each a path and its contents, one per path; a missing file is left out, so `of()` reads it as null and an empty file as an empty string).
+- `DependencyDecision`, in the same folder (the `DependencyFinding`s, each a subject and a reason, and the new packages as `NewPackage`s, each a name, listed once and sorted by name; `needsOwner()` is true when there is a finding).
+- `DependencyDecision::$identity` names the whole dependency change; [Identity of a change](#identity-of-a-change) says what it covers and when there is none.
 - `src/Plugin/PhpLanguage/`: `Infrastructure/PhpLanguage`, the only implementation, so the container autowires it; `Domain/ComposerPolicy` and its rules, with `Domain/UpstreamTags`, the interface that answers which commit a release tag names (the policy test uses a recorded fake); `Infrastructure/GitUpstreamTags`, which reads a tag with `git ls-remote`; `Infrastructure/ComposerPolicyConfiguration`, the owner's settings.
-- `src/Core/Git/UseCase/DecideDependencyChange/`: `DecideDependencyChange` reads the plugin's files at the head and at each merge base of the head with main (`RevisionFiles`: `ls-tree -z`, then `cat-file blob`, through `HardenedGit`) and asks the plugin once per base; the decisions are combined, so a criss-cross history hides nothing. Main, the merge bases (the empty tree without a common ancestor), the full-commit-id rule and the refusal of a shallow mirror are those of [protected paths](protected-paths.md) (`ChangedPaths`).
+- `src/Core/Git/UseCase/DecideDependencyChange/`: `DecideDependencyChange` reads the plugin's files at the head and at each merge base of the head with main (`RevisionFiles`: `ls-tree -z`, then `cat-file blob`, through `HardenedGit`). It asks the plugin once, with the files of all bases, read one by one; the plugin combines its comparisons, so a criss-cross history hides nothing.
+- Main, the merge bases (the empty tree without a common ancestor), the full-commit-id rule and the refusal of a shallow mirror are those of [protected paths](protected-paths.md) (`ChangedPaths`).
+
+## Identity of a change
+
+`DependencyDecision::$identity` stays the same while the same dependency change would reach main, so an answer to it can carry to a later head. `ComposerChangeDigest` makes it from each changed entry with its value at the merge base and at the head. Keeping 1.1 is an update of 1.0, but a downgrade once main has 1.2, so the two get different identities.
+
+A file that is there and makes no sense gets an identity too, because reading it again never helps:
+
+- one that cannot be parsed is named by both files at the merge base and at the head;
+- one that is no regular file, such as a symbolic link, is named by the head commit and its merge bases. The link can lead to any file, and that file can change while the link stays the same, so every new head is a new question.
+
+A failed read has no identity: a git call that fails or times out, a commit the mirror lacks, a shallow mirror, a tag that could not be looked up, or a time limit that was reached.
 
 ## The old side is the merge base
 
@@ -45,9 +58,13 @@ The tag check is needed because GitHub serves a commit pushed to any fork under 
 
 `UpstreamTags` answers with the commit a version's tag names; a tag that does not exist and a commit that differs need the owner. A tag that cannot be read (`UpstreamTagNotRead`) is no decision: the command names it as a finding, but the decision has no `identity`, so a caller can tell it from a decision and read the head again.
 
-The lookups are bounded, because the watcher's pass will wait for them (T64). `TagLookups` stops after the first one that failed and after 30 seconds together, and `DecideDependencyChange` starts no further merge base after 60 seconds.
+The lookups are bounded, because the watcher's pass will wait for them (T64). `TagLookups` gives each tag at most 10 seconds and all tags of one head at most 30, shared by its merge bases: the last lookup gets only what is left, and a tag already read is not asked for again. It stops after the first lookup that failed.
 
-`GitUpstreamTags` runs `git ls-remote <clone URL> refs/tags/<version> refs/tags/<version>^{}` through `NetworkGit::runOnce()` (one attempt of at most 10 seconds) and takes the peeled commit of an annotated tag; only exact ref names count.
+`DecideDependencyChange` starts no further merge base after 60 seconds. Both limits are measured on Symfony's `MonotonicClock`.
+
+An update with more tags than fit into 30 seconds therefore has no identity on any read. It still needs the owner, who decides about the head itself.
+
+`GitUpstreamTags` runs `git ls-remote <clone URL> refs/tags/<version> refs/tags/<version>^{}` through `NetworkGit::runOnce()` (one attempt of at most the seconds `TagLookups` gives it) and takes the peeled commit of an annotated tag; only exact ref names count.
 
 The URL is the `https://github.com/<owner>/<repository>.git` that the policy builds from the checked owner and repository, never one copied from the lock file. Git runs with `--git-dir=/nonexistent`, so no repository config applies, in an empty folder of Intakt's own (`var/cache/<env>/upstream-tags`, created when missing) rather than the shared temp folder.
 

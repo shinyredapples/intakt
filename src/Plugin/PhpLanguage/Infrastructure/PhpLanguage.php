@@ -15,7 +15,7 @@ use Intakt\Plugin\PhpLanguage\Domain\TrustedPackages;
 use Intakt\Plugin\PhpLanguage\Domain\UpstreamTags;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
-use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final readonly class PhpLanguage implements Language
@@ -32,7 +32,9 @@ final readonly class PhpLanguage implements Language
         array $trustedVendors,
         #[Autowire(param: PhpLanguageServices::PACKAGE_TYPES)]
         array $packageTypes,
-        ClockInterface $clock = new NativeClock(),
+        // Monotonic, so a wall clock set back or forward meanwhile never moves the limit of the lookups.
+        #[Autowire(service: MonotonicClock::class)]
+        ClockInterface $clock = new MonotonicClock(),
     ) {
         $this->policy = new ComposerPolicy(new TrustedPackages($trustedVendors, $packageTypes), $tags, $clock);
     }
@@ -43,8 +45,8 @@ final readonly class PhpLanguage implements Language
     }
 
     #[NoDiscard]
-    public function decideDependencies(DependencyFiles $old, DependencyFiles $new): DependencyDecision
+    public function decideDependencies(iterable $bases, DependencyFiles $new): DependencyDecision
     {
-        return $this->policy->decide($old, $new);
+        return $this->policy->decide($bases, $new);
     }
 }
