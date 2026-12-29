@@ -96,7 +96,7 @@ if ('leave-the-group' === $mode || 'leave-the-session' === $mode) {
     exit(0);
 }
 
-// The leader of the race reports only once its session and its ignored SIGTERM are set, before the launched command exits.
+// The command exits only after the race's leader has reported, because the leader's session and ignored SIGTERM must be set before the cleanup begins.
 if ('leave-a-racing-leader' === $mode) {
     $leader = proc_open(
         [PHP_BINARY, __FILE__, 'lead-a-race', $arguments[2]],
