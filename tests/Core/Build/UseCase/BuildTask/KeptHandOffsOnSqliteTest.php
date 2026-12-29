@@ -351,14 +351,14 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         return new BuildRun($project, $task, 'a run', startHead: self::HEAD);
     }
 
-    private function rework(Finding ...$actList): BuildRun
-    {
-        return new BuildRun('acme', 42, 'a rework', new Rework(array_values($actList), null, ''), startHead: self::HEAD);
-    }
-
     private function finding(string $id, string $text): Finding
     {
         return new Finding($id, Severity::P1, 'src/A.php', 3, null, $text, FixableBy::Developer, false, null, null);
+    }
+
+    private function rework(Finding ...$actList): BuildRun
+    {
+        return new BuildRun('acme', 42, 'a rework', new Rework(array_values($actList), null, ''), startHead: self::HEAD);
     }
 
     private function stopped(string $said): BuildJobOutcome
