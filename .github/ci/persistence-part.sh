@@ -10,9 +10,10 @@ fi
 part=${BASH_REMATCH[1]}
 parts=${BASH_REMATCH[2]}
 
-# In a variable first, because a failure inside a process substitution would go unnoticed.
+# In a variable first, because a failure inside a process substitution would go unnoticed; -u, because a file listed
+# twice could land in two parts.
 listing=$(vendor/bin/phpunit --group persistence --list-test-files)
-listing=$(LC_ALL=C sort <<< "$listing")
+listing=$(LC_ALL=C sort -u <<< "$listing")
 all=0
 files=()
 while IFS= read -r line; do

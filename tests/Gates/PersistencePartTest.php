@@ -61,6 +61,19 @@ final class PersistencePartTest extends SandboxTestCase
         self::assertSame(['/tests/BTest.php'], array_slice($this->ranIn($second), 2));
     }
 
+    public function testAFileListedTwiceRunsInOnePartOnly(): void
+    {
+        $files = ['/tests/ATest.php', '/tests/ATest.php', '/tests/BTest.php'];
+        $first = $this->sandboxListing($files);
+        $second = $this->sandboxListing($files);
+
+        $this->runPart($first, '1/2');
+        $this->runPart($second, '2/2');
+
+        self::assertSame(['/tests/ATest.php'], array_slice($this->ranIn($first), 2));
+        self::assertSame(['/tests/BTest.php'], array_slice($this->ranIn($second), 2));
+    }
+
     public function testAFailingTestRunFailsThePart(): void
     {
         $sandbox = $this->sandboxListing(['/tests/ATest.php']);
