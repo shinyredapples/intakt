@@ -204,7 +204,7 @@ No further account is tried in the same run, also when an earlier session of it 
 
 - **Recorded:** whatever the verdict, because a build that failed, was stopped or asked spent its account's week too.
 - **No sample:** an unknown share, a job without a gateway pass (its CLI never ran), a job that ended with an exception instead of an outcome, and a build that [moved to another account](#a-build-at-its-accounts-limit), also when it came back to the first.
-- **A database failure** while it measures or records is logged as an error, and the build goes on without a sample.
+- **A database failure** while it measures or records is reported through `BuildErrorLog`, and the build goes on without a sample, also when the logger fails too (#6189).
 
 ## A build at its account's limit
 
@@ -227,6 +227,8 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
 5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
 
 The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick fails (logged as an error), or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task that starts at that head gets the note.
+
+**When the note goes (#6189).** A session that finishes does not drop the note. `BuildTask` hands the result of the push step to `ContinuedBuildJob::afterThePush()`, which drops it only for a `PushedBranch`, in a first build and a rework alike. When the hand-back check, the pre-push check or the push refuses the finished head, the note stays for the next run.
 
 A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries.
 
@@ -492,7 +494,8 @@ Tests:
 - `BuildLoginOnSqliteTest`, a build that ends at the limit with its cooldown stored, the second account at a later ceiling or without a login: `intakt:team` names the limited account's reset as the earliest. `EnvironmentAccountLoginsTest` covers the excluded account's entry and the wait, which counts the other accounts only.
 - `BuildLoginOnSqliteTest`, a login the vendor rejects with a scripted 401: the next build's request is signed with the second account's login, two rejected requests leave one `account_error_reported`, the team roster shows the account as rejected, and a rejection the CLI only prints takes nothing out. `RejectedBuildLoginTest` covers a job without a login, a cooldown that cannot be stored and a logger that fails too; `RunBuildJobTest` shows that the outcome then keeps its stop cause and usage.
 - `CodexBuildOnSqliteTest`, a `codex` tier: the build handed back, no token of the login readable by a command of the session, one of them refused in a file or a question, a limit without a hand-off, a rejected login refreshed with one more session at most, and no job when every Codex account is out or the login cannot be refreshed or protected.
-- `WeeklyShareOfBuildTest`, the share of the account's week: recorded for the login's account whatever the verdict, none without a gateway pass or a login, a refused write logged without failing the build.
+- `BuildLoginOnSqliteTest`, a finished head refused after a limit by the hand-back check, the pre-push check or the remote: the note stays, the next run's prompt holds it, and that run's push drops it.
+- `WeeklyShareOfBuildTest`, the share of the account's week: recorded for the login's account whatever the verdict, none without a gateway pass or a login, a refused write logged without failing the build. `BuildLoginOnSqliteTest` shows a finished build pushed when the logger fails with that write.
 - `BuildLoginOnSqliteTest`, the recorded shares, with fixed readings during the job and a pinned clock: two builds that start on two accounts each leave one row, for their own account, although both accounts are read during both jobs. Shares of 2%, 8% and 5% on one account give a median of 0.05, and the account without a build has none.
 - `BuildLoginOnSqliteTest`, no share: no reading at the start, no newer one at the end, one older than 1800 seconds at either end, and a weekly reset inside the build each leave no row and no median, while a newer reading of the same use leaves a row of 0.
 - `BuildTaskParksOnSqliteTest`, a question holding the login: the failed row keeps the job's usage and names nothing of the question.

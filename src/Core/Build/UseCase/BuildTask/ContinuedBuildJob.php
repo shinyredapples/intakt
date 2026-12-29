@@ -13,6 +13,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginNotProtected;
 use Intakt\Core\Build\UseCase\RunBuildJob\CloneHead;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Job\Contract\JobRefused;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -71,14 +72,20 @@ final readonly class ContinuedBuildJob
         }
     }
 
+    // Not when the job finished, because a finished head that a check or the push refuses leaves the branch where the note says, and the next run goes on from there.
+    public function afterThePush(BuildRun $run, PushedBranch|EndedStep|string $push): PushedBranch|EndedStep|string
+    {
+        if ($push instanceof PushedBranch) {
+            $this->handOffs->drop($run);
+        }
+
+        return $push;
+    }
+
     private function session(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
     {
         $outcome = $this->ranWithAFreshLoginIfNeeded($request, $run, $job);
         $this->accounts->coolDown($outcome);
-
-        if ($outcome->built()) {
-            $this->handOffs->drop($run);
-        }
 
         return $outcome->canBeHandedOn() ? $this->work->pushedOf($request, $outcome) : $outcome;
     }

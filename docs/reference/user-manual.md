@@ -4089,6 +4089,10 @@ The Developer on the next account is given a short note from Intakt (the branch,
 
 A later run of the issue is given them only when it starts at the commit the work stood at when the earlier run stopped. When the branch is gone or has moved since, the run starts without them, so the Developer is never told of commits that are not there.
 
+Intakt keeps the note until finished work of the issue is pushed. When a check or the push refuses the finished work, the branch stays where it was, and the next run is given the note again.
+
+The open findings in the note are always those of the run that reads it. A later rework is given the findings it has to fix, not those of the rework that stopped.
+
 The note and those words belong to one issue of one project. Projects whose names differ only in letter case, such as `App` and `app`, each keep their own, whichever database Intakt uses.
 
 With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.

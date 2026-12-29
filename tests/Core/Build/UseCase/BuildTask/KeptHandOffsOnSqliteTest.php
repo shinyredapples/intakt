@@ -126,6 +126,49 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertSame('', $kept->conversation);
     }
 
+    public function testALaterReworkIsGivenItsOwnOpenFindingsAndNotThoseOfTheReworkThatStopped(): void
+    {
+        [$old, $new] = [$this->finding('F1', "The old one.\n\nIt has two paragraphs."), $this->finding('F2', 'The new one.')];
+        $kept = $this->handOffs->keep($this->rework($old), 'feat/42', $this->stopped('Next: the test.')->pushedAt(self::HEAD));
+
+        $given = $this->handOffs->of($this->rework($new));
+
+        self::assertStringEndsWith("\nOpen findings: \n\n".$old->listEntry(), $kept->note);
+        self::assertSame(str_replace($old->listEntry(), $new->listEntry(), $kept->note), $given?->note);
+        self::assertSame('Next: the test.', $given->conversation);
+    }
+
+    public function testALaterReworkWithoutFindingsIsToldOfNoneAfterAReworkThatHadSome(): void
+    {
+        $this->handOffs->keep($this->rework($this->finding('F1', 'The old one.')), 'feat/42', $this->stopped('')->pushedAt(self::HEAD));
+
+        self::assertStringEndsWith("and the pull request text.\nOpen findings: none.", (string) $this->handOffs->of($this->rework())?->note);
+    }
+
+    public function testAReworkIsGivenItsFindingsAfterABuildThatHadNone(): void
+    {
+        $finding = $this->finding('F1', 'The new one.');
+        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('')->pushedAt(self::HEAD));
+
+        self::assertStringEndsWith("and the pull request text.\nOpen findings: \n\n".$finding->listEntry(), (string) $this->handOffs->of($this->rework($finding))?->note);
+    }
+
+    public function testTheOpenFindingsOfAReworkAreNotStoredWithItsNote(): void
+    {
+        $this->handOffs->keep($this->rework($this->finding('F1', 'The old one.')), 'feat/42', $this->stopped('')->pushedAt(self::HEAD));
+
+        self::assertStringEndsWith('and the pull request text.', (string) new StoredHandOffNotes($this->connection)->of('acme', 42)?->text);
+    }
+
+    public function testANoteStoredWithItsFindingsKeepsItsProgressAndLosesThem(): void
+    {
+        $old = $this->finding('F1', "The old one.\n\nOpen findings: quoted from a file.");
+        $new = $this->finding('F2', 'The new one.');
+        new StoredHandOffNotes($this->connection)->keep(new HandOffNote('acme', 42, "Done: a commit.\nOpen findings: \n\n".$old->listEntry(), new UuidV7(), 0, self::HEAD));
+
+        self::assertSame("Done: a commit.\nOpen findings: \n\n".$new->listEntry(), $this->handOffs->of($this->rework($new))?->note);
+    }
+
     public function testAConversationIsStoredWithoutTheSecretsItRepeats(): void
     {
         $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('The key is ghp_'.str_repeat('a', 24).'.'));
@@ -306,6 +349,16 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
     private function buildRun(string $project = 'acme', int $task = 42): BuildRun
     {
         return new BuildRun($project, $task, 'a run', startHead: self::HEAD);
+    }
+
+    private function finding(string $id, string $text): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/A.php', 3, null, $text, FixableBy::Developer, false, null, null);
+    }
+
+    private function rework(Finding ...$actList): BuildRun
+    {
+        return new BuildRun('acme', 42, 'a rework', new Rework(array_values($actList), null, ''), startHead: self::HEAD);
     }
 
     private function stopped(string $said): BuildJobOutcome
