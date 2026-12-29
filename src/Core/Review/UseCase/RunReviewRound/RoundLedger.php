@@ -214,9 +214,13 @@ final readonly class RoundLedger
         ), $unfiled->round);
     }
 
-    public function reviewerFailed(RoundReviewer $reviewer, string $failure): void
+    public function reviewerFailed(RoundReviewer $reviewer, string $failure, ?string $cause = null): void
     {
-        $this->append(LedgerEventKind::ReviewerFailed, new ReviewerFailed(...$this->identify($reviewer), failure: $failure), $this->subjectOf($reviewer));
+        $this->append(LedgerEventKind::ReviewerFailed, new ReviewerFailed(
+            ...$this->identify($reviewer),
+            failure: $failure,
+            reason: $cause,
+        ), $this->subjectOf($reviewer));
     }
 
     public function reviewerBlocked(RoundReviewer $reviewer, string $reason): void

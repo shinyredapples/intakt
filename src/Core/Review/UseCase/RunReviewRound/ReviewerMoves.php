@@ -62,16 +62,17 @@ final readonly class ReviewerMoves
             return $this->receive($reviewer, $outcome);
         }
 
-        $outcome->isBlocked() ? $this->block($reviewer, $outcome->reason) : $this->fail($reviewer, $outcome->reason);
+        $outcome->isBlocked() ? $this->block($reviewer, $outcome->reason) : $this->fail($reviewer, $outcome->reason, $outcome->cause());
 
         return false;
     }
 
-    public function fail(RoundReviewer $reviewer, string $failure): void
+    // The cause goes to the ledger alone, because the reviewer's own row is what a user is shown in words.
+    public function fail(RoundReviewer $reviewer, string $failure, ?string $cause = null): void
     {
         $reviewer->recordFailure($failure);
         $this->machine->apply($reviewer, ReviewerTransition::Fail->value);
-        $this->ledger->reviewerFailed($reviewer, $failure);
+        $this->ledger->reviewerFailed($reviewer, $failure, $cause);
     }
 
     public function block(RoundReviewer $reviewer, string $reason): void

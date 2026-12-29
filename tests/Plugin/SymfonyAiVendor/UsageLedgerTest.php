@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 
 use Generator;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Review\Infrastructure\FinalStreamedUsage;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -35,6 +36,7 @@ use Symfony\Component\HttpClient\Exception\TransportException;
 use Throwable;
 
 #[CoversClass(UsageLedger::class)]
+#[UsesClass(DockerEngineFailed::class)]
 #[UsesClass(FinalStreamedUsage::class)]
 #[UsesClass(UsageReservation::class)]
 #[UsesClass(UsageSettled::class)]
@@ -156,6 +158,26 @@ final class UsageLedgerTest extends TestCase
         $this->usageLedger($ledger)->leaveUnsettled(new UsageReservation('a call'), new LogicException('the call failed'), $this->roundWithUnreadableUsage($reads), $this->roundAnswering($this->textWithUsage(42)));
 
         self::assertSame([LogicException::class, [42], 1], [$ledger->payloads()[0]['failure'], $this->promptTokensOf($ledger), $reads]);
+    }
+
+    public function testAnEngineFailureIsRecordedWithItsKeySafeReason(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        $this->usageLedger($ledger)->leaveUnsettled(new UsageReservation('a call'), DockerEngineFailed::unexpected('wait')->withKeySafeReason('the engine broke off'));
+
+        self::assertSame([DockerEngineFailed::class, 'the engine broke off'], [$ledger->payloads()[0]['failure'], $ledger->payloads()[0]['reason']]);
+    }
+
+    public function testAnyOtherFailureIsRecordedWithItsClassAlone(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        // An engine failure too while no reason was made key-safe, because its message can echo the job's login.
+        $this->usageLedger($ledger)->leaveUnsettled(new UsageReservation('a call'), DockerEngineFailed::refused('containers/create', 400, 'PLANT-login'));
+        $this->usageLedger($ledger)->leaveUnsettled(new UsageReservation('a call'), new LogicException('PLANT-key'));
+
+        self::assertSame([['call', 'phase', 'failure', 'usages'], ['call', 'phase', 'failure', 'usages']], array_map(array_keys(...), $ledger->payloads()));
     }
 
     public function testAnAnsweredRoundKeepsItsUsageWhenALaterRoundOfAFailedCallFailsWithANonLibraryException(): void

@@ -41,6 +41,8 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 
   The classes are `ReviewStarted`, `ReviewerStarted`, `VerdictReceived`, `CatchUpOwed`, `ReviewerFailed`, `ReviewerBlocked`, `ReviewerStopped`, `VerdictStepDone` and `ReviewerFindingsRecorded`.
 
+  `ReviewerFailed` has `reason` (#6054), a container engine failure's words without the login, left out for any other failure ([Review rounds](review-rounds.md), A failed container engine).
+
   `CatchUpDue` is written the same way when a substituted head lands ([Review rounds](review-rounds.md)). The Reviews page lists each such catch-up with its state ([Dashboard](dashboard.md)); `RoundLedger` reads its `round` and `reviewer` back, so a catch-up already due is not recorded again.
 
   `VerdictReceived` has `fallback_model` and `fallback_for` (issue #3125): the router model that answered and the configured model it stood in for, when a pinned fallback answered; both are left out otherwise, and a row written before reads with both null. It has `proof` (#3402): the `ApprovalProof` code (`checkout-read` or `change-cited`) of a verdict a proof check counted, left out otherwise, so a row without it, written before or not, reads with `null` (see [Review flow](review-flow.md#the-proof-of-an-approval)).

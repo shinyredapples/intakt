@@ -98,6 +98,17 @@ final class UsagePayloadsTest extends KernelTestCase
         $read = $this->serializer()->deserialize($row, UsageUnsettled::class, JsonEncoder::FORMAT);
 
         self::assertEquals(new UsageUnsettled('a call', 'unsettled', 'RuntimeException', []), $read);
+        self::assertSame($row, $this->serializer()->serialize($read, JsonEncoder::FORMAT));
+    }
+
+    public function testAnUnsettledRowWithAReasonKeepsItBesideTheClass(): void
+    {
+        $unsettled = new UsageUnsettled('a call', 'unsettled', 'RuntimeException', [], 'the proxy stopped');
+
+        $json = $this->serializer()->serialize($unsettled, JsonEncoder::FORMAT);
+
+        self::assertSame('{"call":"a call","phase":"unsettled","failure":"RuntimeException","usages":[],"reason":"the proxy stopped"}', $json);
+        self::assertEquals($unsettled, $this->serializer()->deserialize($json, UsageUnsettled::class, JsonEncoder::FORMAT));
     }
 
     private function usage(): TokenUsageRow

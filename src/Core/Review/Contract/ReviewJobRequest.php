@@ -64,6 +64,14 @@ final readonly class ReviewJobRequest implements Redactor
         return $spans instanceof RedactedSpans ? $spans->replacedIn($text) : Redaction::MARKER;
     }
 
+    // In one pass over the text as it came, because a login replaced first would hide where a longer secret that starts with it ends.
+    public function withoutAnySecret(#[SensitiveParameter] string $text, #[SensitiveParameter] string ...$held): string
+    {
+        $login = $this->login instanceof AccountLogin ? $this->secretsOf($this->login) : [];
+
+        return new Redaction()->redact($text, ...$login, ...$held);
+    }
+
     #[Override]
     public function redact(string $text): string
     {

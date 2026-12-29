@@ -380,6 +380,16 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         self::assertSame(self::IDENTITY.',"failure":"RuntimeException"}', $this->written($failed));
     }
 
+    public function testAFailedReviewerWithAReasonIsWrittenWithItBesideTheClassAndReadsBack(): void
+    {
+        $failed = new ReviewerFailed(self::ROUND, self::REVIEWER, 'security', Tier::Strong, 'RuntimeException', 'the proxy stopped');
+
+        $written = $this->written($failed);
+
+        self::assertSame(self::IDENTITY.',"failure":"RuntimeException","reason":"the proxy stopped"}', $written);
+        self::assertEquals($failed, $this->serializer()->deserialize($written, ReviewerFailed::class, JsonEncoder::FORMAT));
+    }
+
     public function testABlockedReviewerIsWrittenWithItsReason(): void
     {
         $blocked = new ReviewerBlocked(self::ROUND, self::REVIEWER, 'security', Tier::Strong, 'no-tools');
