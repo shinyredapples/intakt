@@ -28,6 +28,8 @@ use Throwable;
 // Stored and not only handed on, because a build that finds no other free account ends here and a later run of the task continues it.
 final readonly class KeptHandOffs
 {
+    private const string OPEN_FINDINGS = "\nOpen findings: ";
+
     public function __construct(
         private HandOffNotes $notes,
         private MessageStoreInterface $conversations,
@@ -43,7 +45,7 @@ final readonly class KeptHandOffs
         return $this->unlessAStoreFails($run, function () use ($run): ?HandOff {
             $note = $this->notes->of($run->project, $run->task);
 
-            return $note instanceof HandOffNote && null !== $note->head && $note->head === $run->startHead ? new HandOff($note->text, $this->saidIn($note->conversation)) : null;
+            return $note instanceof HandOffNote && null !== $note->head && $note->head === $run->startHead ? new HandOff($this->withFindingsOf($run, $note->text), $this->saidIn($note->conversation)) : null;
         });
     }
 
@@ -51,18 +53,18 @@ final readonly class KeptHandOffs
     public function keep(BuildRun $run, string $branch, BuildJobOutcome $stopped): HandOff
     {
         // Redacted like every stored text, because the session could repeat what it read in a file.
-        $handOff = new HandOff($this->noteOf($run, $branch, $stopped), $this->redactor->redact($stopped->limit->conversation ?? ''));
+        $progress = new HandOff($this->progressOf($run, $branch, $stopped), $this->redactor->redact($stopped->limit->conversation ?? ''));
 
         // The newest head the branch may be at; the run's start when no push of it got that far, because the branch then stays where the run found it.
         $head = $stopped->unconfirmedHead ?? $stopped->pushedHead ?? $run->startHead;
 
-        $this->unlessAStoreFails($run, function () use ($run, $handOff, $head): null {
-            $this->store($run, $handOff, $head);
+        $this->unlessAStoreFails($run, function () use ($run, $progress, $head): null {
+            $this->store($run, $progress, $head);
 
             return null;
         });
 
-        return $handOff;
+        return new HandOff($this->withFindingsOf($run, $progress->note), $progress->conversation);
     }
 
     // Once a build finished its work, because the note then no longer says where the task stands.
@@ -73,6 +75,14 @@ final readonly class KeptHandOffs
 
             return null;
         });
+    }
+
+    // From the run that reads the note, because a later rework has another act list; a note stored before this rule still ends with the findings of its own run, so they are cut off.
+    private function withFindingsOf(BuildRun $run, string $progress): string
+    {
+        $findings = $run->rework instanceof Rework ? array_map(static fn (Finding $finding): string => $finding->listEntry(), $run->rework->actList) : [];
+
+        return explode(self::OPEN_FINDINGS, $progress, 2)[0].self::OPEN_FINDINGS.([] === $findings ? 'none.' : "\n\n".implode("\n\n", $findings));
     }
 
     private function saidIn(UuidV7 $conversation): string
@@ -107,32 +117,30 @@ final readonly class KeptHandOffs
     }
 
     // Only what Intakt itself knows, so nothing the stopped session wrote can pass for Intakt's word.
-    private function noteOf(BuildRun $run, string $branch, BuildJobOutcome $stopped): string
+    private function progressOf(BuildRun $run, string $branch, BuildJobOutcome $stopped): string
     {
         $done = match (true) {
             $stopped->pushUnconfirmed => sprintf('it handed back commits, but their push is not confirmed; the branch %s shows what arrived', $branch),
             null === $stopped->pushedHead => 'it pushed no commit before it stopped',
             default => sprintf('its commits are pushed, the branch %s is at %s', $branch, $stopped->pushedHead),
         };
-        $findings = $run->rework instanceof Rework ? array_map(static fn (Finding $finding): string => $finding->listEntry(), $run->rework->actList) : [];
 
         return implode("\n", [
             sprintf('The build of issue %d stopped at a usage limit of the account it ran on.', $run->task),
             sprintf('Done: %s.', $done),
             'Left: what the task asks and the branch does not hold yet, and the pull request text.',
-            sprintf('Open findings: %s', [] === $findings ? 'none.' : "\n\n".implode("\n\n", $findings)),
         ]);
     }
 
-    private function store(BuildRun $run, HandOff $handOff, ?string $head): void
+    private function store(BuildRun $run, HandOff $progress, ?string $head): void
     {
         $conversation = new UuidV7();
 
-        if ('' !== $handOff->conversation) {
-            $this->conversations->save(MessageBag::forId($conversation, new AssistantMessage(new Text($handOff->conversation))));
+        if ('' !== $progress->conversation) {
+            $this->conversations->save(MessageBag::forId($conversation, new AssistantMessage(new Text($progress->conversation))));
         }
 
-        $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation, $this->numberOf($run), $head));
+        $this->notes->keep(new HandOffNote($run->project, $run->task, $progress->note, $conversation, $this->numberOf($run), $head));
     }
 
     // By the runs' first rows in the ledger, whose order the start lock keeps, as ParkedTasks tells a later run; a run without a row counts as the earliest.
