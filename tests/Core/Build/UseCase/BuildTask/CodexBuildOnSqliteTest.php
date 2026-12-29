@@ -501,12 +501,6 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         new Filesystem()->chmod($cli.'/codex', 0o755);
     }
 
-    // By the line the script itself has just added, because every session of a run gets the same script.
-    private function inTheFirstSession(string ...$commands): string
-    {
-        return sprintf("if [ \"\$(grep -c started '%s/cli/sessions')\" -eq 1 ]; then\n%s\nfi", $this->folder, implode("\n", $commands));
-    }
-
     // A record of the session files Codex keeps in its home, which is where the script reads the usage from.
     private function spending(string $id, int $input, int $cached): string
     {
@@ -533,6 +527,12 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
     private function event(string $type, array $item): string
     {
         return 'printf "%s\n" '.escapeshellarg(json_encode(['type' => $type, 'item' => $item], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
+    // By the line the script itself has just added, because every session of a run gets the same script.
+    private function inTheFirstSession(string ...$commands): string
+    {
+        return sprintf("if [ \"\$(grep -c started '%s/cli/sessions')\" -eq 1 ]; then\n%s\nfi", $this->folder, implode("\n", $commands));
     }
 
     /**

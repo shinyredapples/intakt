@@ -2816,12 +2816,12 @@ final class BuildScriptTest extends TestCase
         $this->givenTheCodexSession(
             $this->sessionFile(
                 'main',
-                ['type' => 'response_item', 'payload' => ['type' => 'custom_tool_call_output', 'output' => json_encode($this->request('planted', 900, 0, 0, 900), JSON_THROW_ON_ERROR)]],
-                $this->request('resp_1', 1000, 400, 50, 10),
-                $this->request('resp_2', 2000, 2000, 0, 20),
+                ['type' => 'response_item', 'payload' => ['type' => 'custom_tool_call_output', 'output' => json_encode($this->request('planted', [900, 0, 0, 900]), JSON_THROW_ON_ERROR)]],
+                $this->request('resp_1', [1000, 400, 50, 10]),
+                $this->request('resp_2', [2000, 2000, 0, 20]),
             ),
-            // A sub-agent's file repeats the history it started from.
-            $this->sessionFile('sub-agent', $this->request('resp_1', 1000, 400, 50, 10), $this->request('resp_3', 7, 0, 0, 1)),
+            // With a request of the main file in it too, because a sub-agent can start from a copy of its history.
+            $this->sessionFile('sub-agent', $this->request('resp_1', [1000, 400, 50, 10]), $this->request('resp_3', [7, 0, 0, 1])),
             $this->printed(['type' => 'turn.completed', 'usage' => ['input_tokens' => 3000, 'cached_input_tokens' => 2400, 'output_tokens' => 30]]),
         );
 
@@ -2829,7 +2829,7 @@ final class BuildScriptTest extends TestCase
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
         self::assertSame(
-            ['input_tokens' => 550 + 0 + 7, 'output_tokens' => 10 + 20 + 1, 'cache_read_input_tokens' => 400 + 2000, 'cache_creation_input_tokens' => 50],
+            ['input_tokens' => 550 + 7, 'output_tokens' => 10 + 20 + 1, 'cache_read_input_tokens' => 400 + 2000, 'cache_creation_input_tokens' => 50],
             array_diff_key(SessionLog::usageIn($this->outputFile('usage.log'))->payload(), ['reading' => true]),
         );
         self::assertStringNotContainsString('planted', $this->outputFile('usage.log'));
@@ -2849,9 +2849,9 @@ final class BuildScriptTest extends TestCase
     #[TestWith([['usage' => ['nested' => ['input_tokens' => 1, 'cached_input_tokens' => 0, 'cache_write_input_tokens' => 0, 'output_tokens' => 1]]]], 'counts one level too deep')]
     public function testACodexRequestWithoutAnIdOrWithCountsThatCannotBeRightMakesTheUsageMalformed(array $payload): void
     {
-        $broken = $this->request('resp_2', 1, 0, 0, 1);
+        $broken = $this->request('resp_2', [1, 0, 0, 1]);
         $broken['payload'] = [...$broken['payload'], ...$payload];
-        $this->givenTheCodexSession($this->sessionFile('main', $this->request('resp_1', 10, 0, 0, 1), $broken));
+        $this->givenTheCodexSession($this->sessionFile('main', $this->request('resp_1', [10, 0, 0, 1]), $broken));
 
         $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
 
@@ -2863,9 +2863,9 @@ final class BuildScriptTest extends TestCase
     public function testACodexRequestCutBeforeItsEndIsNotCountedOnlyAsItsFilesLastLine(string $after, UsageReading $reading): void
     {
         $this->givenTheCodexSession(
-            $this->sessionFile('a', $this->request('resp_1', 10, 0, 0, 1)),
+            $this->sessionFile('a', $this->request('resp_1', [10, 0, 0, 1])),
             'printf \'{"type":"token_usage_record","payload":{"response_id":"resp_2","usage":{"input_tokens":5'.$after.'\' >> "$CODEX_HOME/sessions/a.jsonl"',
-            $this->sessionFile('b', $this->request('resp_3', 20, 0, 0, 1)),
+            $this->sessionFile('b', $this->request('resp_3', [20, 0, 0, 1])),
         );
 
         $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
@@ -2877,7 +2877,7 @@ final class BuildScriptTest extends TestCase
     public function testOnlyRegularFilesOfACodexSessionAreReadForItsUsageAndAPlantedOneIsReplaced(): void
     {
         $this->givenTheCodexSession(
-            $this->sessionFile('main', $this->request('resp_1', 10, 0, 0, 1)),
+            $this->sessionFile('main', $this->request('resp_1', [10, 0, 0, 1])),
             'mkfifo "$CODEX_HOME/sessions/pipe.jsonl"',
             'cp "$CODEX_HOME/sessions/main.jsonl" "$RECORD/elsewhere"; sed -i s/resp_1/resp_2/ "$RECORD/elsewhere"; ln -s "$RECORD/elsewhere" "$CODEX_HOME/sessions/link.jsonl"',
             'echo planted > "$INTAKT_JOB_OUTPUT/usage.log"',
@@ -2895,7 +2895,7 @@ final class BuildScriptTest extends TestCase
     {
         // The kill follows the record only once the output holds it, so the order is forced.
         $this->givenTheCodexSession(
-            $this->sessionFile('main', $this->request('resp_1', 10, 4, 0, 1)),
+            $this->sessionFile('main', $this->request('resp_1', [10, 4, 0, 1])),
             $this->waitUntil('grep -q resp_1 "$INTAKT_JOB_OUTPUT/usage.log"'),
             'kill -s KILL "$PPID"',
         );
@@ -3080,10 +3080,18 @@ final class BuildScriptTest extends TestCase
         chmod($this->bin.'/codex', 0o755);
     }
 
-    private function givenTheCodexSession(string ...$steps): void
+    // As Codex 0.179.0 writes it, with the running total beside the request's own counts, because a filter could take the one for the other; the counts are the input, cached, cache write and output tokens.
+    /**
+     * @param array{int, int, int, int} $counts
+     *
+     * @return array{timestamp: string, ordinal: int, type: string, payload: array<string, mixed>}
+     */
+    private function request(string $id, array $counts): array
     {
-        $this->givenTheCodexCli(implode("\n", $steps));
-        $this->gateway = ['http://egress-proxy:3129', 'the-pass', 'codex'];
+        [$input, $cached, $stored, $output] = $counts;
+        $usage = ['input_tokens' => $input, 'cached_input_tokens' => $cached, 'cache_write_input_tokens' => $stored, 'output_tokens' => $output, 'reasoning_output_tokens' => 0, 'total_tokens' => $input + $output];
+
+        return ['timestamp' => '2026-12-29T09:30:22.501Z', 'ordinal' => 16, 'type' => 'token_usage_record', 'payload' => ['thread_id' => 't', 'response_id' => $id, 'model' => 'gpt-6.3-astra', 'usage' => $usage, 'thread_token_usage' => [...$usage, 'input_tokens' => 999999]]];
     }
 
     /**
@@ -3094,15 +3102,10 @@ final class BuildScriptTest extends TestCase
         return sprintf("mkdir -p \"\$CODEX_HOME/sessions\"\n{\n%s\n} > \"\$CODEX_HOME/sessions/%s.jsonl\"", $this->printed(...$records), $name);
     }
 
-    // As Codex 0.179.0 writes it, with the running total beside the request's own counts.
-    /**
-     * @return array{timestamp: string, ordinal: int, type: string, payload: array<string, mixed>}
-     */
-    private function request(string $id, int $input, int $cached, int $stored, int $output): array
+    private function givenTheCodexSession(string ...$steps): void
     {
-        $usage = ['input_tokens' => $input, 'cached_input_tokens' => $cached, 'cache_write_input_tokens' => $stored, 'output_tokens' => $output, 'reasoning_output_tokens' => 0, 'total_tokens' => $input + $output];
-
-        return ['timestamp' => '2026-12-29T09:30:22.501Z', 'ordinal' => 16, 'type' => 'token_usage_record', 'payload' => ['thread_id' => 't', 'response_id' => $id, 'model' => 'gpt-6.3-astra', 'usage' => $usage, 'thread_token_usage' => [...$usage, 'input_tokens' => 999999]]];
+        $this->givenTheCodexCli(implode("\n", $steps));
+        $this->gateway = ['http://egress-proxy:3129', 'the-pass', 'codex'];
     }
 
     // Bounded, so a state that never comes fails its test instead of holding the script until its time limit.

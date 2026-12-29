@@ -111,6 +111,33 @@ final readonly class ScriptedCliJobRunner implements JobRunner
         return $environment;
     }
 
+    // A mounted input's path becomes its host path and the gateway its local address, because nothing is mounted and no container has a name here; the progress report comes every second, because a test would otherwise wait ten for the first one that shows a step.
+    /**
+     * @return list<string>
+     */
+    private function onThisMachine(JobSpec $spec, LocalEgressProxy $proxy): array
+    {
+        $local = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
+
+        return array_map(static fn (string $argument): string => self::GATEWAY_IN_THE_JOB === $argument ? $proxy->address() : $local[$argument] ?? str_replace("\n            sleep 10\n        done\n", "\n            sleep 1\n        done\n", $argument), [...$spec->command]);
+    }
+
+    // Only what a job container sets, because any other variable would pass for one the job was given; its proxy is a closed port, so only a request that goes past it to the gateway arrives.
+    /**
+     * @return array<string, string|false>
+     */
+    private function environment(): array
+    {
+        return [
+            ...array_fill_keys(array_filter(array_keys([...getenv(), ...$_ENV, ...$_SERVER]), is_string(...)), false),
+            ...array_fill_keys(['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'], 'http://127.0.0.1:9'),
+            'HOME' => $this->cli.'/work',
+            'TMPDIR' => $this->cli.'/work',
+            'INTAKT_JOB_OUTPUT' => $this->cli.'/output',
+            'PATH' => $this->cli.':'.getenv('PATH'),
+        ];
+    }
+
     // Ends with the first signal, because the script then ends by itself and one stop is all a test needs.
     private function watch(Process $script, JobSpec $spec, ?JobWatcher $watcher): void
     {
@@ -144,32 +171,5 @@ final readonly class ScriptedCliJobRunner implements JobRunner
         }
 
         return $watcher->shouldWindDown($soFar);
-    }
-
-    // A mounted input's path becomes its host path and the gateway its local address, because nothing is mounted and no container has a name here; the progress report comes every second, because a test would otherwise wait ten for the first one that shows a step.
-    /**
-     * @return list<string>
-     */
-    private function onThisMachine(JobSpec $spec, LocalEgressProxy $proxy): array
-    {
-        $local = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
-
-        return array_map(static fn (string $argument): string => self::GATEWAY_IN_THE_JOB === $argument ? $proxy->address() : $local[$argument] ?? str_replace("\n            sleep 10\n        done\n", "\n            sleep 1\n        done\n", $argument), [...$spec->command]);
-    }
-
-    // Only what a job container sets, because any other variable would pass for one the job was given; its proxy is a closed port, so only a request that goes past it to the gateway arrives.
-    /**
-     * @return array<string, string|false>
-     */
-    private function environment(): array
-    {
-        return [
-            ...array_fill_keys(array_filter(array_keys([...getenv(), ...$_ENV, ...$_SERVER]), is_string(...)), false),
-            ...array_fill_keys(['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'], 'http://127.0.0.1:9'),
-            'HOME' => $this->cli.'/work',
-            'TMPDIR' => $this->cli.'/work',
-            'INTAKT_JOB_OUTPUT' => $this->cli.'/output',
-            'PATH' => $this->cli.':'.getenv('PATH'),
-        ];
     }
 }

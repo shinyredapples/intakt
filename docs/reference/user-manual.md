@@ -4069,7 +4069,9 @@ With no such account, or with every one cooling down or at a ceiling, the build 
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` or `codex` provider.
 
-A `codex` tier signs in with one of your Codex logins in the same protected way and never switches to a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job. It reports its usage and progress like a Claude build. A usage limit ends it: its commits are pushed, no other account takes over, and the next run of the issue goes on from them and is told what the stopped session said.
+A `codex` tier signs in with one of your Codex logins in the same protected way and never switches to a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job.
+
+A Codex build reports its usage and progress like a Claude build. A usage limit ends it: its commits are pushed and no other account takes over. The next run of the issue goes on from them and is told what the stopped session said.
 
 The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
