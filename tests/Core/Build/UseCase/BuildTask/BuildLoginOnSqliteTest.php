@@ -1031,7 +1031,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return $this->given('received/prompt.md');
     }
 
-    // The first account stops at its limit after a commit and the second one finishes in the same run.
+    // Both sessions in one run, because the note must be stored before the finished head is refused.
     private function finishAfterALimit(string ...$next): void
     {
         $this->limit(self::LOGIN);
