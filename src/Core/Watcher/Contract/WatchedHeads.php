@@ -13,6 +13,8 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\RedCiCause;
+use Intakt\Core\Watcher\Domain\DecisionAnswers;
+use Intakt\Core\Watcher\Domain\DecisionLines;
 use Intakt\Core\Watcher\Domain\OwnerDecisionLines;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -83,16 +85,30 @@ final readonly class WatchedHeads
         return array_reduce($lines->counting(), fn (?string $open, RecordedEvent $line): ?string => $this->awaitedAfter($line, $open));
     }
 
-    // Null when no ask was recorded for this head, because a pending status alone proves none.
+    // Null when no ask covers this head, because a pending status alone proves none: neither a request naming it nor a question about each decision it shows.
     public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
     {
-        return $this->ownerLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked)->ask();
+        $listed = new ListedHead($project, $change, $head);
+        $request = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask();
+        $decisions = $this->decisionLinesOf($listed);
+
+        return $request instanceof ProtectedAsk || $decisions->areAllAsked($decisions->shownAt($head) ?? [])
+            ? new ProtectedAsk($request?->round, $this->protectedAskStateAt($project, $change, $head) ?? ProtectedAskState::Open)
+            : null;
     }
 
-    // Null while the owner was neither asked about this head nor decided on it, because an approval given before the request answers it as well as one given after.
+    // Null while the owner was neither asked about this head or a decision it shows nor decided on it, because an approval given before the request answers it as well as one given after. The head's own answer first, but an approval only while no newer send-back is the newest answer on a decision the head shows, because the branch can move back to a head approved before it.
     public function protectedAskStateAt(string $project, string $change, string $head): ?ProtectedAskState
     {
-        return $this->ownerLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked)->askState();
+        $listed = new ListedHead($project, $change, $head);
+        $lines = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked);
+        $state = $lines->askState();
+
+        return match ($state) {
+            ProtectedAskState::Approved => $this->answersFor($listed)->sendBackSince($head, $lines->standing()) ? ProtectedAskState::Open : $state,
+            null => $this->answersFor($listed)->carriedTo($head),
+            default => $state,
+        };
     }
 
     // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because an ask and an approval write the pull request's address with different escaping, and only few lines name one head.
@@ -101,6 +117,18 @@ final readonly class WatchedHeads
         $lines = $this->ledger->readOfKindsMentioning(new Mentions($listed->head), LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided, ...array_values($others));
 
         return new OwnerDecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head'))));
+    }
+
+    private function answersFor(ListedHead $listed): DecisionAnswers
+    {
+        return new DecisionAnswers($this->decisionLinesOf($listed), fn (string $head): ?OwnerHeadDecision => $this->ownerDecisionOn(new ListedHead($listed->project, $listed->change, $head)));
+    }
+
+    private function decisionLinesOf(ListedHead $listed): DecisionLines
+    {
+        $lines = $this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), LedgerEventKind::OwnerDecisionsShown, LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerSentBackHead);
+
+        return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change))));
     }
 
     private function newestCiLineOn(ListedHead $listed): ?RecordedEvent
