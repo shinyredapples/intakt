@@ -33,10 +33,14 @@ final readonly class DecisionHeadsOfMirrors implements DecisionHeads
     }
 
     #[NoDiscard]
-    public function of(string $project, string $head): ?HeadDecisionContent
+    public function of(string $project, string $head, string $newestMainInHead): ?HeadDecisionContent
     {
         try {
             $repository = $this->mirrors->pathOf($project);
+            if (!$this->changes->hasOnMain($repository, $newestMainInHead)) {
+                return null;
+            }
+
             $protected = $this->changes->diffOf($repository, $head, new ProtectedPaths($this->protectedPaths[$project] ?? []));
             if (!$protected instanceof ProtectedDiff) {
                 return null;

@@ -7,6 +7,8 @@ namespace Intakt\Plugin\PhpLanguage\Domain;
 use Intakt\Plugin\Language\Contract\DependencyDecision;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\NativeClock;
 
 final readonly class ComposerPolicy
 {
@@ -14,15 +16,15 @@ final readonly class ComposerPolicy
 
     private RequirementChanges $requirements;
 
-    private LockedPackageChanges $lockedPackages;
-
     private ComposerChangeDigest $digest;
 
-    public function __construct(TrustedPackages $trusted, UpstreamTags $tags)
-    {
+    public function __construct(
+        private TrustedPackages $trusted,
+        private UpstreamTags $tags,
+        private ClockInterface $clock = new NativeClock(),
+    ) {
         $this->settings = new SettingChanges();
         $this->requirements = new RequirementChanges($trusted);
-        $this->lockedPackages = new LockedPackageChanges($trusted, $tags);
         $this->digest = new ComposerChangeDigest();
     }
 
@@ -36,10 +38,14 @@ final readonly class ComposerPolicy
             return DependencyDecision::of([new DependencyFinding($unreadable->path, $unreadable->getMessage())], [], hash('sha256', serialize([$new->of(ComposerState::MANIFEST), $new->of(ComposerState::LOCK)])));
         }
 
-        return DependencyDecision::of([
+        $lookups = new TagLookups($this->tags, $this->clock);
+        $findings = [
             ...$this->settings->between($before, $after),
             ...$this->requirements->between($before, $after),
-            ...$this->lockedPackages->between($before, $after),
-        ], $after->packagesAddedSince($before), $this->digest->of($before, $after));
+            ...new LockedPackageChanges($this->trusted, $lookups)->between($before, $after),
+        ];
+
+        // Unnamed after a failed lookup, because that says nothing about the package, while a tag that was read and does not match is a decision.
+        return DependencyDecision::of($findings, $after->packagesAddedSince($before), $lookups->areComplete() ? $this->digest->of($before, $after) : null);
     }
 }

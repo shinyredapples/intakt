@@ -137,7 +137,7 @@ final class GitUpstreamTagsTest extends TestCase
         self::assertNull($this->tags()->commitOf($this->url(), 'v8.0.0'));
     }
 
-    public function testARepositoryThatCannotBeReadFailsWithGitsMessageAfterTheRetries(): void
+    public function testARepositoryThatCannotBeReadFailsWithGitsMessageAtOnce(): void
     {
         $clock = new RecordingClock();
 
@@ -146,7 +146,7 @@ final class GitUpstreamTagsTest extends TestCase
             self::fail('A repository that cannot be read must not name a commit.');
         } catch (UpstreamTagNotRead $unread) {
             self::assertStringStartsWith('the upstream tag could not be read: ', $unread->getMessage());
-            self::assertSame([10, 30], $clock->sleeps);
+            self::assertSame([], $clock->sleeps);
         }
     }
 

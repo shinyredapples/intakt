@@ -15,6 +15,7 @@ use Intakt\Plugin\Language\Contract\DependencyDecision;
 use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
+use Intakt\Plugin\Language\Contract\Language;
 use Intakt\Plugin\Language\Contract\NewPackage;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerPolicy;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerState;
@@ -30,8 +31,10 @@ use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Plugin\PhpLanguage\ComposerFiles;
 use Intakt\Tests\Plugin\PhpLanguage\LockedCommits;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(DecideDependencyChange::class)]
 #[CoversClass(RevisionFiles::class)]
@@ -152,6 +155,45 @@ final class DecideDependencyChangeTest extends TestCase
         $head = $this->commit(ComposerFiles::sample());
 
         self::assertFalse($this->decide($head)->needsOwner());
+    }
+
+    /**
+     * @return iterable<string, array{?string, int, int}>
+     */
+    public static function firstComparisons(): iterable
+    {
+        yield 'read in time' => ['read', 0, 2];
+        yield 'read too slowly' => ['read', 60, 1];
+        yield 'not read' => [null, 0, 1];
+    }
+
+    // On a criss-cross history, because only that has more than one merge base to compare with.
+    #[DataProvider('firstComparisons')]
+    public function testTheComparisonsWithMainEndAtTheirTimeLimitAndAtTheFirstUnreadOne(?string $identity, int $seconds, int $comparisons): void
+    {
+        $this->repository->checkoutNewBranch('feat/side');
+        $this->repository->commitFile('src/a.php', 'side');
+        $this->repository->checkout('main');
+        $this->repository->commitFile('src/b.php', 'main');
+        $this->repository->checkoutNewBranch('feat/earlier-main');
+        $this->repository->checkout('main');
+        $this->repository->merge('feat/side');
+        $this->repository->checkout('feat/side');
+        $head = $this->repository->merge('feat/earlier-main');
+        $this->repository->checkout('main');
+        $clock = new MockClock();
+        $made = 0;
+        $language = self::createStub(Language::class);
+        $language->method('decideDependencies')->willReturnCallback(static function () use ($clock, $identity, $seconds, &$made): DependencyDecision {
+            ++$made;
+            $clock->sleep($seconds);
+
+            return DependencyDecision::of([], [], $identity);
+        });
+
+        $decision = new DecideDependencyChange(new ChangedPaths(new HardenedGit()), new RevisionFiles(new HardenedGit()), $language, $clock)->of($this->repository->path.'/.git', $head);
+
+        self::assertSame([2 === $comparisons ? $identity : null, $comparisons], [$decision->identity, $made]);
     }
 
     protected function setUp(): void

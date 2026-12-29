@@ -40,6 +40,24 @@ final readonly class ListProtectedChanges
         return ProtectedChanges::touching(new Paths(...$protected->touchedBy($changes)));
     }
 
+    // Whether the repository's main holds this commit, because a head read against an older main than it holds shows main's own changes as its own. False when that cannot be told.
+    /**
+     * @throws CommitNameRefused
+     */
+    #[NoDiscard]
+    public function hasOnMain(string $repository, string $commit): bool
+    {
+        $this->changed->mustBeFullCommitName($commit);
+
+        try {
+            $repository = $this->changed->repositoryAt($repository);
+
+            return $this->changed->isHeldBy($repository, $this->changed->mainOf($repository), $commit);
+        } catch (ChangeNotRead|RepositoryAttributesRefused) {
+            return false;
+        }
+    }
+
     // Null when the change cannot be read. The digest covers each protected path with what the head changes there against each merge base, so it stays only while the same change would reach main.
     /**
      * @throws CommitNameRefused

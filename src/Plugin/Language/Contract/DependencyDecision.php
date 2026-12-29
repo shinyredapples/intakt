@@ -6,7 +6,7 @@ namespace Intakt\Plugin\Language\Contract;
 
 final readonly class DependencyDecision
 {
-    // `identity` names the dependency change itself, because an answer to it holds whatever the rules say; null when the change could not be read at all.
+    // `identity` names the dependency change itself, because an answer to it holds whatever the rules say; null when a part of the change could not be read, which is then no decision yet.
     /**
      * @param list<DependencyFinding> $findings
      * @param list<NewPackage>        $newPackages

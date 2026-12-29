@@ -8,6 +8,7 @@ use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\Contract\ProtectedDiff;
 use Intakt\Core\Git\Domain\ChangedPath;
 use Intakt\Core\Git\Domain\ChangeNotRead;
 use Intakt\Core\Git\Domain\ProtectedPaths;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ProtectedChanges::class)]
 #[CoversClass(ChangeNotRead::class)]
 #[UsesClass(BranchMerge::class)]
+#[UsesClass(ProtectedDiff::class)]
 #[UsesClass(ProtectedPaths::class)]
 #[UsesClass(ChangedPath::class)]
 #[UsesClass(HardenedGit::class)]
@@ -369,6 +371,84 @@ final class ListProtectedChangesTest extends TestCase
         }
     }
 
+    public function testTheDigestTellsTwoContentsOfOneProtectedFileApart(): void
+    {
+        $first = $this->givenABranchCommitting('bin/check', 'two');
+        $kept = $this->repository->commitFile('src/a.php', 'two');
+        $changed = $this->repository->commitFile('bin/check', 'three');
+
+        [$first, $kept, $changed] = array_map($this->digestOf(...), [$first, $kept, $changed]);
+
+        self::assertSame([['bin/check'], $first], [$first[0], $kept]);
+        self::assertNotSame($first, $changed);
+    }
+
+    public function testTheDigestTellsAModeChangeAndADeletionApart(): void
+    {
+        $this->repository->checkoutNewBranch('feat/side');
+        $executable = $this->repository->makeExecutable('bin/check');
+        $deleted = $this->repository->removeFile('bin/check');
+
+        $executable = $this->digestOf($executable);
+        $deleted = $this->digestOf($deleted);
+
+        self::assertSame([['bin/check'], ['bin/check']], [$executable[0], $deleted[0]]);
+        self::assertNotSame($executable[1], $deleted[1]);
+    }
+
+    public function testTheDigestOfARenameNamesTheProtectedPathItLeft(): void
+    {
+        $this->givenABranchCommitting('src/rule.php', 'one');
+        $renamed = $this->digestOf($this->repository->removeFile('config/gates/rule.php'));
+        $edited = $this->digestOf($this->repository->commitFile('config/gates/rule.php', 'two'));
+
+        self::assertSame(['config/gates/rule.php'], $renamed[0]);
+        self::assertNotSame($renamed[1], $edited[1]);
+    }
+
+    public function testAProtectedPathChangedAndPutBackStaysInTheDigest(): void
+    {
+        $changed = $this->digestOf($this->givenABranchCommitting('bin/check', 'two'));
+        $putBack = $this->digestOf($this->repository->commitFile('bin/check', 'one'));
+
+        self::assertSame([['bin/check'], ['bin/check']], [$changed[0], $putBack[0]]);
+        self::assertNotSame($changed[1], $putBack[1]);
+    }
+
+    // A criss-cross: main and the branch each merged the other's earlier commit, so both of these are merge bases.
+    public function testTheDigestCoversTheChangeSinceEveryMergeBase(): void
+    {
+        $this->givenABranchCommitting('bin/check', 'side');
+        $this->repository->checkout('main');
+        $this->repository->commitFile('config/gates/rule.php', 'main');
+        $this->repository->checkoutNewBranch('feat/earlier-main');
+        $this->repository->checkout('main');
+        $this->repository->merge('feat/side');
+        $this->repository->checkout('feat/side');
+        $head = $this->repository->merge('feat/earlier-main');
+        $crossed = $this->digestOf($head);
+        $again = $this->digestOf($this->repository->commitFile('src/a.php', 'two'));
+        $changed = $this->digestOf($this->repository->commitFile('bin/check', 'side again'));
+
+        self::assertSame($crossed, $again);
+        // Main's file too, because it is new since the merge base on the branch's side.
+        self::assertSame(['bin/check', 'config/gates/rule.php'], $changed[0]);
+        self::assertNotSame($again[1], $changed[1]);
+    }
+
+    public function testMainHoldsACommitOnlyOnceItCaughtUpWithIt(): void
+    {
+        $this->repository->checkoutNewBranch('newer-main');
+        $newerMain = $this->repository->commitFile('bin/check', 'two');
+        $this->repository->checkout('main');
+        $changes = new ListProtectedChanges(new ChangedPaths(new HardenedGit()));
+        $holds = fn (string $commit): bool => $changes->hasOnMain($this->repository->path.'/.git', $commit);
+        $behind = [$holds($this->base), $holds($newerMain), $holds('dddddddddddddddddddddddddddddddddddddddd')];
+        $this->repository->merge('newer-main');
+
+        self::assertSame([[true, false, false], true], [$behind, $holds($newerMain)]);
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -407,6 +487,29 @@ final class ListProtectedChangesTest extends TestCase
         $this->repository->checkout('main');
 
         return [$head, $this->repository->commitFile('bin/check', 'three')];
+    }
+
+    /**
+     * @return array{list<string>, string}
+     */
+    private function digestOf(string $head): array
+    {
+        $diff = $this->diffOf($head) ?? self::fail('The head can be read.');
+
+        return [[...$diff->paths], $diff->digest];
+    }
+
+    // With main checked out, because the repository's HEAD names main as a mirror's does.
+    private function diffOf(string $head): ?ProtectedDiff
+    {
+        $branch = trim((string) shell_exec('git -C '.escapeshellarg($this->repository->path).' branch --show-current'));
+        $this->repository->checkout('main');
+
+        try {
+            return new ListProtectedChanges(new ChangedPaths(new HardenedGit()))->diffOf($this->repository->path.'/.git', $head, new ProtectedPaths(['bin/check', 'config/gates/', '.github']));
+        } finally {
+            $this->repository->checkout($branch);
+        }
     }
 
     private function whenTheLandingIsListed(string $head, string $main): ProtectedChanges
