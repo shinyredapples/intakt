@@ -26,8 +26,6 @@ use Intakt\Core\Budget\Contract\RankedAccounts;
 use LogicException;
 use Override;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
-use Symfony\AI\Platform\Bridge\Failover\FailoverPlatform;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\Exception\RuntimeException;
 use Symfony\AI\Platform\Model;
@@ -37,8 +35,6 @@ use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Result\ResultInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
-use Symfony\Component\RateLimiter\RateLimiterFactory;
-use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 use Throwable;
 
 // The accounts of one provider, listed in the owner's order and ranked by measured room at every call; excluded from the container because config/packages/ai.php defines one per provider with its accounts and the ranking.
@@ -321,11 +317,9 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
      */
     private function sentTo(array $free, AccountCall $call): DeferredResult
     {
-        try {
-            $answer = $this->failover($free)->invoke($call->model, $call->input, $call->options);
-        } catch (RuntimeException $everyAccountFailed) {
-            throw $this->typed($everyAccountFailed, $call->failures, $call->routerProvider);
-        }
+        // Names and chains no provider's error, because its message can echo a key; AccountPlatform logs each one instead.
+        $answer = $call->firstAnswer($free)
+            ?? throw $this->typed(new RuntimeException('All platforms failed.'), $call->failures, $call->routerProvider);
 
         return $this->typedWhenRead($answer, $free, $call);
     }
@@ -341,19 +335,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $this->picks->recordHandOff(new AccountHandOff($picked, HandOffCause::Limit, $took, $this->clock->now()));
     }
 
-    // Built per call over the free accounts only, because FailoverPlatform keys its limiter by platform class, which every account of a provider shares, and calls a failed platform again on the next call (upstream/ai-failover-platform-retries-a-failed-platform).
-    /**
-     * @param non-empty-array<string, AccountPlatform> $free
-     */
-    private function failover(array $free): FailoverPlatform
-    {
-        $neverLimits = new RateLimiterFactory(['id' => 'account-failover', 'policy' => 'no_limit'], new InMemoryStorage());
-
-        // A silent logger, because FailoverPlatform logs the provider's message, which can echo a key; AccountPlatform logs each failure by class instead.
-        return new FailoverPlatform(array_values($free), $neverLimits, $this->clock, new NullLogger());
-    }
-
-    // FailoverPlatform's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.
+    // The failover's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.
     private function typed(RuntimeException $everyAccountFailed, SendFailures $failures, ?string $routerProvider): Throwable
     {
         if ($failures->isEveryTriedUnreachable()) {
@@ -413,7 +395,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $typed;
     }
 
-    // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.
+    // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; sentTo() already hides the provider's own when the key is rejected as the call is sent.
     private function rejectedWhenRead(DeferredResult $answer, SendFailures $failures, ?string $routerProvider): Throwable
     {
         $readAt = $this->clock->now();
