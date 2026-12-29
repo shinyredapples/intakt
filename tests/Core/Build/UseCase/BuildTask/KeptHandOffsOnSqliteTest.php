@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\HandOff;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
@@ -51,6 +52,8 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
 {
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
+    private const string OTHER_HEAD = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
     private InMemoryMessageStore $conversations;
 
     private Connection $connection;
@@ -67,16 +70,103 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertNull($this->handOffs->of($this->buildRun('other')));
     }
 
+    public function testARunThatStartsAtTheNotesPushedHeadIsGivenTheNoteAndOneAtAnotherHeadIsNot(): void
+    {
+        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.')->pushedAt(self::OTHER_HEAD));
+
+        self::assertNull($this->handOffs->of($this->buildRun()));
+        self::assertSame('Next: the test.', $this->handOffs->of($this->buildRun()->startingAt(self::OTHER_HEAD))?->conversation);
+    }
+
+    public function testTheConversationOfANoteForAnotherHeadIsNotLoaded(): void
+    {
+        $conversations = self::createStub(MessageStoreInterface::class);
+        $conversations->method('load')->willThrowException(new RuntimeException('loaded'));
+        $logger = new BufferingLogger();
+        $handOffs = $this->loggingTo($logger, $conversations);
+        $handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('')->pushedAt(self::OTHER_HEAD));
+
+        self::assertNull($handOffs->of($this->buildRun()));
+        self::assertSame([], $logger->cleanLogs());
+    }
+
+    public function testAnUnconfirmedPushIsStoredForItsOwnHeadAndNotForTheOneAnEarlierSessionPushed(): void
+    {
+        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('')->pushedAt(self::HEAD)->withoutAConfirmedPush('not recorded', self::OTHER_HEAD));
+
+        self::assertNull($this->handOffs->of($this->buildRun()));
+        self::assertInstanceOf(HandOff::class, $this->handOffs->of($this->buildRun()->startingAt(self::OTHER_HEAD)));
+    }
+
+    public function testWorkRefusedBeforeItsPushIsStoredForTheHeadTheBranchStillHas(): void
+    {
+        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('')->pushedAt(self::OTHER_HEAD)->withoutAConfirmedPush('refused'));
+
+        self::assertNull($this->handOffs->of($this->buildRun()));
+        self::assertInstanceOf(HandOff::class, $this->handOffs->of($this->buildRun()->startingAt(self::OTHER_HEAD)));
+    }
+
+    public function testANoteWithoutAHeadIsGivenToNoRun(): void
+    {
+        $unread = $this->buildRun()->startingAt(null);
+        $this->handOffs->keep($unread, 'feat/42', $this->stopped('Next: the test.'));
+
+        self::assertSame([null, null], [$this->handOffs->of($unread), $this->handOffs->of($this->buildRun())]);
+    }
+
     public function testTheNoteOfAReworkNamesItsOpenFindingsAndThePushedHead(): void
     {
         $finding = new Finding('F1', Severity::P1, 'src/A.php', 3, null, "The NUL \0 is lost.", FixableBy::Developer, false, null, null);
-        $run = new BuildRun('acme', 42, 'a run', new Rework([$finding], null, ''));
+        $run = new BuildRun('acme', 42, 'a run', new Rework([$finding], null, ''), startHead: self::HEAD);
 
         $this->handOffs->keep($run, 'feat/42', $this->stopped('')->pushedAt(self::HEAD));
 
         $kept = $this->handOffs->of($run);
         self::assertSame("The build of issue 42 stopped at a usage limit of the account it ran on.\nDone: its commits are pushed, the branch feat/42 is at ".self::HEAD.".\nLeft: what the task asks and the branch does not hold yet, and the pull request text.\nOpen findings: \n\n".$finding->listEntry(), $kept?->note);
         self::assertSame('', $kept->conversation);
+    }
+
+    public function testALaterReworkIsGivenItsOwnOpenFindingsAndNotThoseOfTheReworkThatStopped(): void
+    {
+        [$old, $new] = [$this->finding('F1', "The old one.\n\nIt has two paragraphs."), $this->finding('F2', 'The new one.')];
+        $kept = $this->handOffs->keep($this->rework($old), 'feat/42', $this->stopped('Next: the test.')->pushedAt(self::HEAD));
+
+        $given = $this->handOffs->of($this->rework($new));
+
+        self::assertStringEndsWith("\nOpen findings: \n\n".$old->listEntry(), $kept->note);
+        self::assertSame(str_replace($old->listEntry(), $new->listEntry(), $kept->note), $given?->note);
+        self::assertSame('Next: the test.', $given->conversation);
+    }
+
+    public function testALaterReworkWithoutFindingsIsToldOfNoneAfterAReworkThatHadSome(): void
+    {
+        $this->handOffs->keep($this->rework($this->finding('F1', 'The old one.')), 'feat/42', $this->stopped('')->pushedAt(self::HEAD));
+
+        self::assertStringEndsWith("and the pull request text.\nOpen findings: none.", (string) $this->handOffs->of($this->rework())?->note);
+    }
+
+    public function testAReworkIsGivenItsFindingsAfterABuildThatHadNone(): void
+    {
+        $finding = $this->finding('F1', 'The new one.');
+        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('')->pushedAt(self::HEAD));
+
+        self::assertStringEndsWith("and the pull request text.\nOpen findings: \n\n".$finding->listEntry(), (string) $this->handOffs->of($this->rework($finding))?->note);
+    }
+
+    public function testTheOpenFindingsOfAReworkAreNotStoredWithItsNote(): void
+    {
+        $this->handOffs->keep($this->rework($this->finding('F1', 'The old one.')), 'feat/42', $this->stopped('')->pushedAt(self::HEAD));
+
+        self::assertStringEndsWith('and the pull request text.', (string) new StoredHandOffNotes($this->connection)->of('acme', 42)?->text);
+    }
+
+    public function testANoteStoredWithItsFindingsKeepsItsProgressAndLosesThem(): void
+    {
+        $old = $this->finding('F1', "The old one.\n\nOpen findings: quoted from a file.");
+        $new = $this->finding('F2', 'The new one.');
+        new StoredHandOffNotes($this->connection)->keep(new HandOffNote('acme', 42, "Done: a commit.\nOpen findings: \n\n".$old->listEntry(), new UuidV7(), 0, self::HEAD));
+
+        self::assertSame("Done: a commit.\nOpen findings: \n\n".$new->listEntry(), $this->handOffs->of($this->rework($new))?->note);
     }
 
     public function testAConversationIsStoredWithoutTheSecretsItRepeats(): void
@@ -88,7 +178,7 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
 
     public function testARowOfAnotherShapeIsNoNote(): void
     {
-        $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '"A note."', 'conversation' => 'no id', 'run_number' => 0]);
+        $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => HandOffNoteRecord::projectKey('acme'), 'task' => 42, 'note' => '{"text":"A note.","head":"'.self::HEAD.'"}', 'conversation' => 'no id', 'run_number' => 0]);
 
         self::assertNull($this->handOffs->of($this->buildRun()));
     }
@@ -201,7 +291,7 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         $racing->method('insert')->willReturnCallback(function () use ($notes, $otherRun, $otherNote): int|string {
             null === $otherNote ? $notes->drop('acme', 42, $otherRun) : $notes->keep(new HandOffNote('acme', 42, $otherNote, new UuidV7(), $otherRun));
 
-            return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '"mine"', 'conversation' => new UuidV7(), 'run_number' => 1]);
+            return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => HandOffNoteRecord::projectKey('acme'), 'task' => 42, 'note' => '"mine"', 'conversation' => new UuidV7(), 'run_number' => 1]);
         });
 
         new StoredHandOffNotes($racing)->keep(new HandOffNote('acme', 42, 'mine', new UuidV7(), 1));
@@ -250,7 +340,7 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
 
     private function startedRun(string $id): BuildRun
     {
-        $run = new BuildRun('acme', 42, $id);
+        $run = new BuildRun('acme', 42, $id, startHead: self::HEAD);
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(EndedStep::of(BuildStep::Task, null))))->succeeded());
 
         return $run;
@@ -258,7 +348,17 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
 
     private function buildRun(string $project = 'acme', int $task = 42): BuildRun
     {
-        return new BuildRun($project, $task, 'a run');
+        return new BuildRun($project, $task, 'a run', startHead: self::HEAD);
+    }
+
+    private function finding(string $id, string $text): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/A.php', 3, null, $text, FixableBy::Developer, false, null, null);
+    }
+
+    private function rework(Finding ...$actList): BuildRun
+    {
+        return new BuildRun('acme', 42, 'a rework', new Rework(array_values($actList), null, ''), startHead: self::HEAD);
     }
 
     private function stopped(string $said): BuildJobOutcome

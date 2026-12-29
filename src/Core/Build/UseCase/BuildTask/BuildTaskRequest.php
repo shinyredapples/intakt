@@ -31,7 +31,7 @@ final readonly class BuildTaskRequest
         public ?string $mustContain = null,
         // Only for the push of a session a limit stopped, because its commits must reach the branch also when main conflicts with them.
         public bool $unfinished = false,
-        // Only in a rework, so no second rework starts on a head this run pushes while it goes on.
+        // In a rework, so no second rework starts on a head this run pushes while it goes on, and for the push of a stopped session, so a push nobody confirmed still names its head.
         public ?PushedHeadClaim $headClaim = null,
     ) {
     }
@@ -42,9 +42,9 @@ final readonly class BuildTaskRequest
     }
 
     // Without the commit it must contain, because only the finished head must hold the merge the rework was asked for.
-    public function ofUnfinishedWork(): self
+    public function ofUnfinishedWork(PushedHeadClaim $claim): self
     {
-        return clone($this, ['mustContain' => null, 'unfinished' => true]);
+        return clone($this, ['mustContain' => null, 'unfinished' => true, 'headClaim' => $claim]);
     }
 
     // The branch alone for a first build, which starts wherever the branch is; with the head in a rework, so the clone holds exactly it.

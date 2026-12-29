@@ -71,6 +71,18 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **Why:** offline, nothing new starts and a cut-off reviewer waits, then resumes its conversation.
 - **What to do:** wait. Retry a refused start; the rest goes on by itself.
 
+## The board says "Reviews in containers wait"
+
+You updated Intakt last night. This morning no review starts, and a red banner stands above the board.
+
+- **What you see:** the banner "Reviews in containers wait". A review you start yourself answers "The review was not started."
+- **Why:** a review in a container reaches its AI company only through a small proxy, whose image belongs to the release. Docker does not have this release's image, or Intakt cannot tell. Such a review would fail, so none starts; reviews without a container go on.
+- **What to do:**
+  1. Wait a few minutes. Once a review asks to start, Intakt builds the image itself.
+  2. If the banner stays, press **Copy the command**. Run it in a checkout of this release, on the machine that runs Docker. The log says why Intakt's own build failed.
+  3. If the banner has no command, fix the reason it gives, such as a Docker that does not answer.
+  4. Reload the board: the banner is gone once the image is there. Watched pull requests then start by themselves. Start a review of your own again.
+
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with this reason.
@@ -184,22 +196,13 @@ More cases, and the exact wording of every reason, are in the [complete referenc
 
 ## Trying the install the way a stranger does
 
-`bin/install-check` runs, in a temporary folder, every command of the README's install block as written, including its `git clone` (of the repository you name). Then it plays the demo run in a browser and checks every dashboard page. When the clone has `bin/journey-check`, it removes the played run and, if that worked, walks the journeys. A `cd` carries to the next README line. Its commands never see your checkout, your keys or a GitHub token.
+`bin/install-check` runs the README's install commands in a temporary folder, plays the demo run and checks every dashboard page. The README's commands never see your checkout, your keys or a GitHub token.
 
-With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set, it also runs one review with that key: it writes the key to the clone's `.env.local` and starts the container again, as the README's key path does.
+1. Have Docker, Node.js 22, Playwright and `setsid` (part of util-linux on Linux), and port 7781 free.
+2. Run `bin/install-check` for the GitHub repository's default branch, or `bin/install-check .` for the repository you are in. With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set, it also runs one review with that key.
+3. Read its lines, one per step. It exits 0 when every step passed, 1 when one failed and 2 when it could not run or report.
+4. For a failed step, read the logs and screenshots in `var/install-check/`.
 
-```
-bin/install-check                     # the GitHub repository's default branch
-bin/install-check .                   # the repository you are in, for trying a change
-```
-
-It prints one line per step (`passed`, `failed` or `skipped`) and, under a failed step, the last lines of its log, with keys, the MCP owner token, and any user, password, query or fragment in an address shown as `[redacted]` (from an address's `?` or `#` the rest of that line is hidden with it). It exits 0 when every step passed, 1 when a step failed (also a step that ran longer than 30 minutes, which is stopped with everything it started, or containers that would not stop) and 2 when it could not run (no `docker compose`, a clone that fails, a README without the install block) or could not report. It needs Docker, Node.js 22, Playwright and `setsid` (part of util-linux on Linux), and port 7781 free. The logs, the screenshots and `report.json` are kept in `var/install-check/<date>-<time>-<6 hex digits>/`. The containers are stopped and the clone is removed at the end, also when a step failed. Each run has its own Docker Compose project, so it never stops or removes another install's containers.
-A check that could not run still exits 2 and writes `report.json`, with one failed step `could not run`, so a reporting run files a task for it too. A later run that gets as far as the install commands closes that task, even when one of them fails.
-
-When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while it keeps failing, closed when it passes.
-
-The check only updates or closes tasks the token's account opened. A workflow's or a GitHub App's token also needs `INSTALL_CHECK_ALARM_ACCOUNT`, the account the issues are filed as; without it the check files nothing and exits 2 ([details](../architecture/install-check.md)). Without `GITHUB_REPOSITORY` it only prints.
-
-The `install-check` workflow also runs it daily and by hand.
+It stops its containers and removes the clone at the end. It can also [file a task for each failing step](../architecture/install-check.md#reporting).
 
 Next: [Running it for a team](09-running-it-for-a-team.md)

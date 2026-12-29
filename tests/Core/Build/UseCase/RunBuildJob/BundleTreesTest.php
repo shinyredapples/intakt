@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BlobStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\CloneHead;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitCommand;
@@ -20,6 +21,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(BundleTrees::class)]
+#[UsesClass(CloneHead::class)]
 #[UsesClass(GitStream::class)]
 #[UsesClass(ChangedFiles::class)]
 #[UsesClass(StrippedBlobs::class)]

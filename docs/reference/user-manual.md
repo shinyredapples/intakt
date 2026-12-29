@@ -162,7 +162,9 @@ The counts and Working now still include every card, also those on a later page;
 
 Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version.
 
-The banners read only pull requests' watcher lines and main's boot lines, never a reviewer or AI call record. The project filter's reviewed projects come from the review starts alone, never from a review's outcome or diff. Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
+The banners read only pull requests' watcher lines and main's boot lines, never a reviewer or AI call record, except [Reviews in containers wait](#job-containers), which asks Docker. The project filter's reviewed projects come from the review starts alone, never from a review's outcome or diff.
+
+Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads builds and project banners at one moment; the cards' costs and reviewers are read just after.
 
 Opening any card, also an older one, shows its whole review.
 
@@ -174,7 +176,7 @@ A page that **Show more** or **Show the newest 12** opened shows its column open
 
 A long title wraps to at most three lines and a long change number or project name on a card is cut short with "…"; pointing at the number or the project name shows it whole.
 
-With many projects (the board is checked with six), every card, Working now card and banner names its project in words, never by a color. The project filter is a list that holds any number of them, and only the columns scroll sideways, never the whole page.
+With many projects (the board is checked with six), every card, Working now card and project banner names its project in words, never by a color. The project filter is a list that holds any number of them, and only the columns scroll sideways, never the whole page.
 
 Backlog (once it holds a card and is shown) and Done start collapsed, each to a 108 pixel strip with its name and count side by side. Clicking the strip opens the column with its cards, and **Hide** in its heading collapses it again (each page load starts them collapsed).
 
@@ -212,7 +214,9 @@ Above the status line, the board shows one red banner for each pull request whos
 
 **See the failed pull requests** opens that section of `/reviews`, and **Open health** opens `/projects/health`, as does the same link on a `Main of <project> does not boot` banner.
 
-The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
+The project filter hides the banners of other projects; [Reviews in containers wait](#job-containers) belongs to no project, so it always shows.
+
+The board does not update banners live: a pull request's banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with its headline; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
 **Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are:
 
@@ -2738,7 +2742,9 @@ The build downloads from Docker Hub and Debian's mirrors. When it fails, a build
 
 Reviews that run in a container wait instead. While the image is missing, no round with such a reviewer starts: `intakt:review`, the MCP tool and the dashboard's button say so and name the command, a watched pull request stays due, and such a queued reviewer is asked again after a minute. A round whose reviewers all run without a container starts as usual. A background worker builds the image meanwhile. Start a refused review again yourself.
 
-The board then shows **Reviews in containers wait** with the same command and a button that copies it. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed. The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command.
+While the image is missing and a configured reviewer can need it, the board shows **Reviews in containers wait** with the same command and a button that copies it, also before a review asked to start. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed.
+
+The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command ([what to do](../user/08-when-something-goes-wrong.md#the-board-says-reviews-in-containers-wait)).
 
 Every image is named `intakt-egress-proxy:<digest>`. Images of earlier releases, and one you built by hand before as `intakt-egress-proxy`, stay on the engine unused; remove them with `docker rmi`.
 
@@ -4079,7 +4085,17 @@ Otherwise it fails with the reason `intakt:build:run` gives (for example `the bu
 
 The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost. When a session stops before it commits anything, the note and the words of the session before it are kept and given to the next one instead.
 
+A later run of the issue is given them only when it starts at the commit the work stood at when the earlier run stopped. When the branch is gone or has moved since, the run starts without them, so the Developer is never told of commits that are not there.
+
+Intakt keeps the note until finished work of the issue is pushed. When a check or the push refuses the finished work, the branch stays where it was, and the next run is given the note again.
+
+The open findings in the note are always those of the run that reads it. A later rework is given the findings it has to fix, not those of the rework that stopped.
+
+The note and those words belong to one issue of one project. Projects whose names differ only in letter case, such as `App` and `app`, each keep their own, whichever database Intakt uses.
+
 With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
+
+In that case the note says that the commits were handed back, that their push is not confirmed, and that the branch shows what arrived. A push can reach the branch and still count as failed, for example when Intakt could not record it. The next run goes on from what the branch holds. When a push was tried and did not arrive, that run starts without the note.
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
 

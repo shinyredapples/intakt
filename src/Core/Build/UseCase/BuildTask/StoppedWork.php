@@ -36,12 +36,13 @@ final readonly class StoppedWork
         $accepted = $this->handBacks->check($request, $stopped);
 
         if (!$accepted instanceof AcceptedHandBack) {
-            return $stopped->notHandedOn($this->reasonIn($accepted));
+            return $stopped->withoutAConfirmedPush($this->reasonIn($accepted));
         }
 
-        $pushed = $this->pushes->outcomeOf($request->ofUnfinishedWork(), new AcceptedChange($accepted, new ChangeText(self::TITLE, '')));
+        $attempted = new AttemptedHead($request->headClaim);
+        $pushed = $this->pushes->outcomeOf($request->ofUnfinishedWork($attempted), new AcceptedChange($accepted, new ChangeText(self::TITLE, '')));
 
-        return $pushed instanceof PushedBranch ? $this->takenIntoTheClone($request, $stopped, $pushed->head) : $stopped->notHandedOn($this->reasonIn($pushed));
+        return $pushed instanceof PushedBranch ? $this->takenIntoTheClone($request, $stopped, $pushed->head) : $stopped->withoutAConfirmedPush($this->reasonIn($pushed), $attempted->head);
     }
 
     private function reasonIn(EndedStep|string $failed): string
