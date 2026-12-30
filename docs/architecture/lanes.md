@@ -280,9 +280,17 @@ In the second case a pid may have forked if it was gone at its read or its line 
 
 Otherwise the round signals neither the group nor an outsider, only detached processes, and the next one scans again. The first scan has nothing to compare with, so it is trusted.
 
-An accepted limit: this check runs once per round, on its first scan. A session or group that takes the free id after that scan can still be signaled in that round. If the round's confirming scan reads processes of such a session, it remembers them as the deploy's, so later rounds signal them too. An id freed in an earlier round needs only the pid counter to reach it in that time, not to wrap around.
+An accepted limit: this check runs once per round, on its first scan. A session or group that takes the free id after that scan can still be signaled in that round.
+
+If the round's confirming scan reads processes of such a session, it remembers them as the deploy's, so later rounds signal them too, except the group once it was found empty. An id freed in an earlier round needs only the pid counter to reach it in that time, not to wrap around.
 
 The check is conservative: if every process the cleanup knew ended between two rounds and left a new child behind, that child gets no signal, and the end is `not_cleaned_up` unless the child ends by itself in time. The same holds for the group's `SIGKILL` while the process table cannot be listed.
+
+**A group id reused after the group was found empty** (issue #5389). Linux can then give the id to a new process, which starts a session or leads a group with it. The new group gets no group signal, and what happens to its live processes depends on their session:
+
+- In a new session with the deploy's id, the end is `not_cleaned_up` while one of them stays, also when an unrelated program started it. The new session can be the deploy's: a child of a detached process can get the freed id as its pid and start a session with it. The cleanup reads no marker in a session with the deploy's id, so it cannot tell that child from a stranger, and reporting `succeeded` could leave it running.
+- In another session, a process with this run's marker is a detached one. It is stopped by its pid, as above, and the end can then be `succeeded`.
+- In another session, a process whose readable environment lacks the marker is a stranger, but the end is still `not_cleaned_up` while it stays. This false end is accepted: the check of the id (above) takes any process of another session with the id as its pid or group for a reuse, without asking about the marker. A second rule for an empty group is not worth it: Linux must hand out that one id again within the 10 seconds.
 
 The result is conservative:
 
@@ -352,6 +360,8 @@ An outsider that appears with the group `SIGKILL` before the confirming scan get
 A process that forks after the listing in both scans of the first round, and is gone, a zombie, being reaped or in a session of its own at its read, costs one more round, which finds and kills its last child, because a zombie the first scan read is still in the session. A process of another session that ends during the confirming scan costs none.
 
 A new session that has the deploy's id in the round after the last outsider's `SIGKILL` gets no signal and ends `not_cleaned_up`: with its leader, with only a child left, or with that child first hidden by a process gone at its read. A job of another session whose group took the group's id gets no `SIGKILL`. A new session leader elsewhere costs an empty session one round.
+
+A group that takes the id once the group's `SIGKILL` found no process gets no signal and ends `not_cleaned_up` at the deadline: before the confirming scan and in a later round, in a new session and in another one, also when a marked process's child leads a new session with it. Such a child in another session gets `SIGTERM` and `SIGKILL` by its pid and ends `succeeded`.
 
 Synthetic processes of another session cover the marker. A marked one gets `SIGTERM` and, 1 second later, `SIGKILL`, also when the confirming scan finds it first or another group has the deploy's id; a pid taken before either signal gets none. Another run's marker, a longer value or name, session 0 and a zombie cost neither a signal nor time.
 
