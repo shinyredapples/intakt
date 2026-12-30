@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
@@ -60,8 +61,8 @@ final readonly class DecideRoundHandler
 
         $reported = $this->rounds->findingsOf($round);
         $moved = [] === $reported ? [] : $this->rounds->movedClaimIdsOf($round, $reported);
-        [$findings, $dropped] = $this->sortedBeforeTheVerdictStep($round, $reported, $moved);
-        $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($moved, $this->judgementOf($round, $findings)), $findings, $this->rounds->hunksOf($round));
+        [$findings, $dropped, $unchanged] = $this->sortedBeforeTheVerdictStep($round, $reported, $moved);
+        $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($moved, $this->judgementOf($round, $findings, $unchanged)), $findings, $this->rounds->hunksOf($round));
         $judged = DecidedFindings::of($judgement, $findings, $dropped);
         // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
         if ($this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged))) {
@@ -74,12 +75,12 @@ final readonly class DecideRoundHandler
      * @param list<Finding> $findings
      * @param list<string>  $moved
      *
-     * @return array{list<Finding>, list<DroppedFinding>}
+     * @return array{list<Finding>, list<DroppedFinding>, list<Finding>} the kept findings, the dropped ones and the kept ones about an unchanged line
      */
     private function sortedBeforeTheVerdictStep(ReviewRound $round, array $findings, array $moved): array
     {
         if ([] === $findings) {
-            return [[], []];
+            return [[], [], []];
         }
 
         $change = $this->rounds->changeOf($round);
@@ -90,10 +91,11 @@ final readonly class DecideRoundHandler
         };
         $kept = [];
         $dropped = [];
+        $unchanged = array_values(array_filter($findings, fn (Finding $finding): bool => !in_array($finding->id, $moved, true) && $this->quotesOnlyAnUnchangedLine($round, $finding, $change)));
 
         foreach ($findings as $finding) {
             $drop = match (true) {
-                in_array($finding->id, $moved, true) => null,
+                in_array($finding->id, $moved, true), in_array($finding, $unchanged, true) => null,
                 SearchTargetKind::Name === $finding->search_target?->kind => $this->refutedOf($round, $finding),
                 $finding->search_target instanceof SearchTarget => $this->refutedByTargetOf($round, $finding),
                 default => $this->quoteDropOf($finding, $change, $linesAdded),
@@ -106,7 +108,21 @@ final readonly class DecideRoundHandler
             }
         }
 
-        return [$kept, $dropped];
+        return [$kept, $dropped, $unchanged];
+    }
+
+    // Only a P3, because a P1 or P2 stays on the act list whatever the verdict step marks it, so an old defect would block the change. Only the file the finding names, because a name found anywhere in the head would keep almost any invented quote.
+    private function quotesOnlyAnUnchangedLine(ReviewRound $round, Finding $finding, string $change): bool
+    {
+        $quotes = new QuotesInChange();
+
+        if (Severity::P3 !== $finding->severity || $finding->search_target instanceof SearchTarget || null === $quotes->reasonToDrop($finding, $change)) {
+            return false;
+        }
+
+        $named = $this->rounds->headContentOf($round, $finding->file);
+
+        return null !== $named && null === $quotes->reasonToDrop($finding, $named);
     }
 
     // Null unless the head's checkout declares the name for certain, because an uncertain or failed search proves nothing and the claim then stays for the verdict step. Read before the round is announced judged, because a listener removes the checkout; redacted, because the name comes from the reviewer's text and the judge_done row is printed and served as it is stored.
@@ -156,8 +172,9 @@ final readonly class DecideRoundHandler
 
     /**
      * @param list<Finding> $findings
+     * @param list<Finding> $unchanged
      */
-    private function judgementOf(ReviewRound $round, array $findings): VerdictStepCall
+    private function judgementOf(ReviewRound $round, array $findings, array $unchanged): VerdictStepCall
     {
         // Nothing to mark, so the model is not paid for an empty answer.
         if ([] === $findings) {
@@ -181,7 +198,7 @@ final readonly class DecideRoundHandler
             return $inPlainCode;
         }
 
-        $judgement = $this->judged($round, $toMark);
+        $judgement = $this->judged($round, $toMark, $unchanged);
 
         return $judgement->withMarks([...$inPlainCode->marks, ...$this->marksAbout($toMark, $judgement)]);
     }
@@ -214,11 +231,12 @@ final readonly class DecideRoundHandler
 
     /**
      * @param non-empty-list<Finding> $findings
+     * @param list<Finding>           $unchanged
      */
-    private function judged(ReviewRound $round, array $findings): VerdictStepCall
+    private function judged(ReviewRound $round, array $findings, array $unchanged): VerdictStepCall
     {
         try {
-            return $this->vendor->verdictStep($round->project(), new VerdictStepRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round))));
+            return $this->vendor->verdictStep($round->project(), new VerdictStepRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round)), $unchanged));
         } catch (ProviderRateLimited $limited) {
             throw VerdictStepLimited::after($limited->retryAfterSeconds);
         } catch (VendorAccountBusy|ProviderFailedTransiently) {

@@ -13,6 +13,7 @@ final readonly class VerdictStepRequest
 {
     /**
      * @param list<Finding> $findings
+     * @param list<Finding> $aboutUnchangedLines
      */
     public function __construct(
         public string $task,
@@ -21,6 +22,8 @@ final readonly class VerdictStepRequest
         public Uuid $round,
         // Because only a file the change already touches makes a P3 edit local, and the verdict step cannot see the diff.
         public Paths $changedFiles,
+        // Those of the findings whose quotes only the head holds, because plain code found them outside the change and the verdict step keeps one only when the change makes its line wrong.
+        public array $aboutUnchangedLines = [],
     ) {
     }
 }
