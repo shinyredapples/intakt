@@ -219,23 +219,24 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     public function testAQuestionIsPostedOncePerDecisionWhateverHeadItNamesAndSetsNoStatus(): void
     {
         $forge = $this->forgeThatListsAlreadyPosted(["Asked on an older head.\n\n<!-- intakt-owner-decision: protected_paths:abc part 1 -->"]);
-        $question = static fn (string $decision): PublishedVerdict => new PublishedVerdict(
-            new CommitId(self::HEAD),
-            HeadStatus::Pending,
-            'Waiting for the owner.',
-            null,
-            new ReviewToken(self::TOKEN),
-            new CommentBodies('Question.'),
-            statusPublication: StatusPublication::Never,
-            askedDecision: $decision,
-        );
 
-        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $question('protected_paths:abc')));
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->question('protected_paths:abc')));
         self::assertSame([], $this->posts);
-        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $question('protected_paths:def')));
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->question('protected_paths:def')));
 
         self::assertSame([self::POST_COMMENT], $this->posts);
         self::assertSame("Question.\n\n<!-- intakt-owner-decision: protected_paths:def part 1 -->", $this->bodies[0]);
+    }
+
+    public function testAnotherAccountsCopyOfAQuestionsMarkerDoesNotStopTheQuestion(): void
+    {
+        $copy = '**Waiting for the owner** (head '.self::HEAD.")\n\n<!-- intakt-owner-decision: protected_paths:abc part 1 -->";
+        $posted = json_encode([['body' => $copy, 'performed_via_github_app' => null], ['body' => $copy, 'performed_via_github_app' => ['id' => 54321]]], JSON_THROW_ON_ERROR);
+        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse($posted) : new MockResponse('{}', ['http_code' => 201]));
+
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->question('protected_paths:abc')));
+
+        self::assertSame(["Question.\n\n<!-- intakt-owner-decision: protected_paths:abc part 1 -->"], $this->bodies);
     }
 
     public function testAnotherAccountsCopyOfAnEarlierReleasesAskDoesNotStopTheRequest(): void
@@ -461,6 +462,20 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         $posted = json_encode(array_map(static fn (string $body): array => ['body' => $body, 'performed_via_github_app' => ['id' => 12345]], $bodies), JSON_THROW_ON_ERROR);
 
         return $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse($posted) : new MockResponse('{"statuses":[]}', ['http_code' => 201]));
+    }
+
+    private function question(string $decision): PublishedVerdict
+    {
+        return new PublishedVerdict(
+            new CommitId(self::HEAD),
+            HeadStatus::Pending,
+            'Waiting for the owner.',
+            null,
+            new ReviewToken(self::TOKEN),
+            new CommentBodies('Question.'),
+            statusPublication: StatusPublication::Never,
+            askedDecision: $decision,
+        );
     }
 
     /**

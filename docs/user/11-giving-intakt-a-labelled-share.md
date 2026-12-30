@@ -6,7 +6,7 @@
 
 Your team already has a loop that builds issues. You want Intakt to take a few of them, without both building the same one. A label decides: Intakt builds only issues that carry its eligibility label. Everything else stays with your loop.
 
-**Builds use your Claude account.** Each one signs in with your Claude subscription. The commands it runs cannot read the login, but they can use the account while the build runs ([how a build signs in](../guide/running-one-task.md#how-a-build-signs-in)).
+**Builds use your own account.** Each one signs in with your Claude or Codex subscription. The commands it runs cannot read the login, but they can use the account while the build runs ([how a build signs in](../guide/running-one-task.md#how-a-build-signs-in)).
 
 **Not tried with a real login yet.** Do the owner's check, step 5 of [the setup](#set-up-the-project), before the first build. Intakt does not wait for it.
 
@@ -22,7 +22,7 @@ Your team already has a loop that builds issues. You want Intakt to take a few o
 These steps are for an install from a clone with PHP, Docker and `gitleaks` on the same machine.
 
 1. Give Intakt [its GitHub App](../reference/user-manual.md#intakts-github-app).
-2. In your [project file](09-running-it-for-a-team.md#your-project-and-its-panel), add these keys to the project. Its `tiers` must use the `claude_code` provider, [set up with its token](07-keys-providers-and-costs.md).
+2. In your [project file](09-running-it-for-a-team.md#your-project-and-its-panel), add these keys to the project. Its `tiers` must use the `claude_code` or `codex` provider, [set up with its login](07-keys-providers-and-costs.md).
 
    ```yaml
    projects:

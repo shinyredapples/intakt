@@ -87,8 +87,12 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         $main = implode('/', array_map(rawurlencode(...), explode('/', $this->text($answer, 'base', 'repo', 'default_branch'))));
         $comparison = $this->decode($this->read($repository->path().'/compare/'.$main.'...'.$head->hash, ['per_page' => 1]));
 
+        $mergeBase = $comparison['merge_base_commit'] ?? null;
+        $commit = is_array($mergeBase) ? ($mergeBase['sha'] ?? null) : null;
+
+        // Not through text(), because its message speaks of a listed pull request.
         try {
-            return new CommitId($this->text($comparison, 'merge_base_commit', 'sha'));
+            return new CommitId(is_string($commit) ? $commit : '');
         } catch (CommitIdMalformed $malformed) {
             throw new ForgeReadFailed('GitHub compared a head with main and named no commit id as their merge base.', previous: $malformed);
         }
@@ -133,11 +137,11 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         $answer = $this->decode($this->read($path, []));
         // A pull request closed since keeps its head and its last `mergeable`, so only its state tells it is no longer open work.
         if ('open' !== $this->text($answer, 'state')) {
-            throw new ForgeReadFailed(sprintf('GitHub no longer shows pull request #%d open, so whether it conflicts with its base is not known.', $number));
+            throw new ForgeReadFailed(sprintf('GitHub no longer shows pull request #%d open, so this read says nothing about its head.', $number));
         }
 
         if ($this->text($answer, 'head', 'sha') !== $head->hash) {
-            throw new ForgeReadFailed(sprintf('GitHub holds pull request #%d on another head than the one asked about, so whether it conflicts with its base is not known.', $number));
+            throw new ForgeReadFailed(sprintf('GitHub holds pull request #%d on another head than the one asked about, so this read says nothing about that one.', $number));
         }
 
         return $answer;

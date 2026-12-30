@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\PhpLanguage\Domain;
 
-// Everything the policy reads that the head changes, as the head has it, so an edit that keeps the dependency change keeps the digest and a new source, artifact or setting at the same version does not: docs/architecture/dependency-policy.md
+// Everything the policy reads that the head changes, before and after, so an edit that keeps the dependency change keeps the digest, while a new source, artifact or setting at the same version or another one it replaces does not: docs/architecture/dependency-policy.md
 final readonly class ComposerChangeDigest
 {
     public function of(ComposerState $before, ComposerState $after): string
@@ -19,19 +19,21 @@ final readonly class ComposerChangeDigest
         ]));
     }
 
-    // Each changed entry as the head has it (none when the head removed it), and not what the base had, so main moving under the change alone keeps the digest.
+    // Each changed entry with what it replaces, because the same version is an update of an older one and a downgrade once main moved past it. An entry only main changed equals its base and drops out, so main moving elsewhere keeps the digest.
     /**
      * @param array<array-key, mixed> $before
      * @param array<array-key, mixed> $after
      *
-     * @return array<array-key, list<mixed>>
+     * @return array<array-key, array{list<mixed>, list<mixed>}>
      */
     private function changed(array $before, array $after): array
     {
         $changed = [];
         foreach (array_keys($before + $after) as $name) {
-            if (array_key_exists($name, $before) !== array_key_exists($name, $after) || ($before[$name] ?? null) !== ($after[$name] ?? null)) {
-                $changed[$name] = array_key_exists($name, $after) ? [$after[$name]] : [];
+            [$replaced, $set] = [$this->valueOf($before, $name), $this->valueOf($after, $name)];
+
+            if ($replaced !== $set) {
+                $changed[$name] = [$replaced, $set];
             }
         }
 
@@ -39,6 +41,17 @@ final readonly class ComposerChangeDigest
         ksort($changed, SORT_STRING);
 
         return $changed;
+    }
+
+    // In a list, because an entry that is missing is not one that holds null.
+    /**
+     * @param array<array-key, mixed> $entries
+     *
+     * @return list<mixed>
+     */
+    private function valueOf(array $entries, int|string $name): array
+    {
+        return array_key_exists($name, $entries) ? [$entries[$name]] : [];
     }
 
     // Without the description of a release, because the policy judges only what Composer would download and run.

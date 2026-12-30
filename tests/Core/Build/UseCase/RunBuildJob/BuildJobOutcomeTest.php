@@ -81,6 +81,25 @@ final class BuildJobOutcomeTest extends TestCase
         self::assertSame(BuildVerdict::NoCommits->reason(), (null === $pushed ? $outcome : $outcome->pushedAt($pushed))->failure());
     }
 
+    #[TestWith([true], 'the fresh login is rejected too')]
+    #[TestWith([false], 'the session with the fresh login ends by itself')]
+    public function testASessionOnAFreshLoginNamesTheCommitsTheRejectedOnePushed(bool $rejectedAgain): void
+    {
+        $outcome = new BuildJobOutcome(BuildVerdict::NoCommits)->withTheLoginAnswerOf($this->resultWithLoginRejected($rejectedAgain))->onAFreshLogin();
+
+        self::assertSame(BuildVerdict::NoCommits->reason(), $outcome->failure());
+        self::assertSame('the vendor rejected the login the build ran on and its commits are pushed, then the session with the refreshed login ended with: '.BuildVerdict::NoCommits->reason(), $outcome->pushedAt('a')->failure());
+        self::assertSame(BuildJobOutcome::AT_A_LIMIT, $outcome->pushedAt('a')->limitedBy(new AccountLimit(null, ''))->failure());
+    }
+
+    public function testWorkThatCannotBeHandedOnNamesTheRejectionUnlessALimitStoppedIt(): void
+    {
+        $outcome = new BuildJobOutcome(BuildVerdict::NoPullRequestText)->withTheLoginAnswerOf($this->resultWithLoginRejected(true))->notHandedOn('the branch moved');
+
+        self::assertSame('the vendor rejected the login the build ran on, and its work could not be handed on: the branch moved', $outcome->failure());
+        self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: the branch moved', $outcome->limitedBy(new AccountLimit(null, ''))->failure());
+    }
+
     public function testABuildThatFinishedAfterARejectionHasNoFailure(): void
     {
         self::assertNull(new BuildJobOutcome(BuildVerdict::Built)->withTheLoginAnswerOf($this->resultWithLoginRejected(true))->pushedAt('a')->failure());

@@ -134,6 +134,7 @@ final readonly class ParkedTasks
             $job?->usage,
             cause: OutcomeCause::Question,
             context: $job?->context,
+            modelChanges: $job->modelChanges ?? [],
         ))))) {
             return false;
         }

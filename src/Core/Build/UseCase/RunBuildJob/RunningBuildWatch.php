@@ -18,7 +18,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final class RunningBuildWatch implements JobWatcher
 {
     // build.sh's own line, logged only when its trap ended a session that still ran, because the engine also takes the signal during the hand-back, after the session ended by itself.
-    private const string SESSION_STOPPED = '/^claude stopped by the orchestrator, its commits are kept$/m';
+    private const string SESSION_STOPPED = '/^(?:claude|codex) stopped by the orchestrator, its commits are kept$/m';
 
     private BuildWatch $watch;
 

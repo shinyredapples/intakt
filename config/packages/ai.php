@@ -451,6 +451,8 @@ return static function (ContainerConfigurator $container): void {
     // The split tier goes to sizing on its own, because routing reads only the tier, the sensitive paths and the setbacks.
     $container->parameters()->set(BuildServices::ROUTING, array_map(static fn (array $project): array => array_diff_key($project['build'], ['split_lines' => true]), $projectBuilds));
     $container->parameters()->set(BuildServices::SPLIT_LINES, array_map(static fn (array $project): int => $project['build']['split_lines'], $projectBuilds));
+    // The one host each CLI of a build talks to, kept here because a provider's address is data, never code (the providerLiteral gate).
+    $container->parameters()->set(BuildServices::CLI_HOSTS, [Provider::ClaudeCode->value => 'api.anthropic.com', Provider::Codex->value => 'chatgpt.com']);
     $container->parameters()->set(LanesServices::WEEKLY_SHARES, $projectWeeklyShares);
     $container->parameters()->set(LanesServices::HEADS_IN_FLIGHT, $projectHeadsInFlight);
     $container->parameters()->set(LanesServices::RERUN_TRANSIENT_CI, $projectTransientReruns);

@@ -1,5 +1,5 @@
 // Signs the requests of one job's CLI in to the vendor, so the account's login never enters the container the model's commands run in.
-// Usage: login-gateway.mjs <port> <vendor origin>, with the job's pass on the first line of standard input and the login on the second.
+// Usage: login-gateway.mjs <port> <vendor origin>, with the job's pass on the first line of standard input, the login on the second and, for a ChatGPT login of Codex, its account id on the third.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import * as http from 'node:http';
@@ -7,10 +7,6 @@ import * as https from 'node:https';
 
 // Between the CLI and this gateway only (RFC 9110, 7.6.1), so each side of it gets its own.
 const PER_CONNECTION = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'];
-// The gateway sets the login and the host itself, a key of the job's would compete with the login, and Node has already answered an expect.
-const NEVER_FROM_THE_JOB = [...PER_CONNECTION, 'authorization', 'x-api-key', 'host', 'expect'];
-// All a session of the CLI asks for, because the commands the model runs can send requests here too, and the login would open the rest of the account to them.
-const OPERATIONS = ['POST /v1/messages', 'POST /v1/messages/count_tokens'];
 // Limits and rejections together. Each writes at most two lines, so a job cannot push Squid's refusals out of the lines the orchestrator reads; a limit past them only costs the job its hand-off, and a rejection its report.
 // The other way round it can: enough refused requests after such a line push it out, which hides the job's own limit or rejection and never makes one up.
 const MOST_NOTICES = 20;
@@ -26,12 +22,20 @@ let refusals = 0;
 const [port, origin] = process.argv.slice(2);
 const vendor = new URL(origin);
 const client = vendor.protocol === 'https:' ? https : http;
-const [pass, login] = await linesOfInput();
-if (!isHeaderText(pass) || !isHeaderText(login)) {
+const [pass, login, account = ''] = await linesOfInput();
+if (!isHeaderText(pass) || !isHeaderText(login) || (account !== '' && !isHeaderText(account))) {
     process.stderr.write('login gateway: no usable pass and login were given\n');
     process.exit(1);
 }
 const expected = digest(`Bearer ${pass}`);
+// An account id marks a ChatGPT login, whose vendor takes other requests than Anthropic's.
+const codex = account !== '';
+// All a session of the CLI asks for, the request that spends the account first, because the commands the model runs can send requests here too, and the login would open the rest of the account to them.
+const OPERATIONS = codex ? ['POST /backend-api/codex/responses'] : ['POST /v1/messages', 'POST /v1/messages/count_tokens'];
+// Who a request is for is the gateway's to say, so for Codex the job names no account, organization or project of its own and sends no cookie.
+const IDENTITY_OF_THE_JOB = codex ? ['chatgpt-account-id', 'cookie', 'openai-organization', 'openai-project'] : [];
+// The gateway sets the login and the host itself, a key of the job's would compete with the login, and Node has already answered an expect.
+const NEVER_FROM_THE_JOB = [...PER_CONNECTION, 'authorization', 'x-api-key', 'host', 'expect', ...IDENTITY_OF_THE_JOB];
 
 const server = createServer(answer);
 // Besides this line only the bounded lines about the account below: the job decides how many requests come and what they hold, and Squid's refusals are read from the same log.
@@ -101,8 +105,8 @@ function forward(request, response) {
 // Tells the orchestrator that the vendor limits the account or rejects its login (Job\Infrastructure\EgressLog reads it), because only this process sees the vendor's real answer: what the CLI prints is the job's to forge.
 // On standard output, the one stream the orchestrator reads, and only when the state changes or the vendor names a clearly later end, so a CLI that retries writes one line.
 function noteStanding(request, answered, refusalsWhenSent) {
-    // Messages alone, because only they spend the account, and an answered token count would hide a limit that still stands.
-    if (operationOf(request) !== 'POST /v1/messages') {
+    // The spending request alone, because an answered token count would hide a limit that still stands.
+    if (operationOf(request) !== OPERATIONS[0]) {
         return;
     }
     // Answers can overtake each other, so one to a request sent before the last refusal arrived says nothing about the account after it.
@@ -145,7 +149,7 @@ function endOfLimit(headers) {
 }
 
 function headersFor(request) {
-    const headers = { ...without(request.headers, NEVER_FROM_THE_JOB), host: vendor.host, authorization: `Bearer ${login}` };
+    const headers = { ...without(request.headers, NEVER_FROM_THE_JOB), host: vendor.host, authorization: `Bearer ${login}`, ...(codex ? { 'chatgpt-account-id': account } : {}) };
 
     // Named again for a body without a length, because Node frames such a body by itself only for some methods.
     return 'transfer-encoding' in request.headers ? { ...headers, 'transfer-encoding': 'chunked' } : headers;

@@ -4,7 +4,7 @@ Part 1 of #4604 (#4983; design: [overview](../design/05-architecture/01-overview
 
 ## What the job hands back
 
-After the session, `docker/job/build.sh` filters the CLI's stream (`$TMPDIR/session.jsonl`) a second time, after the [usage](build-usage.md), with the same `awk`, under `LC_ALL=C` and `timeout -k 5 30`, into `context.log` (`RunBuildJob::CONTEXT`):
+Only a Claude Code session has these figures; a [Codex session](build-job.md#a-codex-session) hands back none. After the session, `docker/job/build.sh` filters the CLI's stream (`$TMPDIR/session.jsonl`) a second time, after the [usage](build-usage.md), with the same `awk`, under `LC_ALL=C` and `timeout -k 5 30`, into `context.log` (`RunBuildJob::CONTEXT`):
 
 ```text
 first_turn 32104

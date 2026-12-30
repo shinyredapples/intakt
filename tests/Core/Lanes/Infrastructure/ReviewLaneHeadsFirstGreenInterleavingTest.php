@@ -8,7 +8,6 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\FirstGreenWrite;
@@ -59,9 +58,8 @@ final class ReviewLaneHeadsFirstGreenInterleavingTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
+        EmptyDatabase::rowsIn(self::getContainer());
         $manager = self::getContainer()->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         $this->store = new ReviewLaneHeads($manager);
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
         $change = new ChangeId('7');

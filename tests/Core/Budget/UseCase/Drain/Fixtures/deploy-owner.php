@@ -21,6 +21,9 @@ use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\AlternatingProcessTable;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ChurningProcessTable;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\InstallProcessTable;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\RacingLeaderProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
@@ -39,7 +42,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-churning', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline', 'cleanup-synthetic:', 'cleanup-slow-group-kill', 'cleanup-slow-sigterm', 'cleanup-first-sigterm-refused', 'cleanup-of-the-machine', 'cleanup-running-before-the-launch:', 'cleanup-race:'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -154,7 +157,7 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, with --cleanup-member-signalable=<pid> every signal to that pid succeeds, as for a process of the deploy's user, whatever runs under that pid on the machine, and with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds.
+                // The cleanup's options force orders a real race cannot time, on a clock that moves only when the cleanup or a slow signal sleeps, because a deadline then passes at once and the test reads how far the clock moved. A synthetic pid gets no real signal, because no process of the machine has it and the kernel would answer each one with ESRCH.
                 $mock = new MockClock();
                 $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
                 $clock = array_key_exists('cleanup-gone-at-the-deadline', $options) ? new readonly class($mock, $table) implements ClockInterface {
@@ -174,7 +177,7 @@ if (array_key_exists('deploy', $options)) {
                     {
                         $this->clock->sleep($seconds);
                         if ($this->clock->now() >= $this->started->modify('+10 seconds')) {
-                            new Filesystem()->remove($this->table.'/4242');
+                            new Filesystem()->remove($this->table.'/4194312');
                         }
                     }
 
@@ -187,7 +190,60 @@ if (array_key_exists('deploy', $options)) {
                 $refused = array_key_exists('cleanup-kill-refused', $options);
                 $refusedMember = is_string($options['cleanup-member-refused'] ?? null) ? (int) $options['cleanup-member-refused'] : null;
                 $signalableMember = is_string($options['cleanup-member-signalable'] ?? null) ? (int) $options['cleanup-member-signalable'] : null;
-                $signal = static function (int $target, int $signal) use ($clock, &$kills, $refused, $refusedMember, $signalableMember): int {
+                $synthetic = is_string($options['cleanup-synthetic'] ?? null) ? array_map(intval(...), explode(',', $options['cleanup-synthetic'])) : [];
+                $sent = [];
+                $slowGroupKill = array_key_exists('cleanup-slow-group-kill', $options);
+                $slowSigterm = array_key_exists('cleanup-slow-sigterm', $options);
+                $firstSigtermRefused = array_key_exists('cleanup-first-sigterm-refused', $options);
+                $refusedOnce = [];
+                $signal = static function (int $target, int $signal) use ($clock, &$kills, &$sent, &$refusedOnce, $refused, $refusedMember, $signalableMember, $synthetic, $table, $slowGroupKill, $slowSigterm, $firstSigtermRefused): int {
+                    if ($slowGroupKill && $target < 0 && 9 === $signal) {
+                        $clock->sleep(1);
+                    }
+
+                    // A change the stand-in prepared for this signal to this target enters the table before the signal goes out, because that forces the point of the cleanup at which it happens.
+                    $change = $table.'/.on-'.($target < 0 ? 'group' : $target).'-'.$signal;
+                    if (is_dir($change)) {
+                        // Moved aside first, because a change can hold the next one for the same signal to the same target.
+                        $taken = $table.'/.taken';
+                        new Filesystem()->rename($change, $taken);
+                        foreach (array_diff((array) scandir($taken), ['.', '..']) as $entry) {
+                            new Filesystem()->remove($table.'/'.$entry);
+                            new Filesystem()->rename($taken.'/'.$entry, $table.'/'.$entry);
+                        }
+
+                        new Filesystem()->remove($taken);
+                    }
+
+                    // No real process has a synthetic pid, so its signal is only recorded, and SIGKILL removes its entry as the kill would end it.
+                    if (in_array($target, $synthetic, true)) {
+                        if ($slowSigterm && 15 === $signal) {
+                            $clock->sleep(1);
+                        }
+
+                        if ($firstSigtermRefused && 15 === $signal && !in_array($target, $refusedOnce, true)) {
+                            $refusedOnce[] = $target;
+
+                            return 1;
+                        }
+
+                        if (0 !== $signal) {
+                            $sent[] = $target.':'.$signal;
+                        }
+
+                        // An entry without a folder is a process that ended after the listing, so no signal finds it (ESRCH) and the next listing lacks it.
+                        $isGone = !is_dir($table.'/'.$target);
+                        if (9 === $signal || $isGone) {
+                            new Filesystem()->remove($table.'/'.$target);
+                        }
+
+                        return $isGone ? 3 : 0;
+                    }
+
+                    if ($target === $signalableMember && 0 !== $signal) {
+                        $sent[] = $target.':'.$signal;
+                    }
+
                     if ($target === $refusedMember) {
                         return 1;
                     }
@@ -218,18 +274,39 @@ if (array_key_exists('deploy', $options)) {
                     stream_wrapper_register(AlternatingProcessTable::SCHEME, AlternatingProcessTable::class);
                     $table = AlternatingProcessTable::SCHEME.'://'.$table;
                 }
+                if (array_key_exists('cleanup-churning', $options)) {
+                    stream_wrapper_register(ChurningProcessTable::SCHEME, ChurningProcessTable::class);
+                    $table = ChurningProcessTable::SCHEME.'://'.$table;
+                }
 
-                $cleanup = array_key_exists('cleanup-proc', $options) ? new DeployGroupCleanup(
-                    clock: $clock,
-                    processTable: $table,
-                    signal: $signal,
-                ) : new DeployGroupCleanup();
+                // A process of another session whose environment cannot be read, in the table before the launch, so only its start time there tells it from one the deploy started.
+                if (is_string($options['cleanup-running-before-the-launch'] ?? null)) {
+                    new Filesystem()->dumpFile($table.'/4242/stat', sprintf("4242 (a b) S 1 4194305 4194305 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d\n", $options['cleanup-running-before-the-launch']));
+                }
+
+                stream_wrapper_register(InstallProcessTable::SCHEME, InstallProcessTable::class);
+                stream_wrapper_register(RacingLeaderProcessTable::SCHEME, RacingLeaderProcessTable::class);
+                // Told through the environment, because PHP builds the table's wrapper itself for every listing.
+                if (is_string($options['cleanup-race'] ?? null)) {
+                    putenv(RacingLeaderProcessTable::RACE.'='.$options['cleanup-race']);
+                }
+                $cleanup = match (true) {
+                    array_key_exists('cleanup-proc', $options) => new DeployGroupCleanup($clock, $table, $signal),
+                    array_key_exists('cleanup-of-the-machine', $options) => new DeployGroupCleanup(),
+                    array_key_exists('cleanup-race', $options) => new DeployGroupCleanup(processTable: RacingLeaderProcessTable::SCHEME.'://'.InstallProcessTable::SCHEME.':///proc'),
+                    // The real processes and signals, but without the machine's other processes, because one that comes or goes in every scan would decide the end.
+                    default => new DeployGroupCleanup(processTable: InstallProcessTable::SCHEME.':///proc'),
+                };
                 $started = $clock->now();
                 $run = new DeployProcesses($cleanup)->run($command, static function (string $type, string $data): void {
                     echo $data;
                 });
                 echo 'cleanup clock moved ', $clock->now()->getTimestamp() - $started->getTimestamp(), " seconds\n";
                 echo 'most group kills at one clock time ', max([0, ...array_count_values($kills)]), "\n";
+                // In milliseconds too, because the mock clock starts within a second and whole seconds of a short cleanup can round either way.
+                echo 'cleanup clock moved milliseconds ', (int) round(((float) $clock->now()->format('U.u') - (float) $started->format('U.u')) * 1000), "\n";
+                echo 'group kills ', count($kills), "\n";
+                echo 'signals to synthetic processes [', implode(' ', $sent), "]\n";
                 echo 'deployed ', $run->end->value, ' group ', $run->group, ' marker ', $run->marker, "\n";
 
                 return;

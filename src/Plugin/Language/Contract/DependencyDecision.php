@@ -6,7 +6,7 @@ namespace Intakt\Plugin\Language\Contract;
 
 final readonly class DependencyDecision
 {
-    // `identity` names the dependency change itself, because an answer to it holds whatever the rules say; null when a part of the change could not be read, which is then no decision yet.
+    // `identity` names the dependency change itself, because an answer to it holds whatever the rules say. A file that is there and makes no sense has one too, because reading it again never helps; null only after a failed read, which is no decision yet.
     /**
      * @param list<DependencyFinding> $findings
      * @param list<NewPackage>        $newPackages
@@ -47,16 +47,21 @@ final readonly class DependencyDecision
     }
 
     // One decision per merge base, because a criss-cross history has several and no choice of one may hide a package.
-    public static function combined(self $first, self ...$others): self
+    public static function combined(self ...$decisions): self
     {
-        $findings = $first->findings;
-        $newPackages = $first->newPackages;
-        foreach ($others as $other) {
-            $findings = [...$findings, ...$other->findings];
-            $newPackages = [...$newPackages, ...$other->newPackages];
+        // Never routine, because without a base there is nothing the change was judged against.
+        if ([] === $decisions) {
+            return self::unreadable('the change', 'there was nothing to compare it with');
         }
 
-        return self::of($findings, $newPackages, self::combinedIdentity($first, ...$others));
+        $findings = [];
+        $newPackages = [];
+        foreach ($decisions as $decision) {
+            $findings = [...$findings, ...$decision->findings];
+            $newPackages = [...$newPackages, ...$decision->newPackages];
+        }
+
+        return self::of($findings, $newPackages, self::combinedIdentity(...$decisions));
     }
 
     public function needsOwner(): bool
@@ -65,9 +70,9 @@ final readonly class DependencyDecision
     }
 
     // None as soon as one reading has none, because what it could not read may be the part that changed.
-    private static function combinedIdentity(self $first, self ...$others): ?string
+    private static function combinedIdentity(self ...$decisions): ?string
     {
-        $identities = array_map(static fn (self $decision): ?string => $decision->identity, [$first, ...$others]);
+        $identities = array_map(static fn (self $decision): ?string => $decision->identity, $decisions);
         if (in_array(null, $identities, true)) {
             return null;
         }

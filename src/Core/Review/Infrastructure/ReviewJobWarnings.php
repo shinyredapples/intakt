@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Psr\Log\LoggerInterface;
@@ -34,6 +35,12 @@ final readonly class ReviewJobWarnings
         if (null !== $reason) {
             $this->warned('The reviewer\'s Claude Code CLI in the review job of {project} reported an error: {reason}', ['project' => $request->project, 'reviewer' => $request->reviewer, 'reason' => $reason, 'exception' => $failure]);
         }
+    }
+
+    // With the project and the reviewer, because the engine's own words name only its container, which is gone by now.
+    public function ofAFailedEngine(#[SensitiveParameter] ReviewJobRequest $request, DockerEngineFailed $failure): void
+    {
+        $this->warned('The container engine failed the review job of {project}: {reason}', ['project' => $request->project, 'reviewer' => $request->reviewer, 'reason' => $failure->keySafeReason, 'exception' => $failure]);
     }
 
     // In the words of every other failed account, because the owner looks for one line whichever way the account was used.

@@ -12,7 +12,6 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
@@ -81,8 +80,7 @@ final class SlotCurrentBuildClaimsTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
 
         $slots = new BuildSlots($this->first());
         foreach ([BuildSlots::ADMISSION_SLOT, 2, 3] as $number) {

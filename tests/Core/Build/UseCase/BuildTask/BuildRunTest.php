@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\Domain\BuildModelChange;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildUsage;
+use Intakt\Core\Build\Domain\SessionModel;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
@@ -40,6 +44,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(BuildUsage::class)]
 #[UsesClass(UsageReading::class)]
 #[UsesClass(ChangeId::class)]
+#[UsesClass(BuildModelChange::class)]
+#[UsesClass(SessionModel::class)]
 final class BuildRunTest extends TestCase
 {
     private const string RUN = '0b6f3a52-6c1e-4d0f-9a43-8d2b7e1f5c90';
@@ -121,6 +127,16 @@ final class BuildRunTest extends TestCase
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofBuildJob(BuildVerdict::NoCommits->reason(), $job));
 
         self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"no_progress","cause":"no_progress","usage":{"reading":"read","input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}', $payload);
+    }
+
+    public function testTheStepPayloadOfABuildJobThatChangedItsVendorNamesBothModelsOfTheChange(): void
+    {
+        $change = new BuildModelChange(new SessionModel(Provider::ClaudeCode, 'claude-haiku-5-5', Tier::Light), new SessionModel(Provider::Codex, 'gpt-6.3-astra', Tier::Standard));
+        $job = new BuildJobOutcome(BuildVerdict::Built, modelChanges: [$change]);
+
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofBuildJob(null, $job));
+
+        self::assertStringEndsWith(',"usage":null,"model_changes":[{"from":{"provider":"claude_code","model":"claude-haiku-5-5","tier":"light"},"to":{"provider":"codex","model":"gpt-6.3-astra","tier":"standard"}}]}', $payload);
     }
 
     public function testAReworkClonesTheHeadItsParkedQuestionBelongsTo(): void

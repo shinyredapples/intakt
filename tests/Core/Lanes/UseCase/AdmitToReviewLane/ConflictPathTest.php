@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
@@ -262,7 +261,7 @@ final class ConflictPathTest extends KernelTestCase
         $this->conflicting = [$this->head('1')];
         $this->builtIssue = null;
         $this->duringComparison = function (): void {
-            $this->conflictReadFailure = new ForgeReadFailed('GitHub holds pull request #7 on another head than the one asked about, so whether it conflicts with its base is not known.');
+            $this->conflictReadFailure = new ForgeReadFailed('GitHub holds pull request #7 on another head than the one asked about, so this read says nothing about that one.');
         };
 
         $this->admit(1);
@@ -287,9 +286,7 @@ final class ConflictPathTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        $manager = self::getContainer()->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
         $this->ledger = self::getContainer()->get(Ledger::class);
     }

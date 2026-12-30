@@ -1,6 +1,6 @@
 ## Persistence
 
-SQLite by default (`DATABASE_URL` in `.env`). MySQL, MariaDB and PostgreSQL are supported targets: the `persistence-engine` job in `.github/workflows/ci.yml` runs `vendor/bin/phpunit --group persistence` on MySQL, MariaDB and PostgreSQL, in the versions `.github/ci/databases.Dockerfile` pins. It is a matrix of one job per engine, each with only its own service container, its data directory on a tmpfs, reached by the service name `database`, no password; one step runs the engine through `.github/ci/persistence-engines.sh`.
+SQLite by default (`DATABASE_URL` in `.env`). MySQL, MariaDB and PostgreSQL are supported targets: the `persistence-engine` job in `.github/workflows/ci.yml` runs `vendor/bin/phpunit --group persistence` on MySQL, MariaDB and PostgreSQL, in the versions `.github/ci/databases.Dockerfile` pins. It is a matrix of one job per engine, and two for PostgreSQL that share its test files (`.github/ci/persistence-part.sh`), each with only its own service container, its data directory on a tmpfs, reached by the service name `database`, no password; one step runs the engine through `.github/ci/persistence-engines.sh`.
 
 The `persistence` job is the one required status and fails when any engine job does not succeed.
 
@@ -18,7 +18,7 @@ A persistence test starts from `EmptyDatabase::rowsIn()` (`tests/Application/Emp
 
 It rebuilds the schema when the current mapping's create statements (`SchemaTool::getCreateSchemaSql()`) or the table and index definitions in `sqlite_master` differ from those of its last build, whose fingerprint of both it keeps in the file's `PRAGMA user_version` (a new file, a changed mapping, a dropped column, a schema a migration test left).
 
-It quotes the table and trigger names it deletes from and drops through the platform. The migration tests still start from `EmptyDatabase::in()`, the full drop. No wrapping transaction is used, so a test of a rollback sees a real one.
+It quotes the table and trigger names it deletes from and drops through the platform. The migration tests still start from `EmptyDatabase::in()`, the full drop; a test that needs only the mapped tables never drops and creates them itself, because on a database server that takes longer than most tests. No wrapping transaction is used, so a test of a rollback sees a real one.
 
 On MySQL and MariaDB it keeps the tables too (`tests/Application/KeptMysqlSchema.php`), because about 2,900 rebuilds took half of a MySQL run. It rebuilds the schema at the start of a run and when a table's `SHOW CREATE TABLE`, a trigger or the list of tables differs from its last build, whose fingerprint it keeps in a file in the system's temporary directory, named by a hash of the server and the database.
 
@@ -30,7 +30,9 @@ On PostgreSQL it keeps the tables as well (`tests/Application/KeptPostgresqlSche
 
 Its fingerprint file is the one MySQL uses (`tests/Application/SchemaFingerprintFile.php`), which also names the run: the mapping can only change between two runs, and building its create statements took three quarters of a reset.
 
-Otherwise it truncates only the tables that hold rows, together with the tables that reference them, and restarts every sequence. The whole test database belongs to the tests: a rebuild drops the tables of every schema in it, so a truncate that follows a foreign key into another schema empties nothing a rebuild would keep.
+Otherwise it truncates only the tables whose file holds a page (`pg_relation_size()`), together with the tables that reference them, and restarts every sequence. A stored row takes at least one page and a truncate leaves none, so one catalog query finds them; asking every table for a row took a quarter of each reset, all of it planning.
+
+The whole test database belongs to the tests: a rebuild drops the tables of every schema in it, so a truncate that follows a foreign key into another schema empties nothing a rebuild would keep.
 
 On MySQL, MariaDB and PostgreSQL, `SchemaRebuildTime` (`tests/Application/SchemaRebuildTime.php`) times each rebuild with `hrtime()`, a monotonic counter that a wall-clock step cannot skew, and appends the microseconds to a temporary file named in `INTAKT_SCHEMA_REBUILD_TIME`, so isolated tests in their own process add to the same total.
 

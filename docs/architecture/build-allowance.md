@@ -47,7 +47,7 @@ Rows written before a step's payload named its `run` cannot be paired by name: e
 
 Those rows are ordered by their recorded time alone, rows of the same second in the ledger's append order (`Ledger::readOfKindsMentioning()` returns them so), so a `build_job` never ends a `clone` appended after it. The token sum is held at `PHP_INT_MAX`.
 
-A high token count an earlier build stored in the ledger can also bring a later build's per-task stop forward, never put it off, because the seconds come only from the orchestrator's times. `BuildTask` hands the result to the watch on `BuildJob::$earlier`, and `ContinuedBuildJob` adds each session of the same run a usage limit stopped (`TaskSoFar::plus()`). `EarlierBuildJobsTest` covers each rule, `EarlierBuildJobsOnSqliteTest` the stored times and the same-second order on SQLite.
+A high token count an earlier build stored in the ledger can also bring a later build's per-task stop forward, never put it off, because the seconds come only from the orchestrator's times. `BuildTask` hands the result to the watch on `BuildJob::$earlier`, and `ContinuedBuildJob` adds each session of the same run that a usage limit or a rejected Codex login stopped (`TaskSoFar::plus()`). `EarlierBuildJobsTest` covers each rule, `EarlierBuildJobsOnSqliteTest` the stored times and the same-second order on SQLite.
 
 ## A stopped job keeps its commits
 
@@ -93,6 +93,8 @@ For each distinct tip that `bundle unbundle` printed, at most 8, `ChangedFiles` 
 `BuildObservation::progress(int $tokensUsed)` gives the `BuildProgress` for `BuildStopRule` with the token figure from the caller; the watch passes the session's own count from `usage.log`. That count is the builder's to write, so it may only bring a stop forward: the ceiling and the per-task total also stop on the orchestrator's clock ([The order](#the-order)).
 
 The gaps: the session's failing tests never reach the job's output, so no observation reports any; a running fingerprint is the report's (the stripped content of the changed files at the branch head), not the bundle's, so the two are never compared; a process the builder leaves in the background counts as a running command until it is older than the tool time limit; and an ended job's observation reports no check running.
+
+In a [Codex session](build-job.md#a-codex-session) such a process counts only while the shell that started it runs, because only the leader of its own session counts there.
 
 Two stop timings are known gaps that touch only the label or the logged status: an unrelated `SIGKILL` that reaches the session leader between the trap's `live_leader` check and its group kill, while a child still holds the group, is recorded as `no_progress`; and when `SIGUSR1` interrupts the wait and the trap's kill fails, a session that then exits with 127 is logged as 138, with no cause recorded.
 

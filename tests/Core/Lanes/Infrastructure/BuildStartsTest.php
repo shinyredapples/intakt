@@ -8,7 +8,6 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\BuildStart;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Domain\WeeklyStarts;
@@ -130,8 +129,7 @@ final class BuildStartsTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
     }
 
     private function utc(string $moment): DateTimeImmutable

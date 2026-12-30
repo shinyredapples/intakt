@@ -10,17 +10,25 @@ final readonly class PendingReviewerEnd
     private function __construct(
         public ReviewerEnd $end,
         public string $reason,
+        private ?string $cause = null,
     ) {
     }
 
-    public static function failed(string $failure): self
+    // With a key-safe cause where there is one, because a failure that is only a class name does not say what went wrong.
+    public static function failed(string $failure, ?string $cause = null): self
     {
-        return new self(ReviewerEnd::Failed, $failure);
+        return new self(ReviewerEnd::Failed, $failure, $cause);
     }
 
     public static function blocked(string $reason): self
     {
         return new self(ReviewerEnd::Blocked, $reason);
+    }
+
+    // Not set at all on a stamp that a worker of the earlier release queued, because unserialize() skips the constructor.
+    public function cause(): ?string
+    {
+        return $this->cause ?? null;
     }
 
     public function isBlocked(): bool

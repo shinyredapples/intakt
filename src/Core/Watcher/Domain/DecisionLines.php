@@ -9,7 +9,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 
-// What the ledger lines of one pull request say of the decisions its heads show and of the questions asked about them. In append order, because a head's approval counts for a decision only from the head its first question named on.
+// What the ledger lines of one pull request say of the decisions its heads show, of the questions asked about them and of the owner's answers. In append order, because a head's approval counts for a decision only from the head its first question named on.
 final readonly class DecisionLines
 {
     /**
@@ -62,7 +62,12 @@ final readonly class DecisionLines
         return [] !== $decisions && array_all($decisions, $this->isAsked(...));
     }
 
-    // The head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone.
+    public function answersOn(string $head): OwnerDecisionLines
+    {
+        return new OwnerDecisionLines(array_values(array_filter($this->lines, fn (RecordedEvent $line): bool => $head === $this->headOf($line))));
+    }
+
+    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw, and landing asks for an approval of the head itself.
     /**
      * @return list<string>
      */
@@ -76,36 +81,29 @@ final readonly class DecisionLines
 
         $named = $this->headOf($question);
 
-        return array_values(array_filter($this->headsKeeping($decision), fn (string $head): bool => $head === $named || $this->firstReadingOf($head, $decision) > $from));
+        return array_values(array_filter(
+            $this->headsEverShowing($decision),
+            fn (string $head): bool => in_array($decision, $this->shownAt($head) ?? [], true) && ($head === $named || $this->firstReadingOf($head, $decision) > $from),
+        ));
     }
 
-    // Beside the heads that keep the decision every head the owner sent back before Intakt could read it, because what it showed is unknown and an older approval must not carry past it.
+    // The heads whose send-back or void ends an older approval of the decision: every head that ever showed it, and every head Intakt never read, because what that one showed is unknown and an older approval must not carry past it.
     /**
      * @return list<string>
      */
-    public function headsWhoseSendBackCounts(string $decision): array
+    public function headsThatEndApprovals(string $decision): array
     {
-        $unread = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->sendsBack($line) && !$this->readingOf($this->headOf($line)) instanceof RecordedEvent);
+        $unread = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->endsApprovals($line) && !$this->readingOf($this->headOf($line)) instanceof RecordedEvent);
 
-        return array_values(array_unique([...$this->headsKeeping($decision), ...array_map($this->headOf(...), $unread)]));
+        return array_values(array_unique([...$this->headsEverShowing($decision), ...array_map($this->headOf(...), $unread)]));
     }
 
     public function isSentBackAfterItsQuestion(string $decision): bool
     {
         $from = $this->postedAt($decision);
-        $heads = $this->headsWhoseSendBackCounts($decision);
+        $heads = $this->headsThatEndApprovals($decision);
 
-        return null !== $from && array_any($this->lines, fn (RecordedEvent $line, int $position): bool => $position > $from && $this->sendsBack($line) && in_array($this->headOf($line), $heads, true));
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function headsKeeping(string $decision): array
-    {
-        $showing = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && in_array($decision, $this->shownIn($line), true));
-
-        return array_values(array_unique(array_map($this->headOf(...), $showing)));
+        return null !== $from && array_any($this->lines, fn (RecordedEvent $line, int $position): bool => $position > $from && LedgerEventKind::OwnerSentBackHead === $line->event->kind && in_array($this->headOf($line), $heads, true));
     }
 
     private function questionAbout(string $decision): ?RecordedEvent
@@ -123,6 +121,16 @@ final readonly class DecisionLines
             : array_find_key($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
     }
 
+    /**
+     * @return list<string>
+     */
+    private function headsEverShowing(string $decision): array
+    {
+        $showing = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && in_array($decision, $this->shownIn($line), true));
+
+        return array_values(array_unique(array_map($this->headOf(...), $showing)));
+    }
+
     private function readingOf(string $head): ?RecordedEvent
     {
         return array_last(array_filter($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && $head === $this->headOf($line)));
@@ -133,9 +141,9 @@ final readonly class DecisionLines
         return LedgerEventKind::OwnerDecisionsShown === $line->event->kind;
     }
 
-    private function sendsBack(RecordedEvent $line): bool
+    private function endsApprovals(RecordedEvent $line): bool
     {
-        return LedgerEventKind::OwnerSentBackHead === $line->event->kind;
+        return in_array($line->event->kind, [LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided], true);
     }
 
     private function headOf(RecordedEvent $line): string

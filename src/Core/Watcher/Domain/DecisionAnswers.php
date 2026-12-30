@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Domain;
 
-use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -12,12 +12,8 @@ use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 // What the owner's answers on the other heads of a pull request say of one head, because heads that show the same decision share its answer.
 final readonly class DecisionAnswers
 {
-    /**
-     * @param Closure(string): ?OwnerHeadDecision $standingOn
-     */
     public function __construct(
         private DecisionLines $decisions,
-        private Closure $standingOn,
     ) {
     }
 
@@ -33,13 +29,13 @@ final readonly class DecisionAnswers
         return array_all($shown, $this->isApproved(...)) ? ProtectedAskState::Approved : ProtectedAskState::Open;
     }
 
-    // Whether a send-back newer than the head's own approval is the newest answer on a decision it shows, because a still newer approval elsewhere lifts that send-back here as it does on a fresh head. False for an older release's approval, because it names no time to compare.
-    public function sendBackSince(string $head, ?OwnerHeadDecision $approval): bool
+    // Whether the head's own approval no longer counts for a decision it shows, as it would not on a fresh head: a newer send-back is the newest answer on the decision, or a void covers the approval, and no still newer approval elsewhere lifts either. False for an older release's approval, because it names no time to compare.
+    public function endApprovalOf(string $head, ?OwnerHeadDecision $approval): bool
     {
         return $approval instanceof OwnerHeadDecision && array_any($this->decisions->shownAt($head) ?? [], function (string $decision) use ($approval): bool {
             $newest = $this->newestOn($decision);
 
-            return OwnerDecisionKind::Changes === $newest?->kind && $newest->overrides($approval);
+            return OwnerDecisionKind::Approval !== $newest?->kind && (true === $newest?->overrides($approval) || $approval->isVoidedBy($this->voidedUntil($decision)));
         });
     }
 
@@ -56,19 +52,28 @@ final readonly class DecisionAnswers
     private function newestOn(string $decision): ?OwnerHeadDecision
     {
         $approvable = $this->decisions->headsWhoseApprovalCarries($decision);
-        $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable), $this->decisions->headsWhoseSendBackCounts($decision)));
+        $until = $this->voidedUntil($decision);
+        $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable, $until), $this->decisions->headsThatEndApprovals($decision)));
 
         return array_reduce($answers, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $answer): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $answer->overrides($newest) ? $answer : $newest);
     }
 
-    // A send-back from every head that keeps the decision or may keep it, because it needs no question to count; an approval only from the heads whose approval carries.
+    // The latest void on any head that shares the decision, because the dismissed review may have been the send-back that replaced an approval given on another of them. A void is no answer itself, because a send-back is asked about again and a withdrawn approval is not.
+    private function voidedUntil(string $decision): ?DateTimeImmutable
+    {
+        $moments = array_filter(array_map(fn (string $head): ?DateTimeImmutable => $this->decisions->answersOn($head)->approvalsVoidedUntil(), $this->decisions->headsThatEndApprovals($decision)));
+
+        return [] === $moments ? null : max($moments);
+    }
+
+    // An approval only from the heads whose approval carries. From every other head that showed the decision or may have shown it the newest send-back, also under a later approval of that head, because that approval counts for the head alone and the send-back had ended the older ones.
     /**
      * @param list<string> $approvable
      */
-    private function countingOn(string $head, array $approvable): ?OwnerHeadDecision
+    private function countingOn(string $head, array $approvable, ?DateTimeImmutable $until): ?OwnerHeadDecision
     {
-        $standing = ($this->standingOn)($head);
+        $answers = $this->decisions->answersOn($head);
 
-        return OwnerDecisionKind::Changes === $standing?->kind || in_array($head, $approvable, true) ? $standing : null;
+        return in_array($head, $approvable, true) ? $answers->standing($until) : $answers->newestSendBack();
     }
 }

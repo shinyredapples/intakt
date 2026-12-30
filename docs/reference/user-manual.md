@@ -1250,6 +1250,8 @@ It writes each file under a new name beside it and renames it into place, so a h
 
 Intakt writes its warnings and errors to the service output (the journal, or `docker logs`). `INTAKT_LOG_LEVEL` sets the lowest level written: `debug`, `info`, `notice`, `warning` (the default, set in `.env`), `error`, `critical`, `alert` or `emergency`, in lower case. Any other value, an empty one included, stops Intakt at start with "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of" and these levels; the message leaves the value out, so a key set there by mistake is not printed. The log is one JSON line per record, redacted as below at every level: `time`, `level`, `message` and `context`. The context names the item a failure belongs to (for example `reviewer`, `round`, `call`, `project` or `account`), and a failure carries the exception's `class`, `message`, the `at` line and the `trace` (the file, line and function of each call, never the values passed to it), with the earlier exception it wraps under `previous`. Before a line is written, the credentials Intakt holds, whether set in the environment or in Symfony secrets (`APP_SECRET`, `MERCURE_JWT_SECRET`, `MCP_OWNER_TOKEN`, `GITHUB_APP_PRIVATE_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_COMPATIBLE_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `HF_TOKEN`, and the same names with an account name appended, such as `ANTHROPIC_API_KEY_TEAM`), the userinfo of a URL (`https://user:pass@host` is written `https://[redacted]@host`), the values of authorization and cookie headers, and secret-shaped strings are replaced with `[redacted]`. A held credential is found with or without its leading and trailing spaces or newlines, so a value saved with a newline at its end is still replaced where a line quotes it without that newline. This applies to context names too; when two names end up the same, the later one gets a number (`[redacted] 2`), so no value is lost from the line.
 
+When a reviewer in a container shows `failed with an unexpected error`, look for the line `The container engine failed the review job of <project>`: its `reason` says what Docker or the job's proxy did ([Job images](#job-images)).
+
 ## Finding the slowest tests
 
 When the `tests` gate of `bin/check` runs, its line also lists the ten slowest test files under `slowest`, slowest first, each with its `file` and its `seconds` (the times of all its tests added up, over all test passes, including the run of the `serial` tests). For example:
@@ -1843,7 +1845,7 @@ With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes t
 
 `resets_at` is the first moment the account can start again: a window's reset or the expiry of an override that lowered its ceiling. For a window at its ceiling whose reading names no reset, its reset is the reading's time plus the window's length. It is `null` only when no reading gives an end.
 
-A build start writes one such row, also when every account is left out and no job starts. A build that [reaches a limit](#a-build-at-a-limit) writes another for its next account, with the limited one in `left_out` and its reset. When Intakt could not save that account's pause, or the pause is already over, the row does not name it, unless it is at a ceiling; with no other account there is then no row.
+A build start writes one such row, also when every account is left out and no job starts. A build that [reaches a limit](#a-build-at-a-limit) writes another for each account it tries next, with the limited one in `left_out` and its reset. When Intakt could not save that account's pause, or the pause is already over, the row does not name it, unless it is at a ceiling; with no other account there is then no row.
 
 A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
@@ -1975,11 +1977,13 @@ When a provider stops a reviewer's answer at the limit, Intakt runs that reviewe
 
 An account serves **Developer** when a project's build routing can pick its provider: for the default tier, for the strong tier that a sensitive path, a confirmed escalation or a setback routes to, and for each tier a `model:` label can name. A tier the project maps no model to adds no role, and the project's other tiers keep theirs.
 
-It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles. A Developer provider other than `claude_code` is marked `(the build runtime cannot run it)`, because the build runs on the Claude Code CLI alone. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
+It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles.
+
+A Developer provider other than `claude_code` or `codex` is marked `(the build runtime cannot run it)`, because a build runs on the CLI of one of these two. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
 
 After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
 
-After a build reached a limit, this line lists the limited account as `cooling-down`, or at its ceiling when that ends later, so its reset counts for the earliest one. It can be missing here only when Intakt could not save its pause, or the pause was already over.
+After a build reached a limit, this line lists the limited account as `cooling-down`, or at its ceiling when that ends later, so its reset counts for the earliest one. When a build moved to the other company, the line stands under the provider it moved to. The limited account can be missing here only when Intakt could not save its pause, or the pause was already over.
 
 After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call or build that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
 
@@ -2540,7 +2544,11 @@ With `--change=<change>` (a branch, or a pull-request address such as `https://g
 
 After a P1 came back a third time, both commands fail with "the task is handed over to the Maintainer and no build starts". A review only started on a newer head does not lift it; a finished review without that P1 on a head first seen after the handed-over round, does ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
 
-To choose the model of a build and record it, run `php bin/console intakt:build:model <project> <task> <attempt> [--label=...] [--path=...] [--setback=...]` (the attempt starts at 1). It applies the same rules, prints the tier, the reason, the provider and the model the project maps that tier to, and writes one `model_chosen` event to the ledger (`php bin/console intakt:ledger:events` shows it). It calls no model. An empty project or task, a project or task that is not valid UTF-8 and an attempt below 1 fail with a message and record nothing. A build runs the Claude Code CLI, so if the project maps the chosen tier to any other provider, the command fails and records nothing. If the ledger cannot record the event, the command fails and the choice does not count. A build never picks its own model: only the rules, your labels, the paths, the earlier round's setback and the change's escalation outcome decide.
+To choose the model of a build and record it, run `php bin/console intakt:build:model <project> <task> <attempt> [--label=...] [--path=...] [--setback=...]` (the attempt starts at 1). It applies the same rules, prints the tier, the reason, the provider and the model the project maps that tier to, and writes one `model_chosen` event to the ledger (`php bin/console intakt:ledger:events` shows it). It calls no model.
+
+An empty project or task, a project or task that is not valid UTF-8 and an attempt below 1 fail with a message and record nothing. A build runs the CLI of `claude_code` or `codex`, so if the project maps the chosen tier to any other provider, the command fails and records nothing. If the ledger cannot record the event, the command fails and the choice does not count.
+
+A build never picks its own model: only the rules, your labels, the paths, the earlier round's setback and the change's escalation outcome decide.
 
 ### Showing the queue of tasks
 
@@ -2654,7 +2662,7 @@ The test environment appends `_test` to the database name, so tests against `int
 
 When that check fails, the CI run fails rather than skipping them, and a full push run on main runs them. A push whose commit already passed as the head of a pull request into main skips them, and the nightly full run on main (or the next direct push or release commit) catches what the filter misses. SQLite runs on every change.
 
-Each engine's log, in its own `persistence (<engine>)` job, ends with one line after the PHPUnit summary, such as `Schema rebuild time in EmptyDatabase::rowsIn(): 83.214 s over 412 rebuilds.`: the time that engine's tests spent dropping and creating the schema in `EmptyDatabase::rowsIn()`, measured with a monotonic timer. It does not include the schema resets that migration tests run themselves. SQLite runs print no such line.
+Each engine's log, in its own `persistence (<engine>, <part>)` job (PostgreSQL's tests are split over two), ends with one line after the PHPUnit summary, such as `Schema rebuild time in EmptyDatabase::rowsIn(): 83.214 s over 412 rebuilds.`: the time that engine's tests spent dropping and creating the schema in `EmptyDatabase::rowsIn()`, measured with a monotonic timer. It does not include the schema resets that migration tests run themselves. SQLite runs print no such line.
 
 Stored events cannot be changed or removed. Intakt refuses to update or delete one with a `LedgerEventsAreAppendOnly` error, and on SQLite the same migration adds database triggers that abort any `UPDATE` or `DELETE` on the table, and any insert that would replace a stored event (for example `INSERT OR REPLACE` with the position or id of an existing event), even from another tool. On other database engines only the refusal inside Intakt applies.
 
@@ -2829,6 +2837,13 @@ The job signs in with the login of the account it runs on, and of no other accou
 Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code or Codex reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
 
 With a container engine set, a Claude Code or Codex reviewer of a project without an image, or whose job fails, is recorded as failed.
+
+When Docker itself failed the job, for example because the job's proxy did not get ready within 30 seconds, the review says only `failed with an unexpected error`. The cause is in two places, with the job's login replaced by `[redacted]`:
+
+- [The log](#the-log) has a warning, `The container engine failed the review job of <project>: <reason>`, which also names the reviewer.
+- `php bin/console intakt:ledger:events` shows the same `reason` beside the `failure` in the reviewer's `reviewer_failed` event and in the `usage_recorded` event that ends its call.
+
+For example: `The egress proxy intakt-egress-review-<id> did not get ready, because it was still starting after 30 seconds; the job was not started.` When Docker then refused to remove a container too, the reason goes on with ` Then: ` and that refusal. When the network was out right after, the reviewer waits instead of failing, so there is no `reviewer_failed` event; the other two still hold the reason.
 
 A job that runs out of time or memory, or whose tool exits with an error, fails its reviewer at once with a short fixed reason, also while the network is out, and is not tried again. A rate limit or a quota that ends a job counts the same, because waiting for a cooled-down account applies only to reviewers inside Intakt for now.
 
@@ -3040,7 +3055,7 @@ Intakt can also keep how much of its account's week each build used: the weekly 
 
 A build keeps no share, rather than a zero, when one of the two readings is missing or more than 30 minutes old, or when the week reset in between. The share counts everything the account did between the two readings, also work beside the build.
 
-The forecast and the typical build together give the pool's expiring room, which can lift [the in-flight limit](#the-in-flight-limit). For each enabled Claude Code account, the only kind builds run on, Intakt divides the forecast by the account's own typical build, then adds the results up: 65% of a week left at 10% a build is room for 6.5 builds.
+The forecast and the typical build together give the pool's expiring room, which can lift [the in-flight limit](#the-in-flight-limit). Codex accounts do not count, because their room takes no build of a Claude Code tier. For each enabled Claude Code account, Intakt divides the forecast by the account's own typical build, then adds the results up: 65% of a week left at 10% a build is room for 6.5 builds.
 
 An account without a forecast, without a kept share, or whose typical build used nothing adds nothing. When no account adds anything, the room is unknown, not zero.
 
@@ -3777,13 +3792,17 @@ Routine are also a constraint update; an updated package at its release tag from
 
 Everything else needs you: another vendor's package (transitive ones too), a removed package, a commit that is not the upstream tag, a change to Composer's own settings (`scripts`, `config`, `repositories`, `autoload`, minimum stability and the like), and a change that cannot be read (a lock or manifest file that is not valid, a commit the mirror lacks, a shallow mirror, a git call that fails or times out).
 
-Looking up a tag reaches GitHub, one short try each; when one fails, the command says the change needs you, while the watcher asks you nothing and reads the head again on its next pass.
+Looking up a tag reaches GitHub, one short try each; when one fails, the command says the change needs you, while the watcher asks you nothing and reads the head again after ten minutes.
 
 The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0.
 
 Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way.
 
-On a pull request handed to Intakt such a change is asked about on the first head that shows it, and it does not land without your approval.
+Intakt looks up each tag once, for at most 10 seconds, and all tags of a change for at most 30 seconds together. After the first lookup that fails it tries no other, so run the command again when GitHub answers.
+
+When the reason says that the lookups before a tag took too long, the update holds more packages than fit into the 30 seconds. Running the command again seldom helps then: decide the change yourself, or split it into smaller updates. The comparisons with main have a limit of 60 seconds, which only a very unusual history reaches.
+
+The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0. Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way. Holding the change for your approval is not built yet.
 
 ## Intakt's GitHub App
 
@@ -4079,13 +4098,19 @@ Right before the build job, after the mirror and the clone, Intakt checks the fo
 
 Nothing posts the question to the issue yet. A complete bug task's Developer prompt tells the Developer to write the failing regression test first, commit it on its own and only then fix the bug; a bug that no test can reproduce belongs in an issue without the `bug` label, which keeps the usual Evidence rules, because a labeled head with no new test fails the pre-push check.
 
-The build job signs in with your Claude subscription. It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), with several the one [ranked first](#more-than-one-account-of-a-provider). That login stays in the job's [proxy](#job-containers); the job itself gets no key or token, only a random pass for that proxy, which ends with the job.
+On a `claude_code` tier, the build job signs in with your Claude subscription (a `codex` tier follows below). It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), with several the one [ranked first](#more-than-one-account-of-a-provider). That login stays in the job's [proxy](#job-containers); the job itself gets no key or token, only a random pass for that proxy, which ends with the job.
 
-So the commands the model runs in the job cannot read the login. They can still use the account through the proxy while the job runs, for the two kinds of request a session needs ([the login gateway](../architecture/job-containers.md#the-login-gateway)). `intakt:build:rework` and the build lane sign in the same way. No real login has been tried yet, so do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
+So the commands the model runs in the job cannot read the login. They can still use the account through the proxy while the job runs, for the kinds of request a session needs ([the login gateway](../architecture/job-containers.md#the-login-gateway)). `intakt:build:rework` and the build lane sign in the same way. No real login has been tried yet, so do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
 With no such account, or with every one cooling down or at a ceiling, the build job step fails. For both of the latter it prints `Every account of provider "claude_code" is cooling down.`, or `Every key of provider "claude_code" was rejected.` while each one is paused for a rejected login; `intakt:team` shows why each account was left out and until when.
 
-The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
+The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` or `codex` provider.
+
+A `codex` tier signs in with one of your Codex logins in the same protected way and never starts on a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job.
+
+A Codex build reports its usage and progress like a Claude build. At a usage limit another account goes on with it in the same way ([below](#a-build-at-a-limit)).
+
+The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
 A valid question without the job's login parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
 
@@ -4096,6 +4121,14 @@ A question that breaks the question rule fails the step. So does one that holds 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
 <a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. It is never the account that just reached its limit, also when Intakt could not save that account's pause.
+
+The next account can belong to the other company: Intakt ranks your Claude and Codex accounts together and does not prefer the company the build started on. So a Claude build can move to Codex while another Claude account is free, when the Codex account's room refills sooner.
+
+It takes only a provider your project maps to the task's tier or a stronger one. When a provider has several of these tiers, the build runs the model of the cheapest one. So a build on `strong` never goes on with a provider mapped only to `light`. After another limit, the choice starts from the task's own tier again.
+
+When the build moves to the other company, the task records it. The run's `build_job` line in the ledger (`php bin/console intakt:ledger:events`) has `model_changes`: the provider, model and tier before and after each move, in order. A move between accounts of one company adds nothing.
+
+An account whose login does not work right now, such as a Codex login that cannot be refreshed, is passed over for the next one. Intakt logs why.
 
 `intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
 
@@ -4115,9 +4148,15 @@ In that case the note says that the commits were handed back, that their push is
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
 
+When a Codex login is rejected, Intakt first refreshes it and runs an unfinished build once more on the same account, because the login may only have expired. It pauses and reports the account only when the refresh is refused or the fresh login is rejected too.
+
+Before that second run, Intakt checks what the first one committed and pushes it signed to the branch, and the second run goes on from there. If the second run then fails, the commits stay and the failure says so: `the vendor rejected the login the build ran on and its commits are pushed, then the session with the refreshed login ended with: <reason>`.
+
+When the commits do not pass the check or cannot be pushed, no second run starts and the failure says why.
+
 After a rejected login Intakt tries no other account in that run, also when the account had just taken over from one at its limit.
 
-If the build then fails and the run had already pushed commits, the failure says so: `the build stopped at a usage limit of the account it ran on and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: the build made no commit on the task's branch`. The commits stay on the branch, and the next run goes on from them.
+If the build then fails and the run had already pushed commits at a usage limit, the failure says so: `the build stopped at a usage limit of the account it ran on and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: the build made no commit on the task's branch`. The commits stay on the branch, and the next run goes on from them.
 
 A build can send Claude several requests at once, and the answers can arrive out of order. A reached limit or a rejected login counts until Claude answers a request that the build sent after it. A late answer to an earlier request does not clear it.
 
@@ -4415,7 +4454,7 @@ The reason for the setting, measured on Developers that ran without such limits:
 
 Intakt also gives the build session a tool time limit: one command the Developer runs (its `bin/check --fast`, for example) may run up to 1500 seconds (25 minutes) inside its own tool call. This is the time limit of the Claude Code command-line tool's Bash tool, not the session's watchdog (the 3000 seconds above): a command that runs past it does not end the session, but it no longer finishes inside the call that started it (in the measurement above, such commands went to the background). The build job sets both `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` to that limit in milliseconds when it starts the session, so the Developer gets that limit by default for a command and as the most one command may ask for. It exports them as environment variables and also passes them to the command-line tool as command-line settings (`--settings` with both values in its `env`), because Claude Code applies the `env` of the project's own `.claude/settings.json` and `.claude/settings.local.json` after it starts, and command-line settings rank above those files: a project cannot raise the limit that way, so the Developer cannot ask for more. To change it, set `intakt.build.tool_time_limit_seconds` under `parameters:` in `config/services.yaml` (a whole number of seconds, at least 1 and below the session's 3000 seconds) and run `php bin/console cache:clear`; any other value, including one that is not a whole number such as `true`, stops a build before its job starts, with a message that names the rule. The reason is the same measurement as above: with three Developers on 12 processors one `bin/check --fast` took 7 to 9 minutes, close to or past the tool's 10-minute default. Checks past it went to the background, and the Developers then polled for them: over 12 builds they waited 146 minutes on their own checks and 15 minutes on the model.
 
-<a id="the-build-limits"></a>Five build limits are set under `parameters:` in `config/services.yaml`. Intakt looks at a running build every 30 seconds: a build over its allowance that shows no progress for the idle limit is stopped. Its session ends, and the commits it made are kept and handed back as after a cut. `build.log` says `claude stopped by the orchestrator, its commits are kept`, and the `build_job` ledger line names the cause.
+<a id="the-build-limits"></a>Five build limits are set under `parameters:` in `config/services.yaml`. Intakt looks at a running build every 30 seconds: a build over its allowance that shows no progress for the idle limit is stopped. Its session ends, and the commits it made are kept and handed back as after a cut. `build.log` says `claude stopped by the orchestrator, its commits are kept` (`codex` for a Codex build), and the `build_job` ledger line names the cause.
 
 A running build shows progress when a commit changes content (spaces, blank lines and where a line breaks do not count, a line moved to another place does) and while a command the Developer started runs, a long check or test run included. A process it left in the background stops counting once it is older than the tool time limit.
 
@@ -4445,13 +4484,15 @@ Intakt checks them when its container is built, so after a change run `php bin/c
 
 <a id="what-a-build-spent"></a>After each build job, Intakt reads the tokens the session spent from the job's `usage.log`. The Claude Code tool writes each message as the session runs into a stream that stays in the job's work area, tool results included; the job keeps only the id and usage of each message from it, with the image's `awk`, and writes them into the file it hands back while the session runs.
 
-So a job stopped at its deadline has still handed back what it spent until then. After a session it survives, the job writes that file again from the stream. So `build.log`, which the console shows the end of when a build fails, holds only the tool's errors and the job's own lines, never a tool result.
+The Codex tool keeps what each request spent in session files of its own, also in the work area. The job reads them every 10 seconds while the session runs, so a killed job can miss the last seconds.
+
+So a job stopped at its deadline has still handed back what it spent until then. After a session it survives, the job writes that file again from the stream or those files. So `build.log`, which the console shows the end of when a build fails, holds only the tool's errors and the job's own lines, never a tool result.
 
 Intakt adds up the usage of every message (input, output, cache read and cache write tokens), counting each message once by its id, so a session cut at its time limit still counts what it spent. The file is the Developer's to write, so Intakt reads it in a separate process without its own settings or credentials.
 
 It refuses a file over 4 MiB (every count of that build is then lost) or a line over 1 MiB, and stops the reader after 5 seconds or 64 MiB of memory.
 
-The `build_job` ledger line records the counts in its `usage` field, or why there are none: `not_reported` (no message with usage, for example a session that failed before its first answer, or no `usage.log` because the image has no `awk` in its system folders or the stream could not be filtered), `malformed`, `too_large`, `line_too_long` or `reader_failed`.
+The `build_job` ledger line records the counts in its `usage` field, or why there are none: `not_reported` (no message with usage, for example a session that failed before its first answer, or no `usage.log` because the image has no `awk` in its system folders or the stream or session files could not be filtered), `malformed`, `too_large`, `line_too_long` or `reader_failed`.
 
 For the per-task totals, Intakt can add up the task's earlier build jobs from the ledger: the token counts in the `usage` of their `build_job` lines, and the time between the moments Intakt itself wrote each job's `clone` and `build_job` lines, never a time from the job's own files. An earlier job without those moments counts as one full session (3000 seconds); a run whose clone failed counts nothing. A build reads these sums when it starts.
 

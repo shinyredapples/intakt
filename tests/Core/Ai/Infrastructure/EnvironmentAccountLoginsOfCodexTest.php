@@ -31,6 +31,7 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
@@ -220,6 +221,6 @@ final class EnvironmentAccountLoginsOfCodexTest extends TestCase
         $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard(new ReadingsInMemory($this->clock), $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), new PicksInMemory(), $this->clock);
         $codexLogins = new CodexLogins($this->root, new CodexTokenRefresh($this->tokenEndpoint, $this->clock), new LockFactory(new InMemoryStore()));
 
-        return new EnvironmentAccountLogins([], $this->cooldowns, $ranking, $this->clock, $enabled, $codexLogins);
+        return new EnvironmentAccountLogins([], $this->cooldowns, $ranking, $this->clock, $enabled, $codexLogins, new NullLogger());
     }
 }

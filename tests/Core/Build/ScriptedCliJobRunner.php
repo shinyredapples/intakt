@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobInput;
+use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
@@ -22,11 +24,12 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// Runs the build job's own command on this machine with a scripted `claude` first on its path, and the job's own proxy beside it, so it needs no container engine.
+// Runs the build job's own command on this machine with a scripted `claude` or `codex` first on its path, and the job's own proxy beside it, so it needs no container engine; it looks at the running job's output as ContainerJobRunner does.
 final readonly class ScriptedCliJobRunner implements JobRunner
 {
     private const string PROXY_IN_THE_JOB = 'http://egress-proxy:3128';
     private const string GATEWAY_IN_THE_JOB = 'http://egress-proxy:3129';
+    private const int NANOSECONDS_BETWEEN_LOOKS = 500_000_000;
 
     public function __construct(
         private ScriptedJobRunner $scripted,
@@ -42,11 +45,13 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             return $this->scripted->run($spec, $watcher);
         }
 
-        $claude = $this->cli.'/claude';
+        // Read from the last argument, because the script is told which CLI to start there and nothing for Claude Code.
+        $name = Provider::Codex->value === array_last([...$spec->command]) ? 'codex' : 'claude';
+        $script = $this->cli.'/'.$name;
 
         // Because the path search passes over a CLI it cannot name or start, and an installed one runs outside any container.
-        if (!str_starts_with($claude, '/') || str_contains($claude, ':') || !is_file($claude) || !is_executable($claude) || !str_starts_with((string) file_get_contents($claude), "#!/bin/sh\n")) {
-            throw new LogicException('BUILD_JOB_CLI names no usable claude.');
+        if (!str_starts_with($script, '/') || str_contains($script, ':') || !is_file($script) || !is_executable($script) || !str_starts_with((string) file_get_contents($script), "#!/bin/sh\n")) {
+            throw new LogicException(sprintf('BUILD_JOB_CLI names no usable %s.', $name));
         }
 
         $files = new Filesystem();
@@ -57,7 +62,9 @@ final readonly class ScriptedCliJobRunner implements JobRunner
 
         try {
             $script = new Process($this->onThisMachine($spec, $proxy), $this->cli.'/work', $this->environment(), timeout: 120);
-            $ended = new JobEnd(JobCause::Exited, $script->run());
+            $script->start();
+            $this->watch($script, $spec, $watcher);
+            $ended = new JobEnd(JobCause::Exited, $script->wait());
             $files->dumpFile($this->cli.'/vendor-requests', implode("\n", $proxy->requests()));
             $files->dumpFile($this->cli.'/proxy-output', $proxy->output());
             $log = $proxy->standardOutput();
@@ -104,7 +111,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
         return $environment;
     }
 
-    // A mounted input's path becomes its host path and the gateway its local address, because nothing is mounted and no container has a name here.
+    // A mounted input's path becomes its host path and the gateway its local address, because nothing is mounted and no container has a name here; the progress report comes every second, because a test would otherwise wait ten for the first one that shows a step.
     /**
      * @return list<string>
      */
@@ -112,7 +119,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
     {
         $local = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
 
-        return array_map(static fn (string $argument): string => self::GATEWAY_IN_THE_JOB === $argument ? $proxy->address() : $local[$argument] ?? $argument, [...$spec->command]);
+        return array_map(static fn (string $argument): string => self::GATEWAY_IN_THE_JOB === $argument ? $proxy->address() : $local[$argument] ?? str_replace("\n            sleep 10\n        done\n", "\n            sleep 1\n        done\n", $argument), [...$spec->command]);
     }
 
     // Only what a job container sets, because any other variable would pass for one the job was given; its proxy is a closed port, so only a request that goes past it to the gateway arrives.
@@ -129,5 +136,40 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             'INTAKT_JOB_OUTPUT' => $this->cli.'/output',
             'PATH' => $this->cli.':'.getenv('PATH'),
         ];
+    }
+
+    // Ends with the first signal, because the script then ends by itself and one stop is all a test needs.
+    private function watch(Process $script, JobSpec $spec, ?JobWatcher $watcher): void
+    {
+        $lookedAt = hrtime(true);
+
+        while ($script->isRunning()) {
+            $script->checkTimeout();
+            usleep(20_000);
+
+            if (!$watcher instanceof JobWatcher || hrtime(true) - $lookedAt < self::NANOSECONDS_BETWEEN_LOOKS) {
+                continue;
+            }
+
+            $lookedAt = hrtime(true);
+
+            if ($this->asks($watcher, $spec)) {
+                $script->signal(SIGUSR1);
+                $watcher->signalled();
+
+                return;
+            }
+        }
+    }
+
+    private function asks(JobWatcher $watcher, JobSpec $spec): bool
+    {
+        try {
+            $soFar = new JobOutputDirectories($this->cli)->read($this->cli.'/output', $spec->optionalOutput);
+        } catch (JobOutputRefused) {
+            return $watcher->shouldWindDownSeeingNothing();
+        }
+
+        return $watcher->shouldWindDown($soFar);
     }
 }

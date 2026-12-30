@@ -38,6 +38,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(EnvironmentAccountLogins::class)]
@@ -629,7 +630,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
      */
     private function logins(?AccountCooldowns $cooldowns = null, array $tokens = self::TOKENS, ?AccountRanking $ranking = null): EnvironmentAccountLogins
     {
-        return new EnvironmentAccountLogins($tokens, $cooldowns ?? $this->cooldowns, $ranking ?? $this->measuredRanking(), $this->clock, self::createStub(EnabledAccounts::class), EnvironmentAccountLoginsOfCodexTest::withoutCodexLogins($this->clock));
+        return new EnvironmentAccountLogins($tokens, $cooldowns ?? $this->cooldowns, $ranking ?? $this->measuredRanking(), $this->clock, self::createStub(EnabledAccounts::class), EnvironmentAccountLoginsOfCodexTest::withoutCodexLogins($this->clock), new NullLogger());
     }
 
     private function inSeconds(int $seconds): ?DateTimeImmutable

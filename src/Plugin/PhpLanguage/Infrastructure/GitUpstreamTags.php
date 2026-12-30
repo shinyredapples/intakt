@@ -24,9 +24,6 @@ final readonly class GitUpstreamTags implements UpstreamTags
     // Asked for too, because git lists the commit an annotated tag points to only under this suffix.
     private const string PEELED = '^{}';
 
-    // One attempt of this length, because the watcher's pass waits for the answer and makes the decision again when a lookup failed; NetworkGit's retries would hold every other pull request for minutes.
-    private const int TIMEOUT_SECONDS = 10;
-
     // An empty folder of Intakt's own, because git's repository discovery could read a stray repository in or above the shared temp folder.
     public function __construct(
         private HardenedGit $hardened,
@@ -36,13 +33,14 @@ final readonly class GitUpstreamTags implements UpstreamTags
     ) {
     }
 
-    public function commitOf(string $repositoryUrl, string $tag): ?string
+    public function commitOf(string $repositoryUrl, string $tag, float $seconds): ?string
     {
         $ref = 'refs/tags/'.$tag;
 
+        // One attempt, because the watcher's pass waits for the answer; NetworkGit's retries would hold every other pull request for minutes.
         try {
             new Filesystem()->mkdir($this->directory);
-            $output = $this->network->runOnce($this->hardened->callOutsideRepositories($this->directory, self::NO_REPOSITORY, 'ls-remote', $repositoryUrl, $ref, $ref.self::PEELED), self::TIMEOUT_SECONDS);
+            $output = $this->network->runOnce($this->hardened->callOutsideRepositories($this->directory, self::NO_REPOSITORY, 'ls-remote', $repositoryUrl, $ref, $ref.self::PEELED), $seconds);
         } catch (IOExceptionInterface|NetworkGitFailed|RepositoryAttributesRefused|ProcessSignaledException|ProcessTimedOutException $failed) {
             throw UpstreamTagNotRead::because($failed->getMessage());
         }

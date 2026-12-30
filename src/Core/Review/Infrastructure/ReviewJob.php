@@ -43,6 +43,7 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
+use Throwable;
 
 final readonly class ReviewJob
 {
@@ -127,7 +128,7 @@ final readonly class ReviewJob
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes, $gateway), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress, heldLogin: $request->heldLogin());
             $startedAt = $this->clock->now();
-            $result = $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $startedAt->modify(sprintf('+%d seconds', $request->seconds)), $this->clock));
+            $result = $this->ranJob($request, $spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $startedAt->modify(sprintf('+%d seconds', $request->seconds)), $this->clock));
 
             return $this->answerOf($request, $result, $startedAt);
         } finally {
@@ -312,14 +313,43 @@ final readonly class ReviewJob
         };
     }
 
-    private function ranJob(JobSpec $spec, ?JobWatcher $watcher): ?JobResult
+    // The spec is sensitive too, because its egress and its command line hold the gateway's pass, which a trace with arguments would show.
+    private function ranJob(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobSpec $spec, ?JobWatcher $watcher): ?JobResult
     {
         try {
             return $this->jobs->run($spec, $watcher);
         } catch (JobOutputRefused) {
             // No result, because the job wrote what the runner refuses to read.
             return null;
+        } catch (DockerEngineFailed $failed) {
+            throw $this->loggedWithoutTheLogin($request, $spec, $failed);
         }
+    }
+
+    // Here, because only the job knows its login and its gateway's pass, and the usage row and the round's row are both written from what it throws; every other secret shape too, because the engine's words end up in the ledger, which no publication redacts later.
+    private function loggedWithoutTheLogin(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobSpec $spec, #[SensitiveParameter] DockerEngineFailed $failed): DockerEngineFailed
+    {
+        $reasons = array_map(static fn (string $message): string => $request->withoutAnySecret($message, (string) $spec->egress->login?->pass), $this->engineMessagesOf($failed));
+        $keySafe = $failed->withKeySafeReason(implode(' Then: ', $reasons));
+        new ReviewJobWarnings($this->logger)->ofAFailedEngine($request, $keySafe);
+
+        return $keySafe;
+    }
+
+    // The first failure first, because a container the engine then refuses to remove replaces it with that refusal and keeps it only as the previous one; another class is left out, because nobody vouches for its words.
+    /**
+     * @return non-empty-list<string>
+     */
+    private function engineMessagesOf(#[SensitiveParameter] DockerEngineFailed $failed): array
+    {
+        $messages = [$failed->getMessage()];
+        for ($earlier = $failed->getPrevious(); $earlier instanceof Throwable; $earlier = $earlier->getPrevious()) {
+            if ($earlier instanceof DockerEngineFailed) {
+                array_unshift($messages, $earlier->getMessage());
+            }
+        }
+
+        return $messages;
     }
 
     private function answerOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result, DateTimeImmutable $startedAt): ReviewJobAnswer

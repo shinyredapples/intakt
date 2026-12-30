@@ -62,7 +62,7 @@ Since #4609, `publishVerdict()` also takes `openFindings`, an optional non-blank
 
 It sends the body-only `PATCH` only when the text changes. The section is recognized only by its start marker `<!-- intakt-open-findings -->` and its end marker `<!-- /intakt-open-findings -->`, each on a line of its own and outside a fenced code block (backticks or tildes) and outside a multi-line HTML comment or `<pre>`, `<script>`, `<style>` or `<textarea>` block, with the end marker after the last start marker before it.
 
-Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`. The [review cycle](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) and [boot](boot-step.md#the-published-boot-hand-over) hand-overs, further callers of `publishVerdict()`, use it. `Never` posts no status: `EarlyOwnerAsks`, one more caller, uses it for a question about an owner decision, whose comment `askedDecision` marks by the decision instead of the head.
+Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`. The [review cycle](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) and [boot](boot-step.md#the-published-boot-hand-over) hand-overs, further callers of `publishVerdict()`, use it. `Never` posts no status: it is for a question about an owner decision, whose comment `askedDecision` marks by the decision instead of the head (issue #6245; nothing asks one yet).
 
 Since #6087 `PublishVerdictHandler` uses it for two verdicts without a comment: the corrected status of [a head without a request at the end](handed-to-intakt.md#intakts-review-counts), and the `error` in place of a text that holds a secret. For such a verdict, `GitHubForge` asks `PublishedStatuses` under the verdict lock, after the comment markers and before the pull request's state, and skips the status `POST` when the head already shows it.
 
@@ -76,7 +76,7 @@ An answer whose head is missing or no full commit hash is no sign of a move: it 
 
 `PublishedAnswers::arePublished()` (implemented by `GitHubPublishedAnswers`, through the same `PostedComments` and `PublishedStatuses` reads the publication makes) answers whether the comment and the status are shown without writing, so the watcher's catch-up schedules nothing for a head that shows both ([Lanes](lanes.md#catching-up-a-missing-publication)).
 
-`PublishedAnswers::headAskedAbout()` reads which head the posted question about an owner decision names, from the heading of the comment of this App that ends with the question's marker. It is null when none is posted, when the heading was edited away and without a GitHub App. `EarlyOwnerAsks` records the question with that head.
+`PublishedAnswers::headAskedAbout()` reads which head the posted question about an owner decision names, from the heading of the comment of this App that ends with the question's marker. It is null when none is posted, when the heading was edited away and without a GitHub App.
 
 `PublishedStatuses` reads every page of the head's combined status (`/commits/<head>/status`, 100 per page, following the `Link` header, also after a match) and counts only a row with context `intakt/review` and the same state and description. Comments and status are decided apart: a delivery cut off after the comment posts only the status.
 
@@ -662,6 +662,8 @@ An answer about another `head.sha` than the one asked about fails with `GitHub h
 It answers true only when the pull request's `base.ref` is its repository's `default_branch`, because `mergeable` speaks of the pull request's own base; an answer without either fails the read, and so does a `null` `mergeable` whatever the base. A change outside the project's repository is `ChangeNotFound`, with nothing sent.
 
 `HeadConflicts::mergesIntoMain()` (issue #6087) makes the same read before the owner is asked about a head. It answers true only for a pull request into the `default_branch` that GitHub says merges, so for another base both methods answer false.
+
+`HeadBases::newestMainIn()` (issue #6243) names the newest commit of main an open pull request's exact head holds: the `merge_base_commit` of GitHub's comparison of the `default_branch` with that head. A comparison that names no commit id there is a `ForgeReadFailed`. `GitHubPullRequestBranches` implements it after the same read of the pull request and with the same failures.
 
 Like the branch listing it takes no `BudgetReserve` slot, so it never competes with the watcher's listing.
 

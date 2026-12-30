@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedDiff;
 use Intakt\Core\Git\Domain\ChangedPath;
 use Intakt\Core\Git\Domain\ChangeNotRead;
+use Intakt\Core\Git\Domain\ComparedHead;
 use Intakt\Core\Git\Domain\ProtectedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\CommitNameRefused;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ProtectedDiff::class)]
 #[UsesClass(ProtectedPaths::class)]
 #[UsesClass(ChangedPath::class)]
+#[UsesClass(ComparedHead::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 final class ListProtectedChangesTest extends TestCase
@@ -442,7 +444,7 @@ final class ListProtectedChangesTest extends TestCase
         $newerMain = $this->repository->commitFile('bin/check', 'two');
         $this->repository->checkout('main');
         $changes = new ListProtectedChanges(new ChangedPaths(new HardenedGit()));
-        $holds = fn (string $commit): bool => $changes->hasOnMain($this->repository->path.'/.git', $commit);
+        $holds = fn (string $commit): bool => $changes->againstMain($this->repository->path.'/.git', $this->base, $commit) instanceof ComparedHead;
         $behind = [$holds($this->base), $holds($newerMain), $holds('dddddddddddddddddddddddddddddddddddddddd')];
         $this->repository->merge('newer-main');
 
@@ -506,7 +508,10 @@ final class ListProtectedChangesTest extends TestCase
         $this->repository->checkout('main');
 
         try {
-            return new ListProtectedChanges(new ChangedPaths(new HardenedGit()))->diffOf($this->repository->path.'/.git', $head, new ProtectedPaths(['bin/check', 'config/gates/', '.github']));
+            $changes = new ListProtectedChanges(new ChangedPaths(new HardenedGit()));
+            $compared = $changes->againstMain($this->repository->path.'/.git', $head, $this->base) ?? self::fail('Main holds its own first commit.');
+
+            return $changes->diffOf($compared, new ProtectedPaths(['bin/check', 'config/gates/', '.github']));
         } finally {
             $this->repository->checkout($branch);
         }

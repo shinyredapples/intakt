@@ -26,6 +26,7 @@ final readonly class RevisionFiles
      * @param list<string> $paths
      *
      * @throws ChangeNotRead
+     * @throws DependencyFileNotRegular
      * @throws RepositoryAttributesRefused
      */
     public function at(string $repository, string $revision, array $paths): DependencyFiles
@@ -44,6 +45,7 @@ final readonly class RevisionFiles
 
     /**
      * @throws ChangeNotRead
+     * @throws DependencyFileNotRegular
      * @throws RepositoryAttributesRefused
      */
     private function objectOf(string $repository, string $revision, string $path): ?string
@@ -57,7 +59,7 @@ final readonly class RevisionFiles
         [$mode, , $object] = explode(' ', explode("\t", $entry, 2)[0]) + ['', '', ''];
 
         if (!in_array($mode, self::REGULAR_FILES, true)) {
-            throw ChangeNotRead::because(sprintf('%s at %s is not a regular file', $path, $revision));
+            throw DependencyFileNotRegular::at($path, $revision);
         }
 
         return $object;
