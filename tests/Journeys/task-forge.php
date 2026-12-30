@@ -14,9 +14,8 @@ use Intakt\Tests\Core\Build\LocalRemotePush;
 use Intakt\Tests\Journeys\Support\ScriptedGitHub;
 use Intakt\Tests\Journeys\Support\TaskForge;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ReferenceConfigurator;
 use Symfony\Component\HttpClient\MockHttpClient;
-
-use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 // Read while the container is built, because the stand-ins replace services for one journey's container and every other test container must keep its own.
 return static function (ContainerConfigurator $container): void {
@@ -35,12 +34,12 @@ return static function (ContainerConfigurator $container): void {
 
     $services = $container->services();
     $services->set(TaskForge::class)->args([$directory]);
-    $services->set(ScriptedGitHub::class)->args([service(TaskForge::class), service('clock')]);
+    $services->set(ScriptedGitHub::class)->args([new ReferenceConfigurator(TaskForge::class), new ReferenceConfigurator('clock')]);
     // Under every client, so no request of the journey's processes leaves the machine, whichever client sends it.
-    $services->set('intakt.test.journey_github', MockHttpClient::class)->decorate('http_client.transport')->args([service(ScriptedGitHub::class)]);
+    $services->set('intakt.test.journey_github', MockHttpClient::class)->decorate('http_client.transport')->args([new ReferenceConfigurator(ScriptedGitHub::class)]);
 
-    $services->set(LocalRemoteCheckout::class)->decorate(GitBuildCheckout::class)->args([service('.inner'), $directory.'/remote.git']);
-    $services->set(LocalRemotePush::class)->decorate(PushBranch::class)->args([service('.inner'), $directory.'/remote.git']);
+    $services->set(LocalRemoteCheckout::class)->decorate(GitBuildCheckout::class)->args([new ReferenceConfigurator('.inner'), $directory.'/remote.git']);
+    $services->set(LocalRemotePush::class)->decorate(PushBranch::class)->args([new ReferenceConfigurator('.inner'), $directory.'/remote.git']);
 
     // GitHub's own class again, because the stand-in the other tests use opens nothing on a forge.
     $services->set('intakt.test.journey_change_opening', GitHubChangeOpener::class)->autowire()->decorate(ChangeOpening::class);

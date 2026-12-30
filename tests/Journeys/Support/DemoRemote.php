@@ -9,7 +9,7 @@ use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// Sets up what a real install has around it before a task is picked: the remote with the sample project's main, the orchestrator's key, and what the scripted builder and check hand back.
+// The remote, the orchestrator's key and the scripted jobs' output, because an installed Intakt has a repository, a key and a builder before it picks a task.
 final readonly class DemoRemote
 {
     private const array BUILDER = ['-c', 'user.name=Builder', '-c', 'user.email=builder@example.com', '-c', 'commit.gpgsign=false'];

@@ -35,15 +35,33 @@ final readonly class ScriptedGitHub
         $path = str_starts_with($url, self::API.'/') ? parse_url($url, PHP_URL_PATH) : throw new TransportException('A journey reaches no host, but this was asked for: '.$method.' '.$url);
 
         return match ($method.' '.$path) {
-            // Who the App is and what it may do, which Intakt reads back before it writes anything.
+            // Who the App is and what it may do, because Intakt reads both back before it writes anything.
             'GET /app' => $this->answer(['slug' => self::APP_SLUG]),
             'GET /app/installations/'.self::INSTALLATION => $this->answer(['permissions' => self::PERMISSIONS]),
             'POST /app/installations/'.self::INSTALLATION.'/access_tokens' => $this->answer(['token' => 'journey', 'expires_at' => $this->clock->now()->modify('+1 hour')->format(DATE_ATOM)], 201),
             'GET /installation/repositories' => $this->answer(['total_count' => 1, 'repositories' => [['full_name' => TaskForge::REPOSITORY]]]),
-            'GET '.self::PULLS => $this->answer(array_values(array_filter([$this->forge->pullRequest()]))),
+            'GET '.self::PULLS => $this->answer($this->listedPulls()),
             'POST '.self::PULLS => $this->openedPull($options['body'] ?? null),
             default => throw new LogicException('The scripted forge has no answer to '.$method.' '.$path),
         };
+    }
+
+    /**
+     * @param array<mixed> $answer
+     */
+    private function answer(array $answer, int $status = 200): MockResponse
+    {
+        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR), ['http_code' => $status]);
+    }
+
+    /**
+     * @return list<array<mixed>>
+     */
+    private function listedPulls(): array
+    {
+        $pull = $this->forge->pullRequest();
+
+        return null === $pull ? [] : [$pull];
     }
 
     private function openedPull(mixed $body): MockResponse
@@ -67,13 +85,5 @@ final readonly class ScriptedGitHub
         ]);
 
         return $this->answer(['number' => TaskForge::PULL_REQUEST], 201);
-    }
-
-    /**
-     * @param array<mixed> $answer
-     */
-    private function answer(array $answer, int $status = 200): MockResponse
-    {
-        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR), ['http_code' => $status]);
     }
 }

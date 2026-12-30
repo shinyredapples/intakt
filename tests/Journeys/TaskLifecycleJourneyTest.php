@@ -77,19 +77,54 @@ final class TaskLifecycleJourneyTest extends JourneyTestCase
         $this->restartTheDashboard();
     }
 
-    // What the owner adds to the seeded project before Intakt may pick its tasks.
+    private function forge(): TaskForge
+    {
+        return new TaskForge($this->directory.'/forge');
+    }
+
+    /**
+     * @return array<string,string>
+     */
+    private function environment(): array
+    {
+        $permissions = array_map(static fn (string $name, string $level): string => $name.':'.$level, array_keys(ScriptedGitHub::PERMISSIONS), ScriptedGitHub::PERMISSIONS);
+
+        return [
+            'ANTHROPIC_API_KEY' => self::PLACEHOLDER,
+            'CLAUDE_CODE_OAUTH_TOKEN' => self::PLACEHOLDER,
+            'INTAKT_CONFIG' => $this->configuration(),
+            'INTAKT_JOURNEY_FORGE' => $this->forge()->directory,
+            'BUILD_RECORDING' => $this->forge()->issueRecording(),
+            'BUILD_JOB_OUTPUT' => new DemoRemote($this->forge())->jobOutput(),
+            'GITHUB_APP_ID' => ScriptedGitHub::APP_ID,
+            'GITHUB_APP_INSTALLATION_ID' => ScriptedGitHub::INSTALLATION,
+            'GITHUB_APP_PRIVATE_KEY' => $this->appKey,
+            'GITHUB_APP_PERMISSIONS' => implode(',', $permissions),
+            'GITHUB_APP_REPOSITORIES' => TaskForge::REPOSITORY,
+        ];
+    }
+
+    private function configuration(): string
+    {
+        return $this->directory.'/intakt.yaml';
+    }
+
+    // Added to the seeded project, because Intakt picks and builds tasks only of a project with these sections.
     private function letIntaktBuildTheSampleProject(): void
     {
         $written = Yaml::parseFile($this->configuration());
-        $projects = is_array($written) ? $written['projects'] ?? null : null;
-        $project = is_array($projects) ? $projects[SampleProject::NAME] ?? null : null;
+        self::assertIsArray($written);
+        $projects = $written['projects'] ?? null;
+        self::assertIsArray($projects);
+        $project = $projects[SampleProject::NAME] ?? null;
         self::assertIsArray($project);
-        self::assertIsArray($project['tiers'] ?? null);
+        $tiers = $project['tiers'] ?? null;
+        self::assertIsArray($tiers);
 
         $projects[SampleProject::NAME] = [
             ...$project,
             // A tier no sample reviewer uses, because a build runs only on a subscription CLI and the reviewers keep the seeded models.
-            'tiers' => [...$project['tiers'], 'light' => ['provider' => 'claude_code', 'model' => 'claude-haiku-5-5']],
+            'tiers' => [...$tiers, 'light' => ['provider' => 'claude_code', 'model' => 'claude-haiku-5-5']],
             'build' => ['tier' => 'light'],
             'review_job' => ['image' => 'intakt-job/sample:review'],
             'watch' => ['repository' => $this->forge()->remote(), 'base' => TaskForge::MAIN, 'task' => SampleProject::TASK, 'github' => TaskForge::REPOSITORY],
@@ -146,37 +181,5 @@ final class TaskLifecycleJourneyTest extends JourneyTestCase
         }
 
         return $rows;
-    }
-
-    private function forge(): TaskForge
-    {
-        return new TaskForge($this->directory.'/forge');
-    }
-
-    /**
-     * @return array<string,string>
-     */
-    private function environment(): array
-    {
-        $permissions = array_map(static fn (string $name, string $level): string => $name.':'.$level, array_keys(ScriptedGitHub::PERMISSIONS), ScriptedGitHub::PERMISSIONS);
-
-        return [
-            'ANTHROPIC_API_KEY' => self::PLACEHOLDER,
-            'CLAUDE_CODE_OAUTH_TOKEN' => self::PLACEHOLDER,
-            'INTAKT_CONFIG' => $this->configuration(),
-            'INTAKT_JOURNEY_FORGE' => $this->forge()->directory,
-            'BUILD_RECORDING' => $this->forge()->issueRecording(),
-            'BUILD_JOB_OUTPUT' => new DemoRemote($this->forge())->jobOutput(),
-            'GITHUB_APP_ID' => ScriptedGitHub::APP_ID,
-            'GITHUB_APP_INSTALLATION_ID' => ScriptedGitHub::INSTALLATION,
-            'GITHUB_APP_PRIVATE_KEY' => $this->appKey,
-            'GITHUB_APP_PERMISSIONS' => implode(',', $permissions),
-            'GITHUB_APP_REPOSITORIES' => TaskForge::REPOSITORY,
-        ];
-    }
-
-    private function configuration(): string
-    {
-        return $this->directory.'/intakt.yaml';
     }
 }

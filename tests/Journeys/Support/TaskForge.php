@@ -10,7 +10,7 @@ use Symfony\Component\Process\Process;
 // The scripted forge on disk: the bare remote, the open issue and the pull request, because every step of a journey is a console process of its own and they must all see one forge.
 final readonly class TaskForge
 {
-    // The repository tests/Core/Build/LocalRemote.php lets a test swap for a local one.
+    // This one, because tests/Core/Build/LocalRemote.php swaps no other repository for a local one.
     public const string REPOSITORY = 'acme/alpha';
     public const string MAIN = 'main';
     public const int ISSUE = 1;
@@ -29,7 +29,7 @@ final readonly class TaskForge
         return $this->directory.'/remote.git';
     }
 
-    // In the format tests/Core/Build/RecordedIssues.php reads, which stands for GitHub's listing of the open issues.
+    // In the format tests/Core/Build/RecordedIssues.php reads, because that class stands for GitHub's listing of the open issues.
     public function issueRecording(): string
     {
         return $this->directory.'/open-issues.json';
@@ -60,7 +60,6 @@ final readonly class TaskForge
         $this->keep($this->pullRequestFile(), $pull);
     }
 
-    // Null while nobody opened one.
     /**
      * @return array<mixed>|null
      */

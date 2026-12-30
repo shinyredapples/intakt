@@ -26,23 +26,6 @@ final class ScriptedGitHubTest extends TestCase
 
     private MockHttpClient $github;
 
-    protected function setUp(): void
-    {
-        $directory = sys_get_temp_dir().'/intakt-task-forge-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($directory);
-        $this->sample = new TemporaryRepository();
-        $this->sample->commitFile('a.txt', 'one');
-        $this->forge = new TaskForge($directory);
-        new DemoRemote($this->forge)->createFrom($this->sample->path);
-        $this->github = new MockHttpClient(new ScriptedGitHub($this->forge, new MockClock()));
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->forge->directory);
-        $this->sample->remove();
-    }
-
     public function testAPullRequestOfAPushedBranchIsOpenedAndThenListed(): void
     {
         $before = $this->github->request('GET', self::PULLS)->toArray();
@@ -69,9 +52,28 @@ final class ScriptedGitHubTest extends TestCase
 
     public function testAGitHubRequestNobodyScriptedFailsByItsName(): void
     {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('The scripted forge has no answer to DELETE /repos/acme/alpha/pulls');
+        try {
+            $this->github->request('DELETE', self::PULLS);
+            self::fail('The request nobody scripted was answered.');
+        } catch (LogicException $unscripted) {
+            self::assertSame('The scripted forge has no answer to DELETE /repos/acme/alpha/pulls', $unscripted->getMessage());
+        }
+    }
 
-        $this->github->request('DELETE', self::PULLS);
+    protected function setUp(): void
+    {
+        $directory = sys_get_temp_dir().'/intakt-task-forge-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($directory);
+        $this->sample = new TemporaryRepository();
+        $this->sample->commitFile('a.txt', 'one');
+        $this->forge = new TaskForge($directory);
+        new DemoRemote($this->forge)->createFrom($this->sample->path);
+        $this->github = new MockHttpClient(new ScriptedGitHub($this->forge, new MockClock()));
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->forge->directory);
+        $this->sample->remove();
     }
 }
