@@ -127,13 +127,13 @@ final readonly class WatcherLedger
         }
     }
 
-    // With the forge's time of the decision, because the watcher compares it with a decision it reads later; no round, because the owner decides about the head and not about one review of it.
+    // With the forge's time of the decision and the review an approval was given in, because the watcher compares both with what it reads later; no round, because the owner decides about the head and not about one review of it.
     public function ownerDecided(string $project, OpenChange $change, OwnerHeadDecision $decision): void
     {
         $line = ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'decided_at' => $decision->decidedAt->format(DATE_ATOM)];
 
         match ($decision->kind) {
-            OwnerDecisionKind::Approval => $this->append(LedgerEventKind::OwnerApprovedHead, $line),
+            OwnerDecisionKind::Approval => $this->append(LedgerEventKind::OwnerApprovedHead, $line + (null === $decision->review ? [] : ['review' => $decision->review])),
             OwnerDecisionKind::Changes => $this->append(LedgerEventKind::OwnerSentBackHead, $line + ['note' => $decision->note]),
         };
     }

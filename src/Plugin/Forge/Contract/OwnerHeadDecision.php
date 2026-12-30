@@ -6,13 +6,14 @@ namespace Intakt\Plugin\Forge\Contract;
 
 use DateTimeImmutable;
 
-// What the owner decided about one head, with the forge's own time of it, because only that time orders two decisions a watcher read in different passes. The note is the owner's text as the forge returned it, so it is fenced like any outside text before a model reads it.
+// What the owner decided about one head, with the forge's own time of it, because only that time orders two decisions a watcher read in different passes. The note is the owner's text as the forge returned it, so it is fenced like any outside text before a model reads it. The review is the forge's id of the one it was given in, or null for a comment, because two approvals can share one second.
 final readonly class OwnerHeadDecision
 {
     public function __construct(
         public OwnerDecisionKind $kind,
         public DateTimeImmutable $decidedAt,
         public string $note = '',
+        public ?string $review = null,
     ) {
     }
 

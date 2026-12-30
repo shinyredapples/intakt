@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -17,6 +18,7 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(OwnerDecisionReads::class)]
+#[UsesClass(ListedHead::class)]
 #[UsesClass(OpenChange::class)]
 final class OwnerDecisionReadsTest extends TestCase
 {
@@ -57,6 +59,22 @@ final class OwnerDecisionReadsTest extends TestCase
             $this->reads->isDue('alpha', $this->open(head: 'b')),
             $this->reads->isDue('beta', $this->open()),
         ]);
+    }
+
+    // Because the listed head shows only after its own read which earlier heads share its decision, and an answer on one that joins them was not read yet.
+    public function testAReadOfTheEarlierHeadsIsDueAgainOnceAnotherOneJoinsThem(): void
+    {
+        $earlier = array_map(static fn (string $head): ListedHead => new ListedHead('alpha', 'https://github.com/acme/widget/pull/7', str_repeat($head, 40)), ['b', 'c']);
+        $due = fn (): array => array_map(fn (?array $heads): bool => $this->reads->isDue('alpha', $this->open(), $heads), ['the listed head' => null, 'none' => [], 'one' => [$earlier[0]], 'two' => $earlier]);
+
+        $this->reads->settled('alpha', $this->open(), []);
+        $withNone = $due();
+        $this->reads->settled('alpha', $this->open(), [$earlier[0]]);
+
+        self::assertSame([
+            ['the listed head' => true, 'none' => false, 'one' => true, 'two' => true],
+            ['the listed head' => true, 'none' => false, 'one' => false, 'two' => true],
+        ], [$withNone, $due()]);
     }
 
     protected function setUp(): void

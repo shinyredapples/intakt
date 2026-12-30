@@ -291,6 +291,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
         yield 'a review whose author has no name' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['user' => ['type' => 'User']])];
         yield 'a review of the owner in an unknown state' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('WITHDRAWN', '2026-11-25T09:10:00Z')];
         yield 'a review of the owner without its time' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['submitted_at' => null])];
+        yield 'an approving review without its id' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', '2026-11-25T09:10:00Z', ['id' => null])];
         yield 'a review of the owner whose text is no text' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['body' => 7])];
         yield 'a pull request without its branch' => [static function (RecordedOwnerDecisions $pull): void { $pull->source = ['sha' => self::HEAD]; }];
         yield 'a head repository whose name leads elsewhere' => [static function (RecordedOwnerDecisions $pull): void { $pull->source['repo'] = ['full_name' => 'acme/..']; }];
@@ -357,7 +358,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
         $at = '2026-11-25T09:00:00Z';
         yield 'nothing, because the comment was deleted' => [static function (): void {}, []];
         yield 'an approving review' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $at), ['09:00:00']];
-        yield 'an approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $at, ['commit_id' => null]), ['09:00:00']];
+        yield 'an approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $at, ['commit_id' => null]), ['unplaced review 1']];
         yield 'a dismissed review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('DISMISSED', $at, ['commit_id' => null]), []];
         yield 'another account\'s approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $at, ['commit_id' => null, 'user' => ['login' => RecordedTrust::WRITER, 'type' => 'User']]), []];
         yield 'a dismissed review' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('DISMISSED', $at), []];
@@ -459,6 +460,9 @@ final class GitHubOwnerApprovalsTest extends TestCase
      */
     private function shownIn(NewestOwnerDecision $newest): array
     {
-        return array_map(static fn (DateTimeImmutable $shown): string => $shown->format('H:i:s'), $newest->approvalsShown ?? self::fail('The approvals were read.'));
+        return [
+            ...array_map(static fn (DateTimeImmutable $shown): string => $shown->format('H:i:s'), $newest->approvalsShown ?? self::fail('The approvals were read.')),
+            ...array_map(static fn (OwnerHeadDecision $unplaced): string => 'unplaced review '.$unplaced->review, $newest->unplacedApprovals),
+        ];
     }
 }

@@ -108,7 +108,7 @@ final readonly class OwnerDecisionLines
         };
         $decided = $this->momentIn($line, 'decided_at');
 
-        return null === $kind || !$decided instanceof DateTimeImmutable ? null : new OwnerHeadDecision($kind, $decided, PayloadFields::of($line)->text('note') ?? '');
+        return null === $kind || !$decided instanceof DateTimeImmutable ? null : new OwnerHeadDecision($kind, $decided, PayloadFields::of($line)->text('note') ?? '', PayloadFields::of($line)->text('review'));
     }
 
     private function momentIn(RecordedEvent $line, string $field): ?DateTimeImmutable

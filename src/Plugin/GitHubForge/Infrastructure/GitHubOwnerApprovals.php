@@ -72,7 +72,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
     /**
      * @param non-empty-list<CommitId> $heads
      *
-     * @return array{comments: list<IssueComment>, reviews: array<string, array{decisions: list<OwnerHeadDecision>, dismissed: list<DateTimeImmutable>, unplaced: list<DateTimeImmutable>}>}
+     * @return array{comments: list<IssueComment>, reviews: array<string, array{decisions: list<OwnerHeadDecision>, dismissed: list<DateTimeImmutable>, unplaced: list<OwnerHeadDecision>}>}
      *
      * @throws ChangeNotFound
      * @throws ForgeRateLimited
@@ -101,7 +101,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
     }
 
     /**
-     * @param array{comments: list<IssueComment>, reviews: array<string, array{decisions: list<OwnerHeadDecision>, dismissed: list<DateTimeImmutable>, unplaced: list<DateTimeImmutable>}>} $words
+     * @param array{comments: list<IssueComment>, reviews: array<string, array{decisions: list<OwnerHeadDecision>, dismissed: list<DateTimeImmutable>, unplaced: list<OwnerHeadDecision>}>} $words
      *
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
@@ -116,7 +116,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
         $counting = array_filter($decisions, static fn (OwnerHeadDecision $decision): bool => !$decision->isVoidedBy($voidedUntil));
         $reviewed = array_filter($reviews['decisions'], static fn (OwnerHeadDecision $decision): bool => OwnerDecisionKind::Approval === $decision->kind);
 
-        return new NewestOwnerDecision($this->newestOf($counting), $voidedUntil, [...$approvedAt, ...$reviews['unplaced'], ...array_column($reviewed, 'decidedAt')]);
+        return new NewestOwnerDecision($this->newestOf($counting), $voidedUntil, [...$approvedAt, ...array_column($reviewed, 'decidedAt')], $reviews['unplaced']);
     }
 
     // Only one written after the push, because an approval written before it approved nothing the owner could read there.

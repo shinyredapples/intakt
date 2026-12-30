@@ -87,13 +87,19 @@ final readonly class DecisionLines
         ));
     }
 
-    // Every other head that ever showed a decision of this one the owner was asked about, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed.
+    // Every other head that ever showed a decision of this one the owner was asked about, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed; null when this one was never read although the owner was asked something.
     /**
-     * @return list<string>
+     * @return ?list<string>
      */
-    public function otherHeadsSharing(string $head): array
+    public function otherHeadsSharing(string $head): ?array
     {
-        $asked = array_values(array_filter($this->shownAt($head) ?? [], $this->isAsked(...)));
+        $shown = $this->shownAt($head);
+
+        if (null === $shown && array_any($this->lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerAsked === $line->event->kind)) {
+            return null;
+        }
+
+        $asked = array_values(array_filter($shown ?? [], $this->isAsked(...)));
 
         return array_values(array_diff(array_unique(array_merge(...array_map($this->headsEverShowing(...), $asked))), [$head]));
     }

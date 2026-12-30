@@ -88,7 +88,8 @@ final readonly class StatusMirrors
     {
         $decision = $this->recordOwnerDecisionOf($project, $change);
         $question = $this->askAboutDecisionsOf($project, $change);
-        $earlier = $this->recordEarlierAnswersOf($project, $change);
+        // Not after a failed question step, because the earlier heads it could not show would pass as read; the next pass reads them.
+        $earlier = $question instanceof Throwable ? null : $this->recordEarlierAnswersOf($project, $change);
         $label = $this->reconcileLabelOf($project, $change);
         $recovery = $this->recoverHandOverOf($project, $change);
         $size = $this->recoverSizeHandOverOf($project, $change);

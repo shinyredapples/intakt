@@ -62,7 +62,8 @@ final readonly class OwnerApprovedHeads
     {
         $earlier = $this->heads->otherHeadsSharingItsDecisions(new ListedHead($project, $change->id->value, $change->head->hash));
 
-        if (!$this->reads->isDue($project, $change, $earlier)) {
+        // Not while the listed head is unread although the owner was asked on another one, because no earlier head is then known to share its decisions.
+        if (null === $earlier || !$this->reads->isDue($project, $change, $earlier)) {
             return false;
         }
 
@@ -158,7 +159,7 @@ final readonly class OwnerApprovedHeads
 
         if (!$recorded instanceof OwnerHeadDecision || $decision->overrides($recorded)) {
             // Redacted before it is stored, because the ledger is never rewritten and the note is whatever the owner pasted.
-            $this->ledger->ownerDecided($project, $change, new OwnerHeadDecision($decision->kind, $decision->decidedAt, $this->redactor->redact($decision->note)));
+            $this->ledger->ownerDecided($project, $change, new OwnerHeadDecision($decision->kind, $decision->decidedAt, $this->redactor->redact($decision->note), $decision->review));
         }
     }
 
