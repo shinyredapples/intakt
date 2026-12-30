@@ -35,7 +35,7 @@ final readonly class UntouchedAfterApproval
         return $since instanceof ScopedReReview && Decision::Approve === $since->earlier->verdict;
     }
 
-    // A repeat keeps the severity its open finding has, and a finding that names no line is not shown to be on untouched code, so both keep theirs. Only the lines the delta adds count as touched, because a hunk's context lines are approved code that only stands next to the change.
+    // A repeat keeps the severity its earlier finding has, open or closed, and a finding that names no line is not shown to be on untouched code, so both keep theirs. Only the lines the delta adds count as touched, because a hunk's context lines are approved code that only stands next to the change.
     /**
      * @param list<array{string, int}> $added
      */

@@ -13,15 +13,18 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadDefaults;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
+use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
 use Intakt\Core\Review\Contract\ReviewerFailed;
+use Intakt\Core\Review\Contract\ReviewerFindingsRecorded;
 use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\ReviewStarted;
@@ -31,6 +34,7 @@ use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundTokens;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -99,6 +103,18 @@ final readonly class RoundLedgerReading implements RoundCosts
         }
 
         return array_filter($latest);
+    }
+
+    // In the order of the reviewer's verdict, because that is how the round recorded them; none for a round that is not complete or was completed before these rows were written. Without the severities, because one outside the enum must not hide the ids.
+    public function reportedIdsOf(RoundReviewer $reviewer): FindingIds
+    {
+        $id = $reviewer->id()->toRfc4122();
+        $rows = array_map(
+            fn (RecordedEvent $recorded): ?ReviewerFindingsRecorded => $this->payloads->ofWithout($recorded, ReviewerFindingsRecorded::class, new PayloadDefaults(severities: null)),
+            iterator_to_array($this->ledger->readOfKindsMentioning(new Mentions($id), LedgerEventKind::ReviewerFindingsRecorded), false),
+        );
+
+        return array_find($rows, static fn (?ReviewerFindingsRecorded $row): bool => $id === $row?->reviewer)->findings ?? new FindingIds();
     }
 
     // Null for a round whose start was recorded before the quorum was, so its outcome cannot be decided.

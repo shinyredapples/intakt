@@ -17,7 +17,11 @@ The role name `technical_writer` is refused for a reviewer of the panel or of a 
 
 ### What it is given
 
-`ReviewWithReviewerHandler` cuts the diff to the docs pages (`Infrastructure\DocsPartOfDiff`, which keeps a file section when any path in its header is a page) and starts a `ReviewerConversation` in the `Docs` lane. `ReviewerPrompt` then uses `TECHNICAL_WRITER_INSTRUCTIONS` through `PromptAssembly::systemWithRole()`, fences the task, the docs part and the open findings on docs pages (`openFor()`; `OpenFindingIds` refuses an answer naming any other id) like any reviewer input and adds no project memory notes, also when the project memory has notes on the pages. The handler also refuses, as an unreadable verdict that stores nothing, any finding (new or repeat) that has no file or names a file outside `DocsPages`, so the writer never records a finding on code nor moves an open one there. Intakt's own failure verdicts (`Verdict::isIntakts()`, for example no tools or cut input) skip these checks and keep their reason. The tools are the reviewers' read-only toolbox at the head; none writes. Retries keep the lane.
+`ReviewWithReviewerHandler` cuts the diff to the docs pages (`Infrastructure\DocsPartOfDiff`, which keeps a file section when any path in its header is a page) and starts a `ReviewerConversation` in the `Docs` lane. `ReviewerPrompt` then uses `TECHNICAL_WRITER_INSTRUCTIONS` through `PromptAssembly::systemWithRole()`, fences the task, the docs part and the open findings on docs pages like any reviewer input. It adds no project memory notes, also when the project memory has notes on the pages.
+
+`OpenFindingIds` refuses an answer that resolves or repeats anything but an open or closed finding on docs pages.
+
+The handler also refuses, as an unreadable verdict that stores nothing, any finding (new or repeat) that has no file or names a file outside `DocsPages`, so the writer never records a finding on code nor moves an open one there. Intakt's own failure verdicts (`Verdict::isIntakts()`, for example no tools or cut input) skip these checks and keep their reason. The tools are the reviewers' read-only toolbox at the head; none writes. Retries keep the lane.
 
 ### How its vote counts
 
@@ -29,8 +33,8 @@ A finding whose requirement starts with `Proposal:` is made a P3 that only the o
 
 `Contract\DecidedFindings` and `DecidedFindingsTest` are the names in the code since #4458 renamed the verdict step's contract types.
 
-A repeat of an open finding that `proposesToOwner()` is accepted, with or without the `Proposal:` marker, and is recorded with that finding's severity, `fixable_by` and requirement (`Finding::withRoutingOf()`, after the goalpost rule). This applies in every lane, because Code reviewers are shown the writer's open proposals too, so dropping the marker or naming the builder never puts an owner's proposal on the act list.
+A repeat of an open or closed finding that `proposesToOwner()` is accepted, with or without the `Proposal:` marker, and is recorded with that finding's severity, `fixable_by` and requirement (`Finding::withRoutingOf()`, after the goalpost rule). This applies in every lane, because Code reviewers are shown the writer's open proposals too, so dropping the marker or naming the builder never puts an owner's proposal on the act list.
 
-A writer's repeat that names a proposal for any other open finding is refused as unreadable, because the goalpost rule would give it the open finding's blocking severity. Filing proposals as tasks waits for the follow-up inbox.
+A writer's repeat that names a proposal for any other finding, open or closed, is refused as unreadable, because the goalpost rule would give it that finding's blocking severity. Filing proposals as tasks waits for the follow-up inbox.
 
 Tests: `TechnicalWriterTriggerTest`, `DocsPagesTest`, `SummarySectionTest`, `LocalChangeDescriptionTest`, `ConfiguredPanelsTest`, `PanelConfigurationTest`, `DocsPartOfDiffTest`, `ReviewerPromptDocsLaneTest`, `TechnicalWriterLaneTest`, `ChangeDecisionTest`, `OwnerProposalsTest`, `DecidedFindingsTest`, `HashedReviewPromptsTest` (the reviewer prompt hash covers `TECHNICAL_WRITER_INSTRUCTIONS` too).

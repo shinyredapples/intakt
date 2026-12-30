@@ -61,7 +61,7 @@ final readonly class ScopedFindings
         return array_values(array_map(static fn (Finding $finding): string => $finding->id, $moved));
     }
 
-    // The open P3 claims the scope held at P3 when the ledger first recorded them and no longer holds now, worked out from the rounds stored before this one, because the ledger keeps only the lowered severity and a P3 a reviewer gave by itself must keep it.
+    // The P3 claims the scope held at P3 when the ledger first recorded them and no longer holds now, worked out from the rounds stored before this one, because the ledger keeps only the lowered severity and a P3 a reviewer gave by itself must keep it. Closed ones too, because a repeat opens a closed finding again and the lowered severity must not come back with it.
     /**
      * @param list<TrackedFinding>          $recorded
      * @param array<int, ChangeUnderReview> $earlier
@@ -71,8 +71,7 @@ final readonly class ScopedFindings
     public function backInScope(ChangeUnderReview $change, array $recorded, array $earlier): array
     {
         $previous = $this->previousOf($earlier);
-        $ended = array_filter($recorded, fn (TrackedFinding $tracked): bool => $tracked->isOpen()
-            && Severity::P3 === $tracked->latest->severity
+        $ended = array_filter($recorded, fn (TrackedFinding $tracked): bool => Severity::P3 === $tracked->latest->severity
             && null !== $this->claims->keyOf($tracked->latest)
             && !$this->staysOutOfScope($tracked->latest, $change, $previous)
             && $this->wasLoweredWhenFirstRecorded($tracked, $recorded, $earlier));
@@ -83,7 +82,7 @@ final readonly class ScopedFindings
     // A P3, never dropped, because the claim stays a follow-up for the successor; before the read and cut-input guards and before the verdict is stored, so the guards, the panel and the ledger count the same severities. A re-review after the reviewer's own approval is lowered here too, for the same reason.
     public function counted(ReviewBrief $brief, Verdict $answer, GoalpostRule $goalposts): Verdict
     {
-        return $this->untouched->applyTo($brief, $this->lowered($brief, $goalposts->applyToVerdict($brief->round, $this->restored($brief, $answer), $brief->open)));
+        return $this->untouched->applyTo($brief, $this->lowered($brief, $goalposts->applyToVerdict($brief->round, $this->restored($brief, $answer), $brief->earlier())));
     }
 
     // Only while the successors equal the ones the previous round's decisions named, when it named any, because a decision that names another issue is a changed boundary (decision 2 of #4991); a previous round that named none lets the decision added since hold.
@@ -134,14 +133,14 @@ final readonly class ScopedFindings
         return in_array($this->claims->keyOf($tracked->latest), $this->keysOf($this->outOfScope($earlier[$first], array_values($before), $this->previousOf($earlier, $first))), true);
     }
 
-    // An open repeat the scope once held at P3 starts again under a new id at the reviewer's severity once the scope ended, because the goalpost rule and the ledger keep an open finding's first severity. Only an open finding of the brief's backInScope, so a claim a reviewer graded P3 by itself still keeps it.
+    // A repeat of a claim the scope once held at P3 starts again under a new id at the reviewer's severity once the scope ended, because the goalpost rule and the ledger keep a finding's first severity. Only a finding of the brief's backInScope, so a claim a reviewer graded P3 by itself still keeps it.
     private function restored(ReviewBrief $brief, Verdict $answer): Verdict
     {
-        $open = array_intersect_key($this->openById($brief), array_column(array_map(static fn (Finding $finding): array => [$finding->id, true], $brief->backInScope), 1, 0));
+        $earlier = array_intersect_key($this->earlierById($brief), array_column(array_map(static fn (Finding $finding): array => [$finding->id, true], $brief->backInScope), 1, 0));
         $ended = array_filter($answer->findings, fn (Finding $finding): bool => Severity::P3 !== $finding->severity
-            && $this->repeatsOpenClaim($finding, $open, $this->keysOf($open)));
+            && $this->repeatsEarlierClaim($finding, $earlier, $this->keysOf($earlier)));
 
-        return $this->startedAgain($answer, array_map(static fn (Finding $finding): string => $finding->id, $ended));
+        return $this->startedAgain($brief, $answer, array_map(static fn (Finding $finding): string => $finding->id, $ended));
     }
 
     private function lowered(ReviewBrief $brief, Verdict $verdict): Verdict
@@ -152,21 +151,21 @@ final readonly class ScopedFindings
             return $verdict;
         }
 
-        $open = $this->openById($brief);
-        $moved = fn (Finding $finding): bool => $finding->repeat && isset($open[$finding->id]) ? $this->repeatsOpenClaim($finding, $open, $claims) : in_array($this->claims->keyOf($finding), $claims, true);
+        $earlier = $this->earlierById($brief);
+        $moved = fn (Finding $finding): bool => $finding->repeat && isset($earlier[$finding->id]) ? $this->repeatsEarlierClaim($finding, $earlier, $claims) : in_array($this->claims->keyOf($finding), $claims, true);
         $lowered = $verdict->withFindings(array_map(static fn (Finding $finding): Finding => $moved($finding) ? $finding->withSeverity(Severity::P3) : $finding, $verdict->findings));
-        // Only an open finding stored at a blocking severity, because one already held at P3 counts as a follow-up under its own id.
-        $repeats = array_filter($verdict->findings, static fn (Finding $finding): bool => $finding->repeat && isset($open[$finding->id]) && Severity::P3 !== $open[$finding->id]->severity && $moved($finding));
+        // Only a finding stored at a blocking severity, because one already held at P3 counts as a follow-up under its own id.
+        $repeats = array_filter($verdict->findings, static fn (Finding $finding): bool => $finding->repeat && isset($earlier[$finding->id]) && Severity::P3 !== $earlier[$finding->id]->severity && $moved($finding));
 
-        return $this->startedAgain($lowered, array_map(static fn (Finding $finding): string => $finding->id, $repeats));
+        return $this->startedAgain($brief, $lowered, array_map(static fn (Finding $finding): string => $finding->id, $repeats));
     }
 
     /**
      * @return array<string, Finding>
      */
-    private function openById(ReviewBrief $brief): array
+    private function earlierById(ReviewBrief $brief): array
     {
-        return array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $brief->open), 1, 0);
+        return array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $brief->earlier()), 1, 0);
     }
 
     /**
@@ -179,37 +178,38 @@ final readonly class ScopedFindings
         return array_values(array_filter(array_map($this->claims->keyOf(...), $findings), static fn (?string $claim): bool => null !== $claim));
     }
 
-    // Only under the same claim as the open finding of that id, because a reviewer that repeats an open defect's id with a moved claim's words must not close the defect.
+    // Only under the same claim as the earlier finding of that id, because a reviewer that repeats a defect's id with a moved claim's words must not close the defect.
     /**
-     * @param array<string, Finding> $open
+     * @param array<string, Finding> $earlier
      * @param list<string>           $claims
      */
-    private function repeatsOpenClaim(Finding $finding, array $open, array $claims): bool
+    private function repeatsEarlierClaim(Finding $finding, array $earlier, array $claims): bool
     {
         $key = $this->claims->keyOf($finding);
 
         return $finding->repeat
-            && isset($open[$finding->id])
+            && isset($earlier[$finding->id])
             && null !== $key
-            && $key === $this->claims->keyOf($open[$finding->id])
+            && $key === $this->claims->keyOf($earlier[$finding->id])
             && in_array($key, $claims, true);
     }
 
-    // Resolved and started again as a new finding, because the ledger keeps the severity an open finding was first stored with, and the counted vote reads the ledger's. Not an id the verdict also resolves, so the id check still refuses the contradiction.
+    // Resolved and started again as a new finding, because the ledger keeps the severity a finding was first stored with, and the counted vote reads the ledger's; a closed one is only started again, because it needs no resolution. Not an id the verdict also resolves, so the id check still refuses the contradiction.
     /**
      * @param array<string> $ids
      */
-    private function startedAgain(Verdict $verdict, array $ids): Verdict
+    private function startedAgain(ReviewBrief $brief, Verdict $verdict, array $ids): Verdict
     {
         $resolved = array_map(static fn (ResolvedFinding $finding): string => $finding->id, $verdict->resolved);
-        $closed = array_values(array_unique(array_diff($ids, $resolved)));
+        $restarted = array_values(array_unique(array_diff($ids, $resolved)));
 
-        if ([] === $closed) {
+        if ([] === $restarted) {
             return $verdict;
         }
 
-        $findings = array_map(static fn (Finding $finding): Finding => $finding->repeat && in_array($finding->id, $closed, true) ? $finding->asNewFinding() : $finding, $verdict->findings);
+        $findings = array_map(static fn (Finding $finding): Finding => $finding->repeat && in_array($finding->id, $restarted, true) ? $finding->asNewFinding() : $finding, $verdict->findings);
+        $open = array_map(static fn (Finding $finding): string => $finding->id, $brief->open);
 
-        return $verdict->withFindings($findings)->withResolved([...$verdict->resolved, ...array_map(static fn (string $id): ResolvedFinding => new ResolvedFinding($id), $closed)]);
+        return $verdict->withFindings($findings)->withResolved([...$verdict->resolved, ...array_map(static fn (string $id): ResolvedFinding => new ResolvedFinding($id), array_values(array_intersect($restarted, $open)))]);
     }
 }

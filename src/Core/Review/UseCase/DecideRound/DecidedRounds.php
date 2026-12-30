@@ -210,8 +210,9 @@ final readonly class DecidedRounds
     // Counted once, with the judgement, and recorded with it, so every reader of the round counts the same votes and the same open P2s.
     private function votesOf(ReviewRound $round, DecidedFindings $judged): CountedVotes
     {
-        $shown = array_map(static fn (Finding $finding): string => $finding->id, $this->findings->openFor($round));
-        $counted = new CountedVote($this->findings->reportedIn($round), $shown, $judged);
+        // Closed findings too, because a repeat opens one again under its id, so the vote of every reviewer that repeats it must find it there.
+        $earlier = array_map(static fn (TrackedFinding $tracked): string => $tracked->id, $this->findings->recordedBefore($round));
+        $counted = new CountedVote($this->findings->reportedIn($round), $earlier, $judged);
         $votes = [];
         $codeVerdicts = [];
         $otherReviewers = [];

@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Mcp\Contract;
 
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\ResolvedFinding;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -25,9 +28,13 @@ final class RoundVerdictsAnswerTest extends KernelTestCase
         $kernel = self::bootKernel();
         self::assertInstanceOf(Kernel::class, $kernel);
         $fixture = new RoundFixture(self::getContainer());
+        // An earlier round, because a verdict may resolve only an id the change's ledger gave.
+        $fixture->start(1);
+        $finding = new Finding('x1', Severity::P1, 'src/Cart.php', 2, null, 'The discount is lost.', FixableBy::Developer, false, 'Storytelling', null);
+        $fixture->deliver($fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$finding], [], [])]));
         $round = $fixture->start(2);
         $verdict = new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], [new FollowUpNote('Cover an empty cart.')]);
-        foreach ($fixture->bus->messages as $message) {
+        foreach (array_slice($fixture->bus->messages, 1) as $message) {
             $fixture->deliver($message, new VerdictPerRole(['Look at part 1.' => $verdict]));
         }
 
