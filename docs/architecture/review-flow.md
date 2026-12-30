@@ -1409,7 +1409,9 @@ Heads that show the same owner decision share its answer, so a void on one of th
 
 A dismissed review there voids approvals as above. An approval recorded before the read that GitHub no longer shows, because its comment was deleted or edited, is void too, up to its own time ([how it is told apart](forge-contract.md#owner-decisions-are-read-per-head)). The later head then waits again, with no second request. While the head stays the listed one, a watcher pass does not notice a deleted comment.
 
-Landing does not wait for a pass. For a head whose dependency change the owner decides, `OwnerApprovedHeads::isDependencyChangeApprovedNow()` (`Watcher\Contract\OwnerAnswers`, issue #6295) reads the head itself and the same earlier heads at once, past the read marks, and records by the same rules. It holds the same lock from choosing those heads until it has decided, so a pass with something to record meanwhile leaves it to the next one. It compares the head's own approval with the forge too, so one deleted there is void ([Merge](merge.md#a-dependency-change-the-owner-decides)).
+Landing does not wait for a pass. For a head whose dependency change the owner decides, `OwnerApprovedHeads::isDependencyChangeApprovedNow()` (`Watcher\Contract\OwnerAnswers`, issue #6295) reads the head itself and the same earlier heads at once, past the read marks, and records by the same rules. It holds the same lock from choosing those heads until it has decided, so a pass with something to record meanwhile leaves it to the next one.
+
+It compares the head's own approval with the forge too, so one deleted there is void ([Merge](merge.md#a-dependency-change-the-owner-decides)).
 
 The pull request counts as [read](forge-contract.md#what-the-watcher-last-read) only after both reads. It stays unread while the listed head's own decisions were never read although the owner was asked something, for example after a failed question step or a busy lock, because nobody then knows which earlier heads share them. `otherHeadsSharingItsDecisions()` answers null then, from the same ledger read as the list, so a reading another pass records meanwhile counts from the next pass.
 

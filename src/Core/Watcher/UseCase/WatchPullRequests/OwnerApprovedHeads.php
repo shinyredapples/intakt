@@ -149,6 +149,11 @@ final readonly class OwnerApprovedHeads implements OwnerAnswers
         }
     }
 
+    private function listed(string $project, OpenChange $change): ListedHead
+    {
+        return new ListedHead($project, $change->id->value, $change->head->hash);
+    }
+
     /**
      * @param array<string, NewestOwnerDecision> $answers
      */
@@ -186,10 +191,5 @@ final readonly class OwnerApprovedHeads implements OwnerAnswers
             // Redacted before it is stored, because the ledger is never rewritten and the note is whatever the owner pasted.
             $this->ledger->ownerDecided($project, $change, new OwnerHeadDecision($decision->kind, $decision->decidedAt, $this->redactor->redact($decision->note), $decision->review));
         }
-    }
-
-    private function listed(string $project, OpenChange $change): ListedHead
-    {
-        return new ListedHead($project, $change->id->value, $change->head->hash);
     }
 }
