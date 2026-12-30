@@ -14,6 +14,7 @@ use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
 use Intakt\Core\Build\Infrastructure\RecordedSplitUmbrellas;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BuildCheckout;
+use Intakt\Core\Git\Contract\DecisionHeads;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\LandingPaths;
 use Intakt\Core\Git\Contract\MainConflicts;
@@ -96,6 +97,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\HeadBases;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
@@ -307,7 +309,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     {
         $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $due = $this->dueCatchUp($round, 'role-1', $this->reviewerIds()[0]);
-        $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
+        $this->handAsRead(self::PULL);
         $this->dieAfterThePush($this->rig->queued[0]);
         $this->pushANewHead();
         $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), []));
@@ -359,7 +361,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     {
         $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $this->main = $this->git->commitOn('main', 'src/Security/Login.php', "<?php\n\nreturn 2;\n");
-        $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
+        $this->handAsRead(self::PULL);
         self::assertNotNull($this->rig->deliver($this->rig->queued[0]));
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
 
@@ -412,7 +414,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     {
         $this->migrateTheInstall();
         $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
-        $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
+        $this->handAsRead(self::PULL);
         $job = $this->rig->queued[0];
         $this->dieAfterThePush($job);
         self::assertSame([$this->head, ['catch_up_owed']], [$this->git->tipOf('main'), $this->catchUpHistory()]);
@@ -432,7 +434,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $refusing = new KindRefusingLedger($this->fixture->ledger());
         $refusing->refused = LedgerEventKind::CatchUpDue;
         $this->rig->catchUps = $this->catchUpsOver($refusing, $this->landingPaths(), $this->routing());
-        $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
+        $this->handAsRead(self::PULL);
         $job = $this->rig->queued[0];
 
         try {
@@ -1224,6 +1226,9 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::getContainer()->set(GitHubForge::class, $this->github->forge());
         // Answers that no dependency bot opened the pull request, because an approved head without protected paths is published only once its author is read.
         self::getContainer()->set(ChangeAuthorship::class, new ReadinessWorld());
+        // Read as showing no decision, because a head whose dependency change was never read waits for the owner too.
+        self::getContainer()->set(DecisionHeads::class, new ReadinessWorld());
+        self::getContainer()->set(HeadBases::class, new ReadinessWorld());
         $protected = $this->protectedHeads();
         self::getContainer()->set(ProtectedHeads::class, $protected);
         self::getContainer()->set(LandingPaths::class, $this->landingPaths());
@@ -1587,6 +1592,14 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         return array_column($this->payloads(LedgerEventKind::CatchUpEnded), 'round');
     }
 
+    // With the watcher's reading of the head, because landing refuses a handed-over head whose dependency change nobody read.
+    private function handAsRead(string $pull): void
+    {
+        $reading = json_encode(['project' => MergeScenario::PROJECT, 'change' => $pull, 'head' => $this->head, 'decisions' => []], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerDecisionsShown, $reading))->succeeded());
+        $this->rig->hand(MergeScenario::PROJECT, $pull, $this->head);
+    }
+
     private function dieAfterThePush(Land $job): void
     {
         $moving = $this->rig->world->movingMain;
@@ -1683,7 +1696,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private function landTheApprovedHead(): void
     {
         $queued = count($this->rig->queued);
-        $this->rig->hand(MergeScenario::PROJECT, $this->pull, $this->head);
+        $this->handAsRead($this->pull);
         self::assertCount($queued + 1, $this->rig->queued);
 
         self::assertNull($this->rig->deliver($this->rig->queued[$queued]));

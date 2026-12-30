@@ -34,6 +34,7 @@ final readonly class LandingReadiness
         private LandingSlots $slots,
         private SentBackWork $sentBackWork,
         private NewerJudgment $newerJudgment,
+        private DependencyDecisionOpen $dependencyDecision,
     ) {
     }
 
@@ -119,6 +120,8 @@ final readonly class LandingReadiness
             $refusal instanceof LandingRefusal => $refusal,
             $this->sentBackWork->isIn($land, $land->head) => LandingRefusal::OwnerSentBack,
             $this->newerJudgment->withdraws($land) => LandingRefusal::ReviewChanged,
+            // Before the edit too, because Intakt's question counts as one.
+            $this->dependencyDecision->holds($land) => LandingRefusal::DependencyChange,
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => $this->mainRefusal($land, $main) ?? new BranchMerge($land->project, $branch, $land->head, $main->name, $main->head->hash),
@@ -157,6 +160,7 @@ final readonly class LandingReadiness
             $refusal instanceof LandingRefusal => $refusal,
             $this->sentBackWork->isIn($land, $merged) => LandingRefusal::OwnerSentBack,
             $this->newerJudgment->withdraws($land) => LandingRefusal::ReviewChanged,
+            $this->dependencyDecision->holds($land) => LandingRefusal::DependencyChange,
             $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => new BranchMerge($land->project, $branch, $pull->head->hash, $main->name, $main->head->hash),
