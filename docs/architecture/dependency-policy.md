@@ -4,13 +4,13 @@
 
 The PHP language plugin decides whether a head's change to `composer.json` and `composer.lock` is routine or needs the owner. A new package is routine only from a trusted vendor (`symfony`, `doctrine` by default), of a listed type, from that vendor's own GitHub repository at the commit its release tag names upstream, with no binaries, no Composer plugin and no autoload files or classmap.
 
-Any change to Composer's own settings, a removed package and a file that cannot be read need the owner. `intakt:dependencies:decide <project> <head>` reads the files at each merge base of the head with main, never at main's tip, and prints the decision. Nothing holds or merges a head on it yet.
+Any change to Composer's own settings, a removed package and a file that cannot be read need the owner. `intakt:dependencies:decide <project> <head>` reads the files at each merge base of the head with main, never at main's tip, and prints the decision. The watcher asks the owner about such a change on the first head that shows it, and landing refuses the head until the owner approved it ([Handed to Intakt](handed-to-intakt.md)).
 
 Whether a head's change to its dependencies is routine or needs the owner (plan task T52, design: [Merge, mechanical checks](../design/05-architecture/08-merge.md#mechanical-checks)). The policy belongs to the `language` plugin kind; the PHP plugin decides Composer's `composer.json` and `composer.lock`.
 
 The container wires the PHP plugin as the `Language` contract, with the owner's rules and the tag lookup over git; `php bin/console intakt:dependencies:decide <project> <head>` runs it on the project's mirror.
 
-`DecisionHeads` reads it together with the protected diff of a head ([Protected paths](protected-paths.md)), and nothing asks, parks or merges on either answer yet (T62 and T64). The checks against OSV.dev and deps.dev (advisories, release age) are T77.
+`DecisionHeads` reads it together with the protected diff of a head ([Protected paths](protected-paths.md)), for a pull request handed to Intakt: the owner is asked about a change the policy sends to them, and the head does not land without their approval (T64). Nothing merges a routine change by itself yet (T62). The checks against OSV.dev and deps.dev (advisories, release age) are T77.
 
 ## Modules
 

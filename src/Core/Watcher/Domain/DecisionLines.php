@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Domain;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -19,6 +20,17 @@ final readonly class DecisionLines
     ) {
     }
 
+    // Null while the head was never read, because that differs from a head that shows nothing; the newest reading counts.
+    /**
+     * @return ?list<PayloadFields>
+     */
+    public function readAt(string $head): ?array
+    {
+        $reading = $this->readingOf($head);
+
+        return $reading instanceof RecordedEvent ? $this->entriesIn($reading) : null;
+    }
+
     /**
      * @return ?list<string>
      */
@@ -27,6 +39,13 @@ final readonly class DecisionLines
         $reading = $this->readingOf($head);
 
         return $reading instanceof RecordedEvent ? $this->shownIn($reading) : null;
+    }
+
+    public function isByDependencyBot(string $head): bool
+    {
+        $reading = $this->readingOf($head);
+
+        return $reading instanceof RecordedEvent && OutcomeCause::DependencyBot->value === PayloadFields::of($reading)->text('author');
     }
 
     public function isAsked(string $decision): bool
@@ -77,6 +96,14 @@ final readonly class DecisionLines
         $unread = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->endsApprovals($line) && !$this->readingOf($this->headOf($line)) instanceof RecordedEvent);
 
         return array_values(array_unique([...$this->headsEverShowing($decision), ...array_map($this->headOf(...), $unread)]));
+    }
+
+    public function isSentBackAfterItsQuestion(string $decision): bool
+    {
+        $from = $this->postedAt($decision);
+        $heads = $this->headsThatEndApprovals($decision);
+
+        return null !== $from && array_any($this->lines, fn (RecordedEvent $line, int $position): bool => $position > $from && LedgerEventKind::OwnerSentBackHead === $line->event->kind && in_array($this->headOf($line), $heads, true));
     }
 
     private function questionAbout(string $decision): ?RecordedEvent
@@ -130,11 +157,19 @@ final readonly class DecisionLines
     }
 
     /**
+     * @return list<PayloadFields>
+     */
+    private function entriesIn(RecordedEvent $line): array
+    {
+        return PayloadFields::of($line)->each('decisions');
+    }
+
+    /**
      * @return list<string>
      */
     private function shownIn(RecordedEvent $line): array
     {
-        return array_map(static fn (PayloadFields $entry): string => $entry->text('decision') ?? '', PayloadFields::of($line)->each('decisions'));
+        return array_map(static fn (PayloadFields $entry): string => $entry->text('decision') ?? '', $this->entriesIn($line));
     }
 
     private function asks(RecordedEvent $line, string $decision): bool
