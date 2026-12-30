@@ -88,6 +88,7 @@ use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\EarlyOwnerAskRecovery;
 use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
@@ -4987,7 +4988,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
-        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger, $redactor, new OwnerDecisionReads(new ArrayAdapter(), $this->clock)), $this->recovery, $this->sizeRecovery, $this->bootRecovery, $this->publication, $this->roundRecovery, $logger);
+        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger, $redactor, new OwnerDecisionReads(new ArrayAdapter(), $this->clock)), self::createStub(EarlyOwnerAskRecovery::class), $this->recovery, $this->sizeRecovery, $this->bootRecovery, $this->publication, $this->roundRecovery, $logger);
 
         $slowChecks = new SlowCheckLedger($this->ledger);
         $slowCheckIssue = new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $slowChecks, new LockFactory(new InMemoryStore()), $logger);

@@ -2682,9 +2682,19 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 - after the review comment, Intakt posts a second comment with `**Waiting for the owner** (head <full head>)`, the line "This head touches protected paths, so it merges only once the owner has approved this head.", and either "Protected paths:" with one `- <code>path</code>` line for every path (a line break, a backtick, HTML or markdown in a file name is shown escaped) or, when the paths cannot be read, "Intakt could not read which paths this head changes, so it counts as protected." without the reason; when the list is too long for one GitHub comment, it goes on in further comments headed `**Waiting for the owner** (head <full head>), continued`;
 - the status is `pending` with the description "Intakt approves this head; it touches protected paths and waits for the owner.", never `success`;
-- the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
+- for this request, the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
 
-Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
+For a change to protected paths, or a dependency change the policy sends to you, Intakt asks on the first pushed head that shows it, while CI and the reviews still run. The comment says what was found. Answer on the head the pull request shows then, with an approving review or an `approve <full commit id>` comment.
+
+Each early question gets its own `owner_asked` event, with the change it asks about and without a round. An answer Intakt has read carries to later heads that keep that change as it is. A head that changes it is asked about again.
+
+When you sent an earlier head back and a rework keeps the change, you are asked once more, when the rework has green CI, approving reviews and no conflict with main. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
+
+A send-back counts over an approval you gave before it, also when the branch moves back to the approved head. A newer approval of that change ends the wait, except on the head you sent back: approve that one itself.
+
+The request below is for what no early question covers. It names the protected paths and the dependency change, or says that Intakt could not read that change.
+
+Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
@@ -2702,7 +2712,9 @@ You are asked once per head. A later review of the same head asks nothing new, a
 
 A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names.
 
-A protected file name that would show a secret is never posted. Intakt notices it when it is about to ask you: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.
+A protected file name that would show a secret is never posted. An early question and its events show a credential this install holds, or text shaped like a key or token, as `[redacted]`.
+
+Any other secret Intakt notices when it is about to ask you: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.
 
 A pull request that is noted as handed over after the head it was noted at was already judged gets that head's review published then, shortly after the look that noted it; so does one noted as handed over by an earlier version of Intakt, once, on the first look after the upgrade.
 
@@ -2710,9 +2722,9 @@ When several rounds judged the same head, the verdict published is the one of th
 
 The one exception is a pull request whose only judged round of that head was kept under another letter case of its address by an older version of Intakt: when no round of the pull request's one numbering judged that head, that round's verdict is published.
 
-A head Intakt asks changes for, or could not review, asks nothing. Intakt reads your approval, but does not merge a protected head yet.
+A head Intakt asks changes for, or could not review, gets no request at the end; an early question may have been asked about it before. Intakt reads your approval, but does not merge a protected head yet.
 
-The `owner_asked` event also records the cause: `protected_paths`, or `dependency_bot` for a dependency bot's head without protected paths.
+The `owner_asked` event also records the cause: `protected_paths`, `dependency_change`, or `dependency_bot` for a dependency bot's head without protected paths.
 
 ## Job containers
 
@@ -3192,6 +3204,8 @@ php bin/console intakt:drain --wait -- <command>
 ```
 
 It drains the install, waits until no build runs, runs the command, then lifts its drain. An earlier drain of yours, or of a deploy killed while it still waited, is replaced and ends with it. The exit code is 0 only when the command succeeded and the drain was lifted.
+
+Run the deploy where the watcher and the workers run, with the same `var/locks` folder of the install. Sharing the database and the share directory is not enough, because `APP_SHARE_DIR` does not move `var/locks`. The deploy could then take the install for idle while a build runs, and a review or a queued build could start during its final check. See [Where the lock lives](../architecture/lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check).
 
 Once drained, a deploy waits only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. A build that already has its slot but still waits in the queue does not hold it up either: once the deploy finds the install idle, that build waits, keeps its slot, and starts by itself after the drain is lifted.
 
@@ -3818,9 +3832,13 @@ composer_policy:
 
 Intakt looks up each tag once, for at most 10 seconds, and all tags of a change for at most 30 seconds together. After the first lookup that fails it tries no other, so run the command again when GitHub answers.
 
+For a pull request handed to Intakt, the watcher asks you nothing after a failed lookup and reads the head again after ten minutes.
+
 When the reason says that the lookups before a tag took too long, the update holds more packages than fit into the 30 seconds. Running the command again seldom helps then: decide the change yourself, or split it into smaller updates. The comparisons with main have a limit of 60 seconds, which only a very unusual history reaches.
 
-The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0. Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way. Holding the change for your approval is not built yet.
+The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0.
+
+Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way.
 
 ## Intakt's GitHub App
 
@@ -4545,6 +4563,7 @@ These heads are refused, and nothing is pushed:
 - `branch_unavailable`: the pull request comes from another repository.
 - `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself; Intakt will merge such pull requests later.
 - `pull_request_draft`: the pull request is a draft, which is how you park one. Mark it ready for review and hand it over again.
+- `dependency_change`: the head changes dependencies in a way you decide, or Intakt has not read that change yet, and you have not approved this head. An approval of an earlier head is not enough here yet. Approve the commit the pull request shows, wait for the watcher pass that records it (`owner_approved_head`), and hand that commit over.
 - `owner_sent_back`: your newest recorded [decision on that head](#reviewing-a-branch) is a send-back, or you sent back the head Intakt merged main into to make it. To land it after all, approve the commit the pull request shows now, wait for the watcher pass that records it (`owner_approved_head`), and hand that commit over. After Intakt pushed its merge, that commit is the merge; an approval of the commit before it is not recorded.
 - `review_changed`: the head was reviewed again on the same commit after it was ready to land, and the newest review no longer says `merge`, or says `hand_over` ([the round budget](#reviewing-a-branch)). Read that review. To land the head all the same, hand it over with `intakt:lanes:land`: your hand-over after the review counts. When Intakt can no longer find that review's result, it refuses the head too, also after your hand-over; have the commit reviewed again first.
 - `protected_paths`: the head, or its merge with main, changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it; landing your approved heads comes later.

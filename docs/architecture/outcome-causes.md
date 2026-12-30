@@ -6,13 +6,15 @@ Issues #4434 and #4435, parts 1 and 2 of #1571. Every outcome that is not a merg
 
 `Build/Contract/OutcomeCause` is a backed enum: `no_progress`, `ceiling`, `failed_checks`, `conflict`, `question`, `review_cycles`, `review_budget`, `split_tier`, `blocker_merge`, `protected_paths`, and `dependency_bot` (an `owner_asked` row of a bot's head). A build-step cause is written as the `cause` key of a `build_step_ended` row, through `UseCase/BuildTask/EndedStep::$cause` and `BuildRun::stepPayload()`; the others are the `cause` key of a `task_needs_person`, `owner_asked`, `review_cycles_handed_over` or `task_handed_over` row. The key is absent from a row with no cause, and `stop_cause` keeps its meaning beside it.
 
+The owner ask also uses `dependency_change`.
+
 ## Producers
 
 Four groups produce causes:
 
 1. **Build steps** (built).
 2. **The rework run limit** (built): the review cycles cause, with `task_needs_person`, then the hand-over of the task ([Hand-overs](hand-overs.md)). A rework refused with `review_budget_reached` (#4610) hands the task over with the review budget cause instead, and one refused with `past_split_tier` with the split tier cause; their `rework_refused` rows record none.
-3. **The owner ask** (built): the protected paths cause, or the dependency bot cause for a bot's head without protected paths, with `owner_asked`.
+3. **The owner ask** (built): the protected paths or the dependency change cause, or the dependency bot cause for a bot's head without protected paths, with `owner_asked`.
 4. **The review lane's cycle limit** (built, issue #4590): the review cycles cause, with `review_cycles_handed_over`, when admission, or the round start's second count (issue #4650), hands a head over instead of starting another cycle ([The review cycle limit](lanes.md#the-review-cycle-limit)).
 
 ## Build steps
@@ -40,8 +42,9 @@ Tests: `BuildTaskParksOnSqliteTest` stores `no_progress`, `ceiling`, `failed_che
 | `review_budget` | `ReworkPullRequestCommand`, through `ReworkDecision::handOverCause()`, in the hand-over of a rework refused with `review_budget_reached` | `task_handed_over` |
 | `split_tier` | `ReworkPullRequestCommand`, through `ReworkDecision::handOverCause()`, in the hand-over of a rework refused with `past_split_tier` | `task_handed_over` |
 | `blocker_merge` | `ReworkPullRequestCommand`, or `InterruptedMergeOfMain` for a killed run, after a [merge of main](build-rework.md#after-a-blocker) that pushed no head | `task_handed_over` |
-| `protected_paths` | `OwnerAsks::payloadOf()`, in the row written once per asked head | `owner_asked` |
+| `protected_paths` | `OwnerAsks::payloadOf()`, in the row written once per asked head; `EarlyOwnerAsks`, one row per question | `owner_asked` |
 | `dependency_bot` | the same row, for a dependency bot's head without protected paths | `owner_asked` |
+| `dependency_change` | `EarlyOwnerAsks`, one row per question; the request at the end for a head whose dependency change could not be read | `owner_asked` |
 
 The `rework_refused` rows after the notice record no cause, because the notice is the outcome.
 

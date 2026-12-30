@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Maintainer\UseCase\ReceiveSendBacks;
 use Closure;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -156,6 +157,9 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
     {
         $task = $this->open(RecordedTrust::PULL_BY_OWN_IDENTITY);
         $task->commented(self::OWNER, 'changes '.RecordedTrust::headOf(RecordedTrust::PULL_BY_OWN_IDENTITY)->hash.' Split the class.', '2026-11-25T09:30:00Z');
+        // Read before, because no repository holds the recorded heads and the watcher reads what a task's head changes.
+        $reading = json_encode(['project' => 'widget', 'change' => RecordedTrust::PULL_BY_OWN_IDENTITY, 'head' => RecordedTrust::headOf(RecordedTrust::PULL_BY_OWN_IDENTITY)->hash, 'decisions' => []], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerDecisionsShown, $reading))->succeeded());
         $this->pull->commented(self::OWNER, 'changes '.$this->head.' Rename the option.', '2026-11-25T09:30:00Z');
 
         $this->tick();

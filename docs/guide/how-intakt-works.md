@@ -126,7 +126,7 @@ If either Security engineer session cannot run, the decision waits, whichever ro
 
 A risky change to the CI setup (one that could reach more than GitHub's throwaway machines, or a secret) is never sent to GitHub first. It waits on Intakt's machine, the Code reviewers check it (planned), then you approve that exact version before GitHub runs it. Approving it does not approve the merge: you are asked again.
 
-You never approve a merge whose checks are failing: Intakt asks you to approve the merge only once the checks are green and the Code reviewers have approved. (Planned:) A decision only you can make, such as a new package from an outside company, is asked as soon as it shows up, so you can answer while the checks are still being fixed.
+You never approve a merge whose checks are failing: Intakt asks you to approve the merge only once the checks are green and the Code reviewers have approved. A decision only you can make, such as a new package from an outside company, is asked as soon as it first shows up, so you can answer while the checks are still being fixed.
 
 ## Updates from a dependency bot
 

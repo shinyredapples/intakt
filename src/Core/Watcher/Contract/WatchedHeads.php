@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\Contract;
 
 use Closure;
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -104,6 +105,63 @@ final readonly class WatchedHeads
         return ProtectedAskState::Open === $state && !$this->isAskedAbout($lines, $head) ? null : $state;
     }
 
+    // Whether the owner answered a question about a decision of the head by sending back another head that showed it, and nothing newer, because that answer covers no later head and the question alone would leave this one waiting for good.
+    public function isSentBackSinceTheQuestion(ListedHead $listed): bool
+    {
+        return new DecisionAnswers($this->decisionLinesOf($listed->project, $listed->change))->isSentBackSinceTheQuestion($listed->head);
+    }
+
+    // Whether the owner's approval of this very head stands, because an approval of an earlier head that shows the same decision may have been withdrawn there since.
+    public function isApprovedItself(ListedHead $listed): bool
+    {
+        $lines = $this->decisionLinesOf($listed->project, $listed->change);
+
+        return OwnerDecisionKind::Approval === $lines->answersOn($listed->head)->standing()?->kind
+            && ProtectedAskState::Approved === $this->askStateIn($lines, $listed->head);
+    }
+
+    // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, or every decision it shows has its question or the request at the end.
+    public function areOwnerDecisionsSettledAt(ListedHead $listed): bool
+    {
+        $lines = $this->decisionLinesOf($listed->project, $listed->change);
+        $shown = $lines->shownAt($listed->head);
+
+        return null !== $shown && (
+            [] === $shown
+            || $lines->areAllAsked($shown)
+            || $lines->isByDependencyBot($listed->head)
+            || $this->involvesOwner($lines, $listed->head)
+        );
+    }
+
+    // Whether the head needs no question of its own, because the owner decided on it or already has the request at the end about the whole head.
+    public function isOwnerInvolvedAt(ListedHead $listed): bool
+    {
+        return $this->involvesOwner($this->decisionLinesOf($listed->project, $listed->change), $listed->head);
+    }
+
+    // What the first reading of the head recorded of each decision, or null while it was never read, because a later pass must not repeat that reading.
+    /**
+     * @return ?list<PayloadFields>
+     */
+    public function ownerDecisionsReadAt(ListedHead $listed): ?array
+    {
+        return $this->decisionLinesOf($listed->project, $listed->change)->readAt($listed->head);
+    }
+
+    public function isOwnerDecisionAsked(ListedHead $listed, string $decision): bool
+    {
+        return $this->decisionLinesOf($listed->project, $listed->change)->isAsked($decision);
+    }
+
+    // False for a head that was never read, because what it changes is then unknown.
+    public function showsNoDependencyDecision(ListedHead $listed): bool
+    {
+        $shown = $this->decisionLinesOf($listed->project, $listed->change)->shownAt($listed->head);
+
+        return null !== $shown && !array_any($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':'));
+    }
+
     // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because only few lines name one head; the ask is found by the pull request's address, in both spellings.
     private function ownerLinesOf(ListedHead $listed, LedgerEventKind ...$others): OwnerDecisionLines
     {
@@ -125,6 +183,13 @@ final readonly class WatchedHeads
         );
 
         return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change))));
+    }
+
+    private function involvesOwner(DecisionLines $lines, string $head): bool
+    {
+        $own = $lines->answersOn($head);
+
+        return $own->standing() instanceof OwnerHeadDecision || $own->ask() instanceof ProtectedAsk;
     }
 
     private function isAskedAbout(DecisionLines $lines, string $head): bool
