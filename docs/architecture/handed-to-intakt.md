@@ -61,6 +61,7 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 - **A send-back** of any head that keeps the decision, also one read before the question, counts over an older approval, so a branch moved back to an approved head waits again. A newer approval that covers the decision lifts it, except on the sent-back head: that one stays so until the owner approves that head.
 - **Not asked early:** a dependency bot's head (its line says `author` `dependency_bot`, so the author is asked once), a head the owner already decided, and a head that already has the request at the end.
 - **After a later push:** the owner may still answer on the asked head, or on a later one that kept the decision, and may take an approval back there. Each watcher pass reads those heads too (issue #6294, [Review flow](review-flow.md#answers-on-earlier-heads)), so the listed head follows without a second question.
+- **At landing:** an approval that covers the head's dependency change lets it land without another request, checked against the owner's newest answer on the forge ([Merge](merge.md#a-dependency-change-the-owner-decides), issue #6295). A protected head does not land yet.
 
 **The request at the end.** For a head no question covers (a dependency bot's, or one Intakt could not read), the owner is asked once per head, and only when nothing but that approval is missing. `OwnerAsk::$step` says where an approved head stands:
 
@@ -187,6 +188,8 @@ It covers the question on the first head, reworks, the one request once CI is gr
 It also covers answers on a head the branch moved past: a late approval by review and by comment, one withdrawn there by a dismissed review or a deleted comment, a late send-back, and a rework that changes one part of the dependency, which a late approval does not cover.
 
 An approval recorded before the push, which the rework already had, is withdrawn there in both ways too, for a dependency change and for a protected diff, while CI is red. The rework then waits again, without a second question.
+
+It then lands reworks through the landing job on the bare remote: on a carried approval, after a newer answer on the first head, with a changed dependency and with a protected path added.
 
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
 
