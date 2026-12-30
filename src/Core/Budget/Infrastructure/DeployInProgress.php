@@ -18,4 +18,9 @@ final class DeployInProgress extends RuntimeException implements ReportableFailu
     {
         return new self(sprintf('Another deploy is running: another process held the deploy lock %s for the whole wait. This deploy did not start; run it again once that deploy has ended or was stopped.', $lockFile));
     }
+
+    public static function ofAnEarlierDeploysCommand(): self
+    {
+        return new self('An earlier deploy ended without lifting its drain, so its command may still run. This deploy did not start and nothing was changed: check what that command still runs and whether it did its work, then run intakt:undrain and start this deploy again.');
+    }
 }

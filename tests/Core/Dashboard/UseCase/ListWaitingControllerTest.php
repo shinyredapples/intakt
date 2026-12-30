@@ -85,10 +85,19 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         self::assertSame('A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours', $item->filter('h2.wait-lead')->text());
         self::assertSame('Maintainer', $item->filter('.meta span')->first()->text());
         self::assertStringContainsString('All projects', $item->filter('.meta')->text());
-        self::assertStringContainsString('No free build slot takes a task until the drain ends at 2026-11-02 14:00 UTC; builds already running finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until intakt:undrain lifts the drain.', $item->filter('.conseq')->text());
+        self::assertStringContainsString('No free build slot takes a task until the drain ends at 2026-11-02 14:00 UTC; builds already running finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until the drain is lifted, by that deploy or by intakt:undrain.', $item->filter('.conseq')->text());
         self::assertSame(['See the queue on the board', '/?board=1'], [$item->filter('a.wait-act.primary b')->text(), $item->filter('a.wait-act.primary')->attr('href')]);
         self::assertSame('Shows the build queue, which waits while the drain lasts. This card leaves when the drain ends.', $item->filter('a.wait-act.primary small')->text());
         self::assertSame('1', $page->filter('.rail a.nav[data-k="waiting"] .count')->text());
+    }
+
+    public function testALongDrainWithoutAnEndOfItsOwnSaysWhatLiftsIt(): void
+    {
+        $this->noticesAre(new DrainNotice(new DateTimeImmutable('2026-11-02T08:00:00+00:00'), null, new DateTimeImmutable('2026-11-02T10:00:00+00:00')));
+
+        $page = $this->browser->request('GET', '/waiting');
+
+        self::assertStringContainsString('No free build slot takes a task until the drain is lifted, by the deploy that placed it or by intakt:undrain; builds already running finish', $page->filter('.wait-item .conseq')->text());
     }
 
     // No disclosure and no command to copy, because an overview page leads to one tap and details live on their own page (UX2).

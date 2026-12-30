@@ -178,7 +178,7 @@ Codex (#6219) writes other records than Claude Code, so `build.sh` reads its ses
 
 **The conversation** is the text of each completed `agent_message`, under the same 64 KiB bound. An event that is no such message is left out.
 
-**Checked against the real CLI:** Codex 0.179.0, the version the job image installs, ran under this script with a local stand-in for the vendor and no login. It gave these events and files, also for a session that ended at a usage limit and one with a sub-agent. A session with the real vendor has not been tried.
+**Checked against the real CLI:** Codex 0.179.0 ran under this script with a local stand-in for the vendor and no login. It gave these events and files, also for a session that ended at a usage limit and one with a sub-agent. A session with the real vendor has not been tried.
 
 ## The builder's own check
 
