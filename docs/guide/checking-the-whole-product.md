@@ -27,6 +27,8 @@ A third helper, the round driver, starts a review on the sample project and move
 
 The task journey uses a pretend forge: its change ends up on the main branch there, and the board shows it under Done.
 
+A second test runs the task journey with the dashboard address broken on purpose. It checks that only the task journey fails, and that it names the first step that opens a page: the one that checks the build passed.
+
 ## When a journey fails on main
 
 A red nightly or hand-started journey run on main files one urgent task (labels `priority:urgent` and `ready`) that names each failing journey, the step that broke and the last 40 lines of what the run printed. While the journeys stay red, a later red run rewrites that same task instead of opening another; its title and labels stay as they are. A green run files nothing. If two red runs file at the same moment, the later one closes its task as a duplicate and rewrites the older one. If the output holds neither a failing journey nor a pass, or the journeys check failed without naming a journey, the command stops with a message instead of treating the run as green.
