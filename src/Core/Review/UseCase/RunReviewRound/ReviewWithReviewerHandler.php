@@ -240,7 +240,7 @@ final readonly class ReviewWithReviewerHandler
         $recorded = $this->rounds->recordedFindingsBefore($round);
         $openInRound = $this->rounds->openFindingsOf($round);
         $open = $this->onTheLane($lane, $openInRound);
-        $closed = $this->onTheLane($lane, $this->closedOf($recorded, $openInRound));
+        $closed = $this->onTheLane($lane, $this->closedOf($round, $recorded, $openInRound));
         // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
         [$scoped, $backInScope] = $this->scopedOf($round, $recorded);
@@ -261,28 +261,19 @@ final readonly class ReviewWithReviewerHandler
         return ReviewLane::Docs === $lane ? array_values(array_filter($findings, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $findings;
     }
 
-    // By the ledger's own state and never by absence from the open list alone, because another round of the change may have recorded an open finding since this round began.
+    // Closed as of the round's start, because an overlapping round may open a finding again between two reviewers of this one, and both must be able to name it. A finding open in the ledger now counts only when an earlier round started with it open: without that, the overlapping round may have recorded it first, after this round started.
     /**
      * @param list<TrackedFinding> $recorded
      * @param list<Finding>        $open
      *
      * @return list<Finding>
      */
-    private function closedOf(array $recorded, array $open): array
+    private function closedOf(ReviewRound $round, array $recorded, array $open): array
     {
-        $closed = $this->underTheirIds(array_values(array_filter($recorded, static fn (TrackedFinding $tracked): bool => !$tracked->isOpen())));
+        $openEarlier = $this->rounds->findingsOpenInRoundsBefore($round);
+        $closed = array_filter(array_map(static fn (TrackedFinding $tracked): ?Finding => $tracked->isOpen() ? $openEarlier[$tracked->id] ?? null : $tracked->latest->withId($tracked->id), $recorded));
 
         return array_values(array_udiff($closed, $open, static fn (Finding $one, Finding $other): int => $one->id <=> $other->id));
-    }
-
-    /**
-     * @param list<TrackedFinding> $tracked
-     *
-     * @return list<Finding>
-     */
-    private function underTheirIds(array $tracked): array
-    {
-        return array_map(static fn (TrackedFinding $finding): Finding => $finding->latest->withId($finding->id), $tracked);
     }
 
     // Judged on the round's whole diff on every lane, because the docs lane's part lacks the code that would add the caller; the earlier rounds' task and diff too, so whether the scope lowered a claim is read from the rounds already stored rather than stored again.
@@ -297,6 +288,16 @@ final readonly class ReviewWithReviewerHandler
         $earlier = $this->rounds->changesUnderReviewBefore($round);
 
         return [$this->scoped->outOfScope($whole, $this->underTheirIds($recorded), $this->scoped->previousOf($earlier)), $this->scoped->backInScope($whole, $recorded, $earlier)];
+    }
+
+    /**
+     * @param list<TrackedFinding> $tracked
+     *
+     * @return list<Finding>
+     */
+    private function underTheirIds(array $tracked): array
+    {
+        return array_map(static fn (TrackedFinding $finding): Finding => $finding->latest->withId($finding->id), $tracked);
     }
 
     private function diffFor(ReviewLane $lane, string $diff): string
@@ -393,7 +394,7 @@ final readonly class ReviewWithReviewerHandler
         $proposals = $this->proposalsIn($earlier);
         foreach ($verdict->findings as $finding) {
             if ($finding->repeat && $finding->namesProposal() && !isset($proposals[$finding->id])) {
-                throw VerdictUnreadable::becauseKeySafe('the Technical writer repeated an open finding as a proposal.');
+                throw VerdictUnreadable::becauseKeySafe('the Technical writer repeated an earlier finding as a proposal.');
             }
         }
     }

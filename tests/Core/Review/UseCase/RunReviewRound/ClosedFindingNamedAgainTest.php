@@ -33,6 +33,7 @@ use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -45,6 +46,7 @@ use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
@@ -191,6 +193,37 @@ final class ClosedFindingNamedAgainTest extends KernelTestCase
         self::assertSame($this->repository->diff($this->base, $head), $vendor->briefs[self::MISSED_A_ROUND]->change->diff);
     }
 
+    // The round before this one still runs when this one starts, and it opens F1 again between this one's two reviewers, so the ledger's state is no longer the one the round started with.
+    #[DataProvider('answersThatNameF1')]
+    public function testBothReviewersOfARoundMayNameAFindingAnOverlappingRoundOpensAgainBetweenThem(Verdict $answer): void
+    {
+        $head = $this->whereTheOtherReviewerClosedF1();
+        [$overlapping, $itsMessages] = $this->startedAt($head);
+        [$round, $messages] = $this->startedAt($head);
+        $vendor = new VerdictPerRole(otherwise: $answer);
+
+        $this->fixture->deliver($messages[0], $vendor);
+        $this->deliverAll($itsMessages, new VerdictPerRole([self::MISSED_A_ROUND => $this->changes($this->finding('F1', true)), self::CLOSED_THE_FINDING => $this->changes($this->finding('x1'))]));
+        self::assertSame(['F1' => FindingStatus::Open, 'F2' => FindingStatus::Open], $this->ledger());
+        $this->fixture->deliver($messages[1], $vendor);
+
+        self::assertSame([null, null], array_values($this->failuresOf($this->fixture->round($overlapping))));
+        self::assertSame([null, null], array_values($this->failuresOf($this->fixture->round($round))));
+        // Without F2, because the overlapping round first recorded it after this round started.
+        self::assertSame([['F1'], ['F1']], array_values(array_map(static fn (ReviewBrief $brief): array => array_column($brief->closed, 'id'), $vendor->briefs)));
+        self::assertSame([[], []], array_values(array_map(static fn (ReviewBrief $brief): array => $brief->open, $vendor->briefs)));
+        self::assertSame(['F1' => FindingStatus::Open, 'F2' => FindingStatus::Open], $this->ledger());
+    }
+
+    /**
+     * @return iterable<string, array{Verdict}>
+     */
+    public static function answersThatNameF1(): iterable
+    {
+        yield 'repeated' => [new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Cart.php', 2, null, 'The discount is still lost.', FixableBy::Developer, true, 'Storytelling', null)], [], [])];
+        yield 'resolved' => [new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], [])];
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -245,15 +278,32 @@ final class ClosedFindingNamedAgainTest extends KernelTestCase
 
     private function reviewedAt(string $head, Vendor $vendor, ?int $reviewers = null): ReviewRound
     {
+        [$round, $messages] = $this->startedAt($head);
+        $this->deliverAll(array_slice($messages, 0, $reviewers), $vendor);
+
+        return $this->fixture->round($round);
+    }
+
+    /**
+     * @return array{string, list<ReviewWithReviewer>}
+     */
+    private function startedAt(string $head): array
+    {
         $queued = count($this->fixture->bus->messages);
         $subject = new ReviewSubject('alpha', $this->repository->path, RoundFixture::TASK, $this->repository->diff($this->base, $head));
         $round = $this->fixture->startSubjectOnCommits($subject, new CommitRange(new CommitId($this->base), new CommitId($head)));
 
-        foreach (array_slice($this->fixture->bus->messages, $queued, $reviewers) as $message) {
+        return [$round, array_slice($this->fixture->bus->messages, $queued)];
+    }
+
+    /**
+     * @param list<ReviewWithReviewer> $messages
+     */
+    private function deliverAll(array $messages, Vendor $vendor): void
+    {
+        foreach ($messages as $message) {
             $this->fixture->deliver($message, $vendor);
         }
-
-        return $this->fixture->round($round);
     }
 
     // A P3 without a requirement, because the ledger's severity must decide and not the one of the answer.

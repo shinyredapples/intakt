@@ -474,7 +474,9 @@ They also say to read the report file a check names, never to pipe a check throu
 
 `OpenFindingIds::checkedAgainst()` is the one home of this rule (#6279). `ReviewerAgent`, `ReviewerInJob` and `ReviewWithReviewerHandler` call it. The handler does so for every vendor's verdict on both lanes, except Intakt's own failure verdicts.
 
-`ReviewBrief` holds `open`, the round's stored list, and `closed`, the findings recorded before the round that the ledger has closed, both cut to the docs pages for the Technical writer. `resolved` and `repeat` may name an id of either. Any other id, or one under both, is refused.
+`ReviewBrief` holds `open`, the round's stored list, and `closed`, the findings that were closed when the round started, both cut to the docs pages for the Technical writer. `resolved` and `repeat` may name an id of either. Any other id, or one under both, is refused.
+
+An overlapping round may open a finding again between two reviewers of a round. It stays in `closed` for the second one, because an earlier round started with it open (`ReviewRounds::findingsOpenInRoundsBefore()`). A finding the overlapping round recorded first is in neither list.
 
 A closed id under `resolved` is dropped from the verdict. A `repeat` of a closed id opens the finding again under it: it keeps its severity, tags and owner routing, the scope rule applies to it, and `CountedVote` matches it by id. Tests: `ClosedFindingNamedAgainTest`, `OpenFindingIdsTest`, `ScopedFindingsTest` and `TechnicalWriterLaneTest`.
 

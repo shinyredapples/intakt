@@ -3287,7 +3287,7 @@ A reviewer gave an answer Intakt cannot read as a verdict when it does one of th
 
 Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit. When the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict", then a colon and what was wrong.
 
-Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were never given, finding ids kept for failed reviews, a blank field or a line number below 1). For example: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
+Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were never given, finding ids kept for failed reviews, a blank field or a line number below 1). For an id never given, it says: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
 
 Text from the model's answer is never shown, because it could hold a key. When the exact problem would repeat that text, one of these fixed texts follows the colon instead:
 
@@ -3582,7 +3582,7 @@ From round two on, a new finding that is P1 or P2 is lowered to P3 before the re
 
 A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's.
 
-When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again.
+When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again. In the same way, a finding that was closed when the round started can be named by all its reviewers, even when the other round opens it again between them.
 
 When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
 
