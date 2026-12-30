@@ -290,7 +290,7 @@ The check is conservative: if every process the cleanup knew ended between two r
 
 - In a new session with the deploy's id, the end is `not_cleaned_up` while one of them stays, also when an unrelated program started it. The new session can be the deploy's: a child of a detached process can get the freed id as its pid and start a session with it. The cleanup reads no marker in a session with the deploy's id, so it cannot tell that child from a stranger, and reporting `succeeded` could leave it running.
 - In another session, a process with this run's marker is a detached one. It is stopped by its pid, as above, and the end can then be `succeeded`.
-- In another session, a process whose readable environment lacks the marker is a stranger, but the end is still `not_cleaned_up` while it stays. This false end is accepted: the check of the id (above) takes any process of another session with the id as its pid or group for a reuse, without asking about the marker. A second rule for the time after the group was found empty is not worth it, because Linux must hand out that one id again within the 10 seconds.
+- In another session, a process whose readable environment lacks the marker is a stranger, but the end is still `not_cleaned_up` while it stays. This false end is accepted: the check of the id (above) takes any process of another session with the id as its pid or group for a reuse, without asking about the marker. A second rule for an empty group is not worth it: Linux must hand out that one id again within the 10 seconds.
 
 The result is conservative:
 
