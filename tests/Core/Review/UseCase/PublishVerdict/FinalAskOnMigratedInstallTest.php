@@ -1012,7 +1012,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([0, 1], [$before, count($this->verdictRequests())]);
     }
 
-    // A secret the redaction does not know and gitleaks does.
     #[DataProvider('reasonsWithASecret')]
     public function testAReasonTheSecretScanRefusesIsLeftOutOfTheRequest(string $reason, string $token): void
     {
@@ -1039,7 +1038,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         yield 'before a line break written out' => ['It prints "'.$bounded.'\n" now.', $bounded];
     }
 
-    // The scan sees only what is posted, and a token without its end no longer has the shape it knows.
+    // One byte over the limit, because a cut there takes the token's last character and the scan then misses the rest.
     public function testAReasonTooLongToQuoteIsLeftOutSoNoSecretIsPostedWithoutItsEnd(): void
     {
         $token = 'shpat_'.str_repeat('a1b2c3d4', 4);

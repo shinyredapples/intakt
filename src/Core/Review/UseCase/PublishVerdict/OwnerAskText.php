@@ -141,22 +141,6 @@ final readonly class OwnerAskText
         return [$concern, ...$this->reasonLinesOf((string) $verdict->reason), '', self::THIS_HEAD];
     }
 
-    // The judge's reason as code on one line, because it is the model's own text and must neither mention anyone, link anywhere nor forge a line of the request. Whole or not at all, because the forge scans only what is posted, and a secret without its end no longer has the shape that gives it away.
-    /**
-     * @return list<string>
-     */
-    private function reasonLinesOf(string $reason): array
-    {
-        // Line breaks and control bytes as a space, never spelled out as in a file name, because a letter next to a secret hides it from the scan too.
-        $line = trim((string) preg_replace('/[\x00-\x20\x7F]+/', ' ', $this->redactor->redact($reason)));
-
-        return match (true) {
-            '' === $line => [],
-            strlen($line) > self::REASON_BYTES => [self::REASON_TOO_LONG],
-            default => [self::REASON, '> <code>'.$this->asEntities($line).'</code>'],
-        };
-    }
-
     // The whole reason, because the owner approves by it. It never holds a failed lookup's or git's own message: a head with one shows no decision.
     private function findingLineOf(DependencyFinding $finding): string
     {
@@ -210,6 +194,22 @@ final readonly class OwnerAskText
     private function spelled(string $name): string
     {
         return '<code>'.$this->escaped($name).'</code>';
+    }
+
+    // The judge's reason as code on one line, because it is the model's own text and must neither mention anyone, link anywhere nor forge a line of the request. Whole or not at all, because the forge scans only what is posted, and a secret without its end no longer has the shape that gives it away.
+    /**
+     * @return list<string>
+     */
+    private function reasonLinesOf(string $reason): array
+    {
+        // Line breaks and control bytes as a space, never spelled out as in a file name, because a letter next to a secret hides it from the scan too.
+        $line = trim((string) preg_replace('/[\x00-\x20\x7F]+/', ' ', $this->redactor->redact($reason)));
+
+        return match (true) {
+            '' === $line => [],
+            strlen($line) > self::REASON_BYTES => [self::REASON_TOO_LONG],
+            default => [self::REASON, '> <code>'.$this->asEntities($line).'</code>'],
+        };
     }
 
     // Control bytes and backslashes spelled out first, so a newline in a name stays on its line.
