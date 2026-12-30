@@ -105,7 +105,12 @@ final readonly class ScriptedGitHub
         return ['data' => ['updateRefs' => ['clientMutationId' => $head]]];
     }
 
-    // At the commit the branch is at, because GitHub too refuses to delete a branch that moved off the named one.
+    private function remote(): TaskRemote
+    {
+        return new TaskRemote(TaskInstall::remoteIn($this->folder));
+    }
+
+    // At the commit the branch is at,because GitHub too refuses to delete a branch that moved off the named one.
     /**
      * @return array<string, mixed>
      */
@@ -261,7 +266,7 @@ final readonly class ScriptedGitHub
         };
         $files = array_map(static fn (string $line): array => ['filename' => substr($line, 2), 'status' => ['A' => 'added', 'M' => 'modified', 'D' => 'removed'][$line[0]]], $remote->lines('diff', '--name-status', '--no-renames', $mergeBase, $compared['head']));
 
-        return ['status' => $status,'merge_base_commit' => ['sha' => $mergeBase], 'files' => $files];
+        return ['status' => $status, 'merge_base_commit' => ['sha' => $mergeBase], 'files' => $files];
     }
 
     /**
@@ -281,10 +286,5 @@ final readonly class ScriptedGitHub
             self::TASK.'/comments', self::THREAD.'/comments' => $this->json(array_last($this->comments(substr($path, 0, -strlen('/comments')))) ?? [], 201),
             default => $this->json($body, 201),
         };
-    }
-
-    private function remote(): TaskRemote
-    {
-        return new TaskRemote(TaskInstall::remoteIn($this->folder));
     }
 }

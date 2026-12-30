@@ -240,7 +240,7 @@ final class ScriptedGitHubTest extends TestCase
     }
 
     /**
-     * @param array<string, mixed> $body
+     * @param array<mixed> $body
      *
      * @return array<mixed>
      */
