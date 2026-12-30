@@ -56,6 +56,21 @@ final readonly class TestsGate implements RunsTheChangesCode
         return $passes->noteOn([] === $passes->configurations ? GateResult::withFindings($this->name(), []) : $this->resultOfPasses($workspace, $passes->configurations));
     }
 
+    private function whyNotReady(Workspace $workspace): ?string
+    {
+        if (!$workspace->hasTool('phpunit')) {
+            return 'missing tool phpunit';
+        }
+
+        foreach (TestsPass::cases() as $pass) {
+            if (!is_file($workspace->root.'/'.$pass->configuration())) {
+                return 'no '.$pass->configuration().' in the tree';
+            }
+        }
+
+        return null;
+    }
+
     /**
      * @param non-empty-array<string, string> $passes
      */
@@ -88,19 +103,18 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
     }
 
-    private function whyNotReady(Workspace $workspace): ?string
+    private function variable(string $name): ?string
     {
-        if (!$workspace->hasTool('phpunit')) {
-            return 'missing tool phpunit';
-        }
+        $value = getenv($name);
 
-        foreach (TestsPass::cases() as $pass) {
-            if (!is_file($workspace->root.'/'.$pass->configuration())) {
-                return 'no '.$pass->configuration().' in the tree';
-            }
-        }
+        return is_string($value) && '' !== $value ? $value : null;
+    }
 
-        return null;
+    private function scratchDirectory(): ?string
+    {
+        $directory = sys_get_temp_dir().'/intakt-tests-'.bin2hex(random_bytes(8));
+
+        return mkdir($directory, 0o700) ? $directory : null;
     }
 
     /**

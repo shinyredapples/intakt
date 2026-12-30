@@ -18,7 +18,9 @@ The journeys run on a push to main whose commit did not already pass as the head
 
 `.github/workflows/ci.yml` runs on every pull request and every push to main (where the `main` job decides whether the other jobs run), and nightly and on demand on main (the nightly bullet below), with a read-only token, except `issues: write` for the `nightly-failed` job, and no secrets except the optional read-only Docker Hub login below.
 
-Its ten jobs are `ref` (on a nightly or on-demand run only: whether the ref is exactly `refs/heads/main`, see the fork guard bullet), `main` (on a push to main only, see the `main` bullet), `check` (`bin/check`, in three parts), `tested-tree` (on a pull request into main whose `check` passed, see the `main` bullet), `journeys` (`bin/check --journeys` on the change, see the `journeys` bullet), `changes` (whether a pull request touches persistence), `persistence-engine` (one job per engine, see [Persistence](persistence.md)), `persistence` (the engines' one required status), `image`, and `nightly-failed` (only after a failed nightly run).
+Its ten jobs are `ref` (on a nightly or on-demand run only: whether the ref is exactly `refs/heads/main`, see the fork guard bullet), `main` (on a push to main only, see the `main` bullet), `check` (`bin/check`, in three parts), `tested-tree` (on a pull request into main whose `check` passed, see the `main` bullet) and `journeys` (`bin/check --journeys` on the change, see the `journeys` bullet).
+
+The others are `changes` (whether a pull request touches persistence), `persistence-engine` (one job per engine, see [Persistence](persistence.md)), `persistence` (the engines' one required status), `image`, and `nightly-failed` (only after a failed nightly run).
 
 The `image` job runs four things: `docker build --tag intakt:ci .`, nothing pushed; `docker/smoke-test.sh intakt:ci` on the host, which prints both digests, see [Container image](container-image.md); `docker/verify-first-start.sh intakt:ci`, a smoke check of the demo's first start, see [The demo with docker compose](demo-with-docker-compose.md); and when needed the upgrade check below.
 

@@ -32,7 +32,7 @@ final class CheckResultWorkflowTest extends SandboxTestCase
     }
 
     /**
-     * @param array<string, string>    $uploads
+     * @param array<string, string>     $uploads
      * @param array{list<string>, bool} $expected
      */
     #[DataProvider('uploadsOfARun')]
@@ -40,7 +40,7 @@ final class CheckResultWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
         foreach ($uploads as $name => $gate) {
-            $sandbox->write('uploads/check-raw-'.self::SHA.$name.'/raw.json', '{"failed":["'.$gate.'"],"tests":[]}');
+            $sandbox->write('uploads/'.str_replace('SHA', self::SHA, $name).'/raw.json', '{"failed":["'.$gate.'"],"tests":[]}');
         }
         if (str_contains(implode('', $uploads), 'dashes')) {
             $sandbox->write('uploads/check-raw-'.self::SHA.'-1/broken', '');
@@ -63,12 +63,12 @@ final class CheckResultWorkflowTest extends SandboxTestCase
      */
     public static function uploadsOfARun(): iterable
     {
-        yield 'the reports of two attempts' => ['check', ['-2' => 'phpstan', '-1' => 'tests'], [['tests'], false]];
-        yield 'only the newer report' => ['check', ['-2' => 'phpstan'], [[], true]];
-        yield 'every part failed' => ['check static gate-tests', ['-1' => 'tests', '-1-static' => 'cs', '-1-gate-tests' => 'tests'], [['tests', 'cs'], false]];
-        yield 'the static part alone' => ['static', ['-1-static' => 'cs'], [['cs'], false]];
-        yield 'a download that failed after its file was written' => ['check', ['-1' => 'dashes'], [[], true]];
-        yield 'one of two reports is missing' => ['check static', ['-1-static' => 'cs'], [['cs'], true]];
+        yield 'the reports of two attempts' => ['check', ['check-raw-SHA-2' => 'phpstan', 'check-raw-SHA-1' => 'tests'], [['tests'], false]];
+        yield 'only the newer report' => ['check', ['check-raw-SHA-2' => 'phpstan'], [[], true]];
+        yield 'every part failed' => ['check static gate-tests', ['check-raw-SHA-1' => 'tests', 'check-raw-SHA-1-static' => 'cs', 'check-raw-SHA-1-gate-tests' => 'tests'], [['tests', 'cs'], false]];
+        yield 'the static part alone' => ['static', ['check-raw-SHA-1-static' => 'cs'], [['cs'], false]];
+        yield 'a download that failed after its file was written' => ['check', ['check-raw-SHA-1' => 'dashes'], [[], true]];
+        yield 'one of two reports is missing' => ['check static', ['check-raw-SHA-1-static' => 'cs'], [['cs'], true]];
     }
 
     #[DataProvider('jobsOfAnAttempt')]

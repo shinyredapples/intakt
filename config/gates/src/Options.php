@@ -32,7 +32,7 @@ final readonly class Options
 
     /**
      * @param array{base: ?string, only: ?string, skip: ?string, root: ?string, 'test-merge': ?string, tests: ?string} $values
-     * @param list<string>                                                                             $flags
+     * @param list<string>                                                                                             $flags
      */
     private function __construct(public Mode $mode, array $values, array $flags)
     {
