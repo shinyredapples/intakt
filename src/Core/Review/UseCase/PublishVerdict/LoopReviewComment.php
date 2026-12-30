@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -22,6 +23,8 @@ final readonly class LoopReviewComment
     private const string COMMENT_OPENER = '<!--';
     private const string OPEN_P2S_HEADING = '**Open P2 findings** (head %s)';
     private const string NO_VERDICT = 'No reviewer could give a verdict on this head, so Intakt could not review it.';
+    private const string ALL_DROPPED = 'Intakt dropped every finding the reviewers reported on this head, so this round has no verdict. The dropped findings, each with its reason:';
+    private const string WITHOUT_A_VERDICT = 'Reviewers without a verdict:';
     private const string OPEN_P2S_INTRO = 'The Code reviewers approved this head on a split vote: one of them asked for changes with only these P2 findings, so they are still open.';
 
     /**
@@ -94,13 +97,23 @@ final readonly class LoopReviewComment
      */
     public static function blockedTextOf(CommitId $head, array $reasons): string
     {
-        $listed = array_map(static fn (string $reason): string => '- '.self::protectedLine($reason), $reasons);
+        return implode("\n", [self::headingOf($head), '', self::NO_VERDICT, ...([] === $reasons ? [] : ['', ...self::listed($reasons)])]);
+    }
 
-        return implode("\n", [self::headingOf($head), '', self::NO_VERDICT, ...([] === $listed ? [] : ['', ...$listed])]);
+    // Also without a verdict block, because a dropped finding asks for nothing; the reviewers did answer, so the comment names what they found instead of saying that none could give a verdict (issue #6274). Each reason on a line of its own, so a redaction that runs to the end of the finding's text leaves it.
+    /**
+     * @param list<DroppedFinding> $dropped
+     * @param list<string>         $reasons
+     */
+    public static function allDroppedTextOf(CommitId $head, array $dropped, array $reasons): string
+    {
+        $findings = array_merge([], ...array_map(static fn (DroppedFinding $finding): array => ['- '.self::lineOf($finding), '  - Dropped: '.self::protectedLine($finding->reason)], $dropped));
+
+        return implode("\n", [self::headingOf($head), '', self::ALL_DROPPED, '', ...$findings, ...([] === $reasons ? [] : ['', self::WITHOUT_A_VERDICT, '', ...self::listed($reasons)])]);
     }
 
     // Shared with the follow-up task of a merge at the round budget, so a finding is protected the same way wherever Intakt posts it. On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.
-    public static function lineOf(Finding $finding): string
+    public static function lineOf(Finding|DroppedFinding $finding): string
     {
         return new Redaction()->redact(sprintf('[%s] %s: %s', $finding->severity->value, self::oneLine(self::placeOf($finding)), self::oneLine($finding->text)))
             |> self::withoutCommentOpener(...);
@@ -112,7 +125,17 @@ final readonly class LoopReviewComment
         return new Redaction()->redact(self::oneLine($text)) |> self::withoutCommentOpener(...);
     }
 
-    private static function placeOf(Finding $finding): string
+    /**
+     * @param list<string> $reasons
+     *
+     * @return list<string>
+     */
+    private static function listed(array $reasons): array
+    {
+        return array_map(static fn (string $reason): string => '- '.self::protectedLine($reason), $reasons);
+    }
+
+    private static function placeOf(Finding|DroppedFinding $finding): string
     {
         if (null === $finding->file) {
             return '(no file)';

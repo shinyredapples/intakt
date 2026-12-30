@@ -20,13 +20,13 @@ The owl's call is one of three outcomes:
 
 - **Approve:** the panel's rule is met.
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
-- **Blocked:** a reviewer failed, the round is a replay, or counted approvals fell short of quorum. A comment says why only when no reviewer gave a verdict.
+- **Blocked:** a reviewer failed, every finding was dropped, the round is a replay, or approvals fell short of quorum. A comment says why only when no reviewer gave a verdict or every finding was dropped, naming each.
 
 Plain code decides the outcome from the votes and the list, never from a reviewer's wording.
 
 When the reviewers agree, the Code reviewers' verdict step needs no model call: all approve, or all raise the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
-So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When the quote check keeps none, no model call runs.
+So does a finding not every reviewer raised. With the same decision, an urgent or should-fix finding every reviewer raised is listed without the call, which gets only the P3 findings and those unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When it keeps none, no model call runs.
 
 ## No verdict on a merged pull request
 
