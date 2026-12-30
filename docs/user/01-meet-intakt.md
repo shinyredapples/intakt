@@ -16,7 +16,7 @@ One review, from start to verdict:
 
 1. **The change arrives.** A branch of a git repository and one sentence saying what it should do.
 2. **The reviewers read it.** Each reviewer, the meerkat on the dashboard, reads the branch as it was when the review started, with read-only tools. When Intakt checked that exact version before pushing it, the reviewer is also told the check's result, so it does not run the check again.
-3. **Every finding must quote the code.** Before the verdict step sees a finding, plain code checks that the code it quotes is really in the change. A finding about a name nobody wrote is dropped.
+3. **Every finding must quote the code.** Plain code first looks for that code in the change and, for a P3, in the file it names. A finding about a name nobody wrote is dropped.
 4. **The owl gives its verdict.** It sorts the findings into fix now, follow up later, or reject.
 5. **You get one verdict.** Approve, changes, or blocked, with the list To fix.
 
