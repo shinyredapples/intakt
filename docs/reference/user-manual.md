@@ -3199,7 +3199,7 @@ After 4 hours, or when you press Ctrl-C, stop it (`SIGTERM`) or close its termin
 
 The command has no time limit, and its drain never ends by itself: no build starts and nothing merges however long the command runs. The command's process group and every process that keeps the deploy's mark end before the drain ends; a process the command detaches with a cleared environment is not tracked.
 
-When Intakt cannot confirm that they ended, or the deploy itself is stopped while the command runs or killed at any time, the drain stays: check what still runs, then run `intakt:undrain`. A drain that stays for more than two hours shows on [Waiting on you](#the-dashboard).
+The command may restart the database server: Intakt opens a new connection to lift the drain. When that lift fails, when Intakt cannot confirm that the processes ended, or when the deploy itself is stopped while the command runs or killed at any time, the drain stays: check what still runs, then run `intakt:undrain`. A drain that stays for more than two hours shows on [Waiting on you](#the-dashboard).
 
 Until you run `intakt:undrain`, or replace that drain with one of your own, another deploy is refused with exit code 1, `An earlier deploy ended without lifting its drain, so its command may still run`, and nothing changes. A deploy killed while it still waited started no command, so the next deploy simply takes over from it.
 

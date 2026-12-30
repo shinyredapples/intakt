@@ -31,7 +31,7 @@ To have the Technical writer read your documentation, add a `technical_writer` e
 
 Step 4 of the setup wizard, **Check the project** (<http://localhost:7781/setup?step=4>), shows each project Intakt has read with its reviewers, and whether its main branch failed to boot.
 
-Reviewer conversations, and the transcripts Claude Code and Codex save for resuming after outages, hold your code. Intakt keeps a conversation 30 days after its last message (longer while its round is open, at most an hour per reviewer plus one for the verdict step) and a transcript 30 days after its file last changed. A run every ten minutes deletes both, on time even when Intakt restarts its background workers in between.
+Reviewer conversations, and the transcripts Claude Code and Codex save for resuming after outages, hold your code. Intakt keeps a conversation 30 days after its last message (longer while its round is open) and a transcript 30 days after its file last changed. A run every ten minutes deletes both.
 
 The number of days is `retention.conversation_days` in Intakt's installation-wide config file, `config/intakt.yaml` (or the file `INTAKT_CONFIG` names; see `config/intakt.example.yaml`). It applies to every project; set it to `forever` to keep them all ([the reference](../reference/user-manual.md#how-long-conversations-are-kept)). On an install from a clone, the cleanup runs only while a scheduler worker runs: keep `php bin/console messenger:consume scheduler_retention` running beside the `async` worker.
 
@@ -102,7 +102,11 @@ You can first [give Intakt a share of the tasks](11-giving-intakt-a-labelled-sha
 
 ## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds new builds and merges. `intakt:resume`, `intakt:undrain` end each. A deploy (`intakt:drain --wait -- <command>`) refuses both drain commands and, once idle, holds reviews ([details](../reference/user-manual.md#draining-and-undraining)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds new builds and merges. `intakt:resume`, `intakt:undrain` end each.
+
+To deploy, run `intakt:drain --wait -- <command>`. It drains, waits until no build runs, runs your command, then lifts its drain. Until it ends, it refuses `intakt:drain`, `intakt:undrain` and a second deploy; once idle, it also holds new reviews.
+
+The command's process group and every process that keeps the deploy's mark (a variable in its environment) end before the drain ends. A process the command detaches with a cleared environment is not tracked. A killed deploy leaves its drain until you run `intakt:undrain` ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 
@@ -110,6 +114,6 @@ A drain held over two hours puts a card on **You**: check whether its update sta
 
 Reviewing and posting on GitHub are planned. Intakt keeps each task's state across restarts (each Docker-backed start removes [job containers](../reference/user-manual.md#job-containers) a restart left), gives each free slot its next task and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments. It also frees a slot whose build never got queued, usually within ten minutes.
 
-A start also gives back to the queue the messages that workers of the earlier start were handling, before new workers start, so that work resumes at once; the cleanup of job containers still runs only on a Docker-backed start. A running reviewer usually starts again at once ([exceptions](../reference/user-manual.md#restarts-and-the-queue)).
+A start also gives interrupted messages back to the queue, so that work resumes at once. A running reviewer usually starts again at once ([exceptions](../reference/user-manual.md#restarts-and-the-queue)).
 
 Next: [Running behind a reverse proxy](10-running-behind-a-reverse-proxy.md)

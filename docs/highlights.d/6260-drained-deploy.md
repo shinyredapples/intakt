@@ -1,0 +1,3 @@
+## Symfony components
+
+| Process for a deploy's command, Console `#[MapInput]` | `intakt:drain --wait -- <command>` drains the install, waits until no build runs, runs the command through Process in a session of its own with no time limit, passes its output on as it comes, and lifts the drain over a new Doctrine connection, so a command that restarts the database server still ends undrained; `DeployDrainTest` runs that command in one process and `intakt:drain`, `intakt:undrain` or a second deploy in others, each step forced by `waitUntil()` | in progress | T69 (#6260, part of #5185), `src/Core/Budget/UseCase/Drain/DrainedDeploy.php`, `src/Core/Budget/UseCase/Drain/DeployProcesses.php`, `tests/Core/Budget/UseCase/Drain/DeployDrainTest.php` |

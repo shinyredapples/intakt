@@ -228,19 +228,25 @@ Each caller wraps its whole start, so the lock is given back only after the roun
 
 **The deploy command** (issue #5185, part 2 of #4970). `intakt:drain --wait -- <command>` runs `DrainedDeploy::run()`: inside `claim()` it places a drain that ends at `OwnerHoldEnd::last()` (9999-12-31 23:59:59 UTC), waits up to 4 hours for idle, runs `DeployProcesses`, then calls `liftTheDeploysDrain(<token>)`, which lifts nothing once the mark names another drain.
 
-A failed command, the deadline and a stop (`DeployStop`: SIGINT, SIGTERM or a closed terminal's SIGHUP during the wait) lift the drain and exit 1. PHP cannot see that `nohup` had SIGHUP ignored, so under it a closed terminal ends the wait too. `not_cleaned_up` or a thrown failure exits 1 with the drain left for `intakt:undrain` (`DrainedDeployTest`).
+A failed command, the deadline and a stop (`DeployStop`: SIGINT, SIGTERM or a closed terminal's SIGHUP during the wait) lift the drain and exit 1. PHP cannot see that `nohup` had SIGHUP ignored, so under it a closed terminal ends the wait too. `not_cleaned_up` exits 1 and a thrown failure with a code other than 0, both with the drain left for `intakt:undrain` (`DrainedDeployTest`).
+
+**The lift after the command** (issue #6260). Once the cleanup is confirmed, `DrainedDeploy` closes its DBAL connection, so the lift's first statement opens a new one. The command has no time limit, and one that restarts the database server leaves the earlier connection dead: without the close, a successful deploy ended as failed and stayed drained.
+
+A lift that still fails is thrown on: the drain and the closed mark stay, and the deploy says to lift them with `intakt:undrain`. `DrainedDeployTest` restarts or stops the server while the command runs through `Fixtures/RestartableDatabaseServer`, a DBAL middleware whose earlier connections then fail every statement.
 
 The drain has no end of its own, because the command has no time limit and builds must not start under it, nor under a process an unconfirmed cleanup or a killed deploy left. A forgotten one is a [long drain notice](measured-use.md) after two hours. `OwnerDrainCommandsTest` runs the command through the console.
 
 `DeployIdleTest` (on `MockClock`) covers the deadline and the stop reached during the idle read, a read that reaches the deadline and outlives the drain, a stop during the mark's write, a deadline while a build runs, a round start holding the lock through the wait, and a failed read that gives the lock back; none leaves a closed mark.
 
-`DeployReviewAdmissionMarkTest` covers `startWhileOpen()` (open, closed, busy, unreadable, nested, and a deploy's lock attempt during a start's open transaction that gets the lock only after the commit), lift and lapse.
+`DeployReviewAdmissionMarkTest` covers `startWhileOpen()` (open, closed, busy, unreadable, nested, and a deploy's lock attempt during a start's open transaction that gets the lock only after the commit), lift, lapse, and a deploy's lift whose token a later deploy or the owner replaced, which changes nothing.
 
 It also covers an owner's drain with the same end in the same second, an owner's drain before the mark is written and while the deploy runs, a round asked during the lift, a lift that fails, a mark or a placement that fails, a failed drain lookup, and each bad mark path (an unrelated file and a link whose target survives, a parent folder this user cannot search).
 
 It also kills a forked process that places an owner's drain after the drain lands and before the mark changes, and shows that the deploy's closed mark still holds rounds back (`testAnOwnersDrainWhoseProcessDiesBetweenTheDrainAndTheMarkKeepsAdmissionClosed`).
 
 `DeployDrainTest` shows across processes that `intakt:drain` asked before or after the final idle check is refused and leaves the deploy's drain holding rounds back, and that a drain placed once the deploy ended lets them start.
+
+It also runs `intakt:drain --wait` itself, through `Fixtures/deploy-console.php`, a console whose cleanup sees only the test install's processes, with a command that ends on the test's word. While that command runs, `intakt:drain`, `intakt:undrain` and a second deploy exit 1 and change nothing; the first deploy then lifts its own drain. When it is killed there instead, its drain holds rounds back until `intakt:undrain` (issue #6260).
 
 `DeployDrainTest::testARoundAskedToStartAfterTheFinalIdleReadIsHeldBackUntilTheDeployEndsAndItsDrainIsLifted` forces the order across processes: a round asked during the read (`--pause-in-the-idle-read`) is held back by the lock, one asked after `idle` and one after the deploy ended are held back by the mark, and one after `intakt:undrain` starts. `testAManualDrainAfterADeployClosedReviewAdmissionKeepsAdmittingRounds` keeps the manual drain's review lane.
 
