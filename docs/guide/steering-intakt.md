@@ -85,7 +85,7 @@ A question from a rework of a sent-back pull request is stored with that pull re
 
 When something needs you, the dashboard's "Waiting on you" column says what to do. You are asked once, about a version that passed review and CI and merges cleanly; one sent back returns once its fix has passed.
 
-A decision only you can make, such as a new outside package, is asked once it first shows up. Answer on the pull request's current version; Intakt reads no new answer on older ones. An answer it has read carries over while that part stays unchanged. Approvals:
+A decision only you can make, such as a new outside package, is asked once it first shows up. Answer on the version it names, or a newer one that keeps that part. Your answer counts for newer versions while that part stays unchanged; so does taking an approval back. Approvals:
 
 | What | How |
 |---|---|

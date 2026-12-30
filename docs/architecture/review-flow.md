@@ -1360,13 +1360,19 @@ Without the line a round's owner findings wait for nobody ([Owner approvals](#ow
 
 It then tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record. Under it, it compares the decision with the head's recorded one (`WatchedHeads::ownerDecisionOn()`) and appends a line only when the new one overrides it. So overlapping passes write one line, an older forge read that ends late replaces nothing, and a busy lock leaves the decision to the next pass.
 
-`WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text, so a reader that hands it to a model must fence it, as the [builder prompt](builder-prompt.md) does ([Prompt assembly](prompt-assembly.md)).
+`WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`, and `review`, GitHub's id, when a review gave it) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text, so a reader that hands it to a model must fence it, as the [builder prompt](builder-prompt.md) does ([Prompt assembly](prompt-assembly.md)).
 
-The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head. Another head has it only for the same owner decision (below). A decision once recorded stays, with its note, when its comment is edited or deleted; a later one replaces it.
+The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head. Another head has it only for the same owner decision (below). A decision once recorded stays, with its note, when its comment is edited or deleted, except an approval on an earlier head (below); a later one replaces it.
 
 A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 
 Heads that show the same owner decision share its answer, so a void on one of them, or on a head Intakt never read, also ends every approval of that decision up to that time on the others; an approval given later counts.
+
+<a id="answers-on-earlier-heads"></a>**Answers on earlier heads** (issue #6294). After the question step, `OwnerApprovedHeads::recordEarlierFor()` reads the other heads that ever showed a decision of the listed head the owner was asked about (`WatchedHeads::otherHeadsSharingItsDecisions()`). It records each answer on the head it was given on, under the same lock and rules, so the listed head follows in that pass.
+
+A dismissed review there voids approvals as above. An approval recorded before the read that GitHub no longer shows, because its comment was deleted or edited, is void too, up to its own time ([how it is told apart](forge-contract.md#owner-decisions-are-read-per-head)). The later head then waits again, with no second request. While the head stays the listed one, a deleted comment is not noticed.
+
+The pull request counts as [read](forge-contract.md#what-the-watcher-last-read) only after both reads. It stays unread while the listed head's own decisions were never read although the owner was asked something, for example after a failed question step or a busy lock, because nobody then knows which earlier heads share them.
 
 An approval carries to a later head from the head the question named, and from a head first read after the question. When its own line stands does not matter there, so one recorded before the question carries too: the owner approved the same decision, and landing asks for an approval of the head itself. From any other head it counts for that head alone, and a send-back before it still ends the older approvals.
 
@@ -1381,6 +1387,8 @@ A send-back of a task's head makes it a sent-back rework, with the note fenced f
 Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, a voided approval (also one an older read still carries), and an earlier release's line. `OwnerDecisionsRecordedOverGitHubTest` drives recorded GitHub answers to these lines.
 
 They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the owner's approval), which changes neither. `OwnerDecisionReadsTest` covers when a head is read again.
+
+`EarlierOwnerAnswersInAPassTest` runs whole status passes over a rework: a question step that fails or ends early and then succeeds, a failed read of an earlier head beside the label, a busy lock, an approval another pass records while the forge answers, and an older read that ends after a withdrawal.
 
 `WatchPullRequestsHandlerTest` runs it in a tick: an approval recorded beside the label, an approval read that fails for one pull request while the next is still approved and both labeled (logged, and rethrown at the end), and a label read that fails while the approval is still recorded and the label's failure is the one the tick reports.
 
@@ -1436,7 +1444,7 @@ It also stays `InReview` once a later round without a judgment has a publication
 
 For this and the other two reads at the listed head (parked questions and owner findings, below), a listing at the merge of main the change's landing turn recorded counts as the approved head, so the status holds while it lands ([Merge](merge.md#the-landing-step)). Once that turn ends without landing, the merge is a replacement head.
 
-In the next watcher pass, `OwnerApprovedHeads` records the owner's newest decision on the listed head under the publication lock and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
+In the next watcher pass, `OwnerApprovedHeads` records the owner's newest decision on the listed head, and on the [earlier heads](#answers-on-earlier-heads), under the publication lock and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
 
 A parked question comes first of all, before the round's state (issue #5178): when a question `Build\Contract\ParkedQuestions` holds for the project names the pull request and the head the newest listing holds (its `PullRequestHead`, which only a rework run sets), the status is `ReviewStatus::WaitingOnYou`, also for a round not judged yet and over red CI. Clearing the row, or a replacement naming no head or another head, ends the wait ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).
 

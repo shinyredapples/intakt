@@ -60,7 +60,7 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 - **An approval** given on the asked head, or on a head first read after it as keeping the decision, covers the heads that keep it: `WatchedHeads::protectedAskStateAt()` reads it.
 - **A send-back** of any head that keeps the decision, also one read before the question, counts over an older approval, so a branch moved back to an approved head waits again. A newer approval that covers the decision lifts it, except on the sent-back head: that one stays so until the owner approves that head.
 - **Not asked early:** a dependency bot's head (its line says `author` `dependency_bot`, so the author is asked once), a head the owner already decided, and a head that already has the request at the end.
-- **Not built yet:** reading an answer written on an asked head after the branch moved past it. The question therefore asks the owner to answer on the head the pull request shows.
+- **After a later push:** the owner may still answer on the asked head, or on a later one that kept the decision, and may take an approval back there. Each watcher pass reads those heads too (issue #6294, [Review flow](review-flow.md#answers-on-earlier-heads)), so the listed head follows without a second question.
 
 **The request at the end.** For a head no question covers (a dependency bot's, or one Intakt could not read), the owner is asked once per head, and only when nothing but that approval is missing. `OwnerAsk::$step` says where an approved head stands:
 
@@ -183,6 +183,8 @@ It also covers a later review that failed (before or after the request, or after
 `FinalAskOnMigratedInstallTest` (group `persistence`) proves the same path on the tables the migrations build. The container's watcher, publisher and GitHub adapters run over recorded answers, and the protected paths come from a mirror of a temporary bare remote. Run it with `vendor/bin/phpunit --testdox tests/Core/Review/UseCase/PublishVerdict/FinalAskOnMigratedInstallTest.php`.
 
 It covers the question on the first head, reworks, the one request once CI is green and the head merges, the build slot free during the wait, a publication delivered again, and an approval withdrawn by a dismissed review. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum. `EarlyOwnerAsksTest` covers the passes that go wrong half-way.
+
+It also covers answers on a head the branch moved past: a late approval by review and by comment, one withdrawn there by a dismissed review or a deleted comment, a late send-back, and a rework that changes one part of the dependency, which a late approval does not cover.
 
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
 
