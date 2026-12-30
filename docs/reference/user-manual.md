@@ -3671,7 +3671,7 @@ A finding that says more is kept too: one that quotes an error or a diagnostic, 
 
 A reviewer whose findings are all refuted (or P3 findings the verdict step set aside) counts as approving; a quote drop never counts that way.
 
-The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call. When Intakt publishes that round and it has no verdict, its comment [names the dropped findings](#reviewer-for-loop-mode).
+The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call. When the dropped findings are why such a round has no verdict, its published comment [names them](#reviewer-for-loop-mode).
 
 Each dropped finding is recorded with the round in the ledger, in the round's `judge_done` event, with the reason it was dropped (such as "none of its 1 quoted code fragments is in the change"). `bin/console intakt:ledger:events` prints that event. The MCP tool `review_status` returns the dropped findings, with their reasons, under `dropped` once the round is judged (see [Connecting an agent through MCP](mcp.md)).
 

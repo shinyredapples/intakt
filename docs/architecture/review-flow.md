@@ -702,9 +702,9 @@ A judged round can end `blocked` because each finding was dropped, by the quote 
 - `dropped` is not empty;
 - at least one reviewer's stored `changes`, not a failed review, was counted as `blocked`.
 
-The last condition keeps the drop of an approving reviewer's own note from being blamed for a round that a failed reviewer left without a verdict.
+The last condition keeps the drop of an approving reviewer's own note from being blamed for a round that a failed reviewer left without a verdict. The same holds for a `changes` whose every finding the declaration check refuted: it counts as `approve`, so beside a failed reviewer the round keeps the bare `Error`.
 
-The `Error` status then keeps its description (`Intakt could not review this head.`), and `LoopReviewComment::allDroppedTextOf()` writes the comment before it. It never says that no reviewer could give a verdict:
+When all three hold, the `Error` status keeps its description (`Intakt could not review this head.`), and `LoopReviewComment::allDroppedTextOf()` writes the comment before it. It never says that no reviewer could give a verdict:
 
 ```text
 **Review by Intakt** (head aaaaaaaaaaaa)
@@ -717,7 +717,7 @@ Intakt dropped every finding the reviewers reported on this head, so this round 
 
 The comment comes also when another reviewer approved but the quorum was missed. When a reviewer also failed, `Reviewers without a verdict:` follows with one line per reviewer that has a reason. Finding and reason are redacted apart, each on its own line with `<!--` broken. There is no `json` block, so the loop reads no verdict, and a retry posts no second comment.
 
-Tests: `PublishVerdictTest` (every finding named with its reason, beside an approval, beside a failed reviewer, one comment on a retry, and three rounds that must not say it: a failed review beside an approval's dropped note, a kept finding without a vote, and a finding to act on) and `LoopReviewCommentTest` (the protected lines).
+Tests: `PublishVerdictTest` (every finding named with its reason, a refuted one beside a quote drop, beside an approval, beside a failed reviewer, one comment on a retry, and four rounds that must not say it: a failed review beside an approval's dropped note or beside refuted claims alone, a kept finding without a vote, and a finding to act on) and `LoopReviewCommentTest` (the protected lines).
 
 ## Declaration check
 
