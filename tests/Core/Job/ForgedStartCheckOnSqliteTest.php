@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
@@ -37,6 +36,7 @@ use Intakt\Core\Job\Infrastructure\OrphanedJobs;
 use Intakt\Core\Job\Infrastructure\StartCheckFailure;
 use Intakt\Core\Job\Infrastructure\StartCheckLog;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -116,10 +116,7 @@ final class ForgedStartCheckOnSqliteTest extends KernelTestCase
 
     private function runnerOn(FakeDockerEngine $fake): ContainerJobRunner
     {
-        $manager = $this->manager();
-        $tool = new SchemaTool($manager);
-        $tool->dropDatabase();
-        $tool->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
 
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);

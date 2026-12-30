@@ -25,6 +25,14 @@ final class CiMainJobTest extends SandboxTestCase
 
     private const string GUARD = "(github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true')";
 
+    // Every part of an engine has its job here: a part without one would leave its tests out unnoticed.
+    private const array ENGINE_JOBS = [
+        ['engine' => 'mysql', 'part' => '1/1'],
+        ['engine' => 'mariadb', 'part' => '1/1'],
+        ['engine' => 'postgresql', 'part' => '1/2'],
+        ['engine' => 'postgresql', 'part' => '2/2'],
+    ];
+
     public function testTheMainJobRunsOnAPushOnlyAndOnlyReadsActions(): void
     {
         $job = $this->job('main');
@@ -124,9 +132,9 @@ final class CiMainJobTest extends SandboxTestCase
 
         self::assertSame(['changes', 'ref'], $job['needs'] ?? null);
         self::assertSame("\${{ !cancelled() && !failure() && needs.changes.result == 'success' && needs.changes.outputs.persistence == 'true' && ".self::GUARD.' }}', $job['if'] ?? null);
-        self::assertSame(['fail-fast' => false, 'matrix' => ['engine' => ['mysql', 'mariadb', 'postgresql']]], $job['strategy'] ?? null);
+        self::assertSame(['fail-fast' => false, 'matrix' => ['include' => self::ENGINE_JOBS]], $job['strategy'] ?? null);
         self::assertSame(['database'], array_keys($job['services'] ?? []));
-        self::assertSame('.github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL"', $this->stepNamed('persistence-engine', "Run the persistence group on the engine's database image")['run'] ?? null);
+        self::assertSame('.github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL|$PART"', $this->stepNamed('persistence-engine', "Run the persistence group on the engine's database image")['run'] ?? null);
     }
 
     // One value serves the matrix because each engine's job counts its own time; an engine that needs another limit changes this test.
@@ -134,7 +142,7 @@ final class CiMainJobTest extends SandboxTestCase
     {
         $job = $this->job('persistence-engine');
 
-        self::assertSame(['engine' => ['mysql', 'mariadb', 'postgresql']], $job['strategy']['matrix'] ?? null);
+        self::assertSame(['include' => self::ENGINE_JOBS], $job['strategy']['matrix'] ?? null);
         self::assertSame(20, $job['timeout-minutes'] ?? null);
     }
 

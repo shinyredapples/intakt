@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Contract\RemoveReplayedEvents;
@@ -118,11 +117,10 @@ final class RemoveReplayedEventsHandlerTest extends KernelTestCase
     protected function setUp(): void
     {
         $container = self::getContainer();
-        EmptyDatabase::in($container);
+        EmptyDatabase::rowsIn($container);
         $manager = $container->get('doctrine')->getManager();
         self::assertInstanceOf(EntityManagerInterface::class, $manager);
         $this->manager = $manager;
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         AppendOnlyTriggers::in($manager->getConnection());
     }
 

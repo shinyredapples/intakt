@@ -63,6 +63,18 @@ final class PersistenceEnginesTest extends SandboxTestCase
         self::assertFileExists($sandbox->root.'/marks/end.three');
     }
 
+    public function testEveryEngineRunsThePartItWasGiven(): void
+    {
+        $sandbox = $this->sandboxWithFakeDocker();
+
+        $this->runEngines($sandbox);
+
+        foreach (['one' => '1/1', 'two' => '1/2', 'three' => '2/2'] as $network => $part) {
+            $arguments = explode("\n", trim((string) file_get_contents($sandbox->root.'/marks/arguments.'.$network)));
+            self::assertSame(['.github/ci/persistence-part.sh', $part], array_slice($arguments, -2));
+        }
+    }
+
     // No locked package carries a checksum, so an engine that could write to Composer's cache could plant an archive the others install.
     public function testEveryEngineReadsTheOneRestoredComposerCacheReadOnly(): void
     {
@@ -87,7 +99,7 @@ final class PersistenceEnginesTest extends SandboxTestCase
         $sandbox = $this->sandboxWithFakeDocker();
 
         $result = $sandbox->runScript(
-            'set -eo pipefail; PATH="$PWD/bin:$PATH" '.escapeshellarg(self::SCRIPT).' "one|registry.example/db/one:1|one|sqlite:///one"',
+            'set -eo pipefail; PATH="$PWD/bin:$PATH" '.escapeshellarg(self::SCRIPT).' "one|registry.example/db/one:1|one|sqlite:///one|1/1"',
             ['CI_IMAGE' => 'intakt-ci:test', 'GITHUB_WORKSPACE' => $sandbox->root, 'MARKS' => $sandbox->root.'/marks'],
         );
 
@@ -124,8 +136,8 @@ final class PersistenceEnginesTest extends SandboxTestCase
     {
         return $sandbox->runScript(
             'set -eo pipefail; umask 077; PATH="$PWD/bin:$PATH" '.escapeshellarg(self::SCRIPT)
-            .' "one|registry.example/db/one:1|one|sqlite:///one" "two|registry.example/db/two:1|two|sqlite:///two"'
-            .' "three|registry.example/db/three:1|three|sqlite:///three"',
+            .' "one|registry.example/db/one:1|one|sqlite:///one|1/1" "two|registry.example/db/two:1|two|sqlite:///two|1/2"'
+            .' "three|registry.example/db/three:1|three|sqlite:///three|2/2"',
             ['CI_IMAGE' => 'intakt-ci:test', 'GITHUB_WORKSPACE' => $sandbox->root, 'MARKS' => $sandbox->root.'/marks', 'COMPOSER_CACHE' => $sandbox->root.'/temp/composer-cache'],
         );
     }
