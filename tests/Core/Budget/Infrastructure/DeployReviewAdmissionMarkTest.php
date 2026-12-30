@@ -13,6 +13,7 @@ use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployMark;
 use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
@@ -38,6 +39,7 @@ use Throwable;
 #[CoversClass(DeployMark::class)]
 #[CoversClass(ReviewAdmissionClosed::class)]
 #[CoversClass(OwnerHolds::class)]
+#[CoversClass(DeployInProgress::class)]
 #[UsesClass(DeployOwnership::class)]
 #[UsesClass(SharedHold::class)]
 final class DeployReviewAdmissionMarkTest extends KernelTestCase
@@ -141,13 +143,52 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         });
     }
 
-    public function testAMarkAnEarlierDeployLeftIsReplacedWhenTheNextDeployPlacesItsDrain(): void
+    public function testADeployIsRefusedOverTheDrainOfOneWhoseCommandMayStillRunAndChangesNothing(): void
     {
         $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $before = (string) file_get_contents($this->file());
 
-        $this->mark()->placeTheDeploysDrain($this->later('+2 hours'));
+        try {
+            $this->mark()->placeTheDeploysDrain($this->later('+2 hours'));
+            self::fail('A deploy took over the drain of an earlier one.');
+        } catch (DeployInProgress $refused) {
+            self::assertStringContainsString('its command may still run', $refused->getMessage());
+            self::assertStringContainsString('intakt:undrain', $refused->getMessage());
+        }
 
-        self::assertFalse($this->mark()->closedByADeploy());
+        self::assertStringEqualsFile($this->file(), $before);
+        self::assertTrue($this->locks->createLock(DeployReviewAdmission::ROUND_START_LOCK)->acquire(false));
+        $this->clock->sleep(3600);
+        self::assertFalse($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testADeployReplacesTheOpenMarkOfOneThatWasKilledWhileItStillWaited(): void
+    {
+        $killed = $this->mark()->placeTheDeploysDrain($this->later('+1 hour'));
+
+        $this->assertReplacedBy($this->mark()->placeTheDeploysDrain($this->later('+2 hours')));
+
+        self::assertFalse($this->mark()->liftTheDeploysDrain($killed));
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
+    }
+
+    public function testADeployReplacesAClosedMarkWhoseDrainIsNoLongerInEffect(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $this->clock->sleep(3600);
+
+        $this->assertReplacedBy($this->mark()->placeTheDeploysDrain($this->later('+2 hours')));
+    }
+
+    public function testADeployReplacesTheDrainAnOwnerPlacedOverAnEarlierDeploysClosedMark(): void
+    {
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
+        $this->mark()->placeAnOwnersDrain($this->later('+3 hours'));
+
+        $this->assertReplacedBy($this->mark()->placeTheDeploysDrain($this->later('+2 hours')));
+
+        $this->clock->sleep(2 * 3600);
+        self::assertFalse($this->holds->inEffect(SharedHold::Drain));
     }
 
     public function testAMarkTakenBackAfterAStopAdmitsRoundsAgain(): void
@@ -543,6 +584,12 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
     private function markOver(OwnerHolds $holds): DeployReviewAdmissionMark
     {
         return new DeployReviewAdmissionMark($this->directory, $holds, $this->ownership(), $this->locks);
+    }
+
+    private function assertReplacedBy(string $drain): void
+    {
+        self::assertStringEqualsFile($this->file(), sprintf('{"drain":"%s","closed":false}', $drain));
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
     }
 
     /**
