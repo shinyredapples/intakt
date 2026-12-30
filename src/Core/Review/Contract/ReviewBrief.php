@@ -14,6 +14,7 @@ final readonly class ReviewBrief
      * @param array<string, EscalationVerdict> $escalations
      * @param list<Finding>                    $scoped
      * @param list<Finding>                    $backInScope
+     * @param list<Finding>                    $closed
      */
     public function __construct(
         public ChangeUnderReview $change,
@@ -26,10 +27,21 @@ final readonly class ReviewBrief
         public ?HeadCheckResult $check = null,
         // The findings of earlier rounds whose missing-caller claim the task's decisions move to a named successor while the diff adds no caller, because both reviewer paths lower a repeat of one before the guards, and the round before it stores the verdict; none on the first round.
         public array $scoped = [],
-        // The open P3 claims the scope lowered when the ledger first recorded them and no longer holds, because a repeat the goalpost rule would hold at the P3 the scope gave it must count at the reviewer's severity again once the scope ended; none on the first round.
+        // The P3 claims, open or closed, the scope lowered when the ledger first recorded them and no longer holds, because a repeat the goalpost rule would hold at the P3 the scope gave it must count at the reviewer's severity again once the scope ended; none on the first round.
         public array $backInScope = [],
         // The reviewer's own last review of the change when the change's diff is only the delta from that review's head, because the reviewer must be told what it is shown and what it said before; none when it is shown the whole diff.
         public ?ScopedReReview $since = null,
+        // The findings of earlier rounds that were closed when the round began, under their ledger ids, because a reviewer that missed the round in which another one closed a finding still knows its id: naming it is no invented id; none on the first round.
+        public array $closed = [],
     ) {
+    }
+
+    // Open and closed alike, because a repeat of either keeps what the ledger holds under its id: its severity, its tags and its owner routing.
+    /**
+     * @return list<Finding>
+     */
+    public function earlier(): array
+    {
+        return [...$this->open, ...$this->closed];
     }
 }

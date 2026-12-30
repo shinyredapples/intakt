@@ -12,7 +12,7 @@ use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Contract\VerdictUnreadableStage;
 use Intakt\Core\Review\Domain\GoalpostRule;
 
-// Plain code checks the ids, because only the request knows which findings were open; an id the reviewer invented would otherwise close or revive a finding that never existed. One home for the reviewer in the app's own process and the one in a review job.
+// Plain code checks the ids, because only the request knows which findings the ledger holds, open or closed; an id the reviewer invented would otherwise close or revive a finding that never existed. One home for the reviewer in the app's own process and the one in a review job.
 final readonly class OpenFindingIds
 {
     // A capital letter and a short number, because FindingLedger numbers its findings that way and such an id is too short to hold a key.
@@ -42,24 +42,35 @@ final readonly class OpenFindingIds
         return $this->scoped->counted($brief, $verdict, new GoalpostRule());
     }
 
+    // A closed id is one the ledger gave, so it is no reason to refuse the verdict (#6279): resolving it again changes nothing, and a repeat of it opens the finding again, because a reviewer that still sees the problem must not be silenced by another one's resolution.
     /**
      * @throws VerdictUnreadable
      */
     public function checkedAgainst(ReviewBrief $brief, Verdict $verdict): Verdict
     {
-        $open = array_map(static fn (Finding $finding): string => $finding->id, $brief->open);
-        $repeated = array_map(static fn (Finding $finding): string => $finding->id, array_filter($verdict->findings, static fn (Finding $finding): bool => $finding->repeat));
+        $issued = $this->idsOf($brief->earlier());
+        $repeated = $this->idsOf(array_filter($verdict->findings, static fn (Finding $finding): bool => $finding->repeat));
         $resolved = array_map(static fn (ResolvedFinding $resolved): string => $resolved->id, $verdict->resolved);
-        $unknown = array_unique([...array_diff($resolved, $open), ...array_diff($repeated, $open)]);
+        $unknown = array_unique([...array_diff($resolved, $issued), ...array_diff($repeated, $issued)]);
 
         if ([] !== $unknown) {
             throw $this->unknownIds($unknown);
         }
 
-        // Refused, because the ledger cannot tell which of the two the reviewer meant; key-safe, because every id named here is an open one the ledger gave.
+        // Refused, because the ledger cannot tell which of the two the reviewer meant; key-safe, because every id named here is one the ledger gave.
         $contradicted = array_unique(array_intersect($resolved, $repeated));
 
-        return [] === $contradicted ? $verdict : throw VerdictUnreadable::becauseKeySafe(sprintf('the verdict marks ids both resolved and repeat: %s.', implode(', ', $contradicted)));
+        return [] === $contradicted ? $this->resolvingOnlyOpen($brief, $verdict) : throw VerdictUnreadable::becauseKeySafe(sprintf('the verdict marks ids both resolved and repeat: %s.', implode(', ', $contradicted)));
+    }
+
+    /**
+     * @param array<Finding> $findings
+     *
+     * @return list<string>
+     */
+    private function idsOf(array $findings): array
+    {
+        return array_values(array_map(static fn (Finding $finding): string => $finding->id, $findings));
     }
 
     // The ids are the model's own text, so they are recorded only when each has the short shape of a ledger id, which leaves no room for a key; otherwise only the stage is.
@@ -71,5 +82,13 @@ final readonly class OpenFindingIds
         $reason = sprintf('the verdict names ids that were not open: %s.', implode(', ', $unknown));
 
         return [] === preg_grep(self::LEDGER_ID, $unknown, PREG_GREP_INVERT) ? VerdictUnreadable::becauseKeySafe($reason) : VerdictUnreadable::because($reason, VerdictUnreadableStage::NotLedgerIds);
+    }
+
+    // Dropped and not passed on, because the round would otherwise record a finding as resolved by a reviewer that found it closed already.
+    private function resolvingOnlyOpen(ReviewBrief $brief, Verdict $verdict): Verdict
+    {
+        $open = $this->idsOf($brief->open);
+
+        return $verdict->withResolved(array_values(array_filter($verdict->resolved, static fn (ResolvedFinding $resolved): bool => in_array($resolved->id, $open, true))));
     }
 }

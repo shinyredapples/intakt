@@ -266,6 +266,11 @@ final class ReviewRound implements HasPlace
         return $this->change->openFindings;
     }
 
+    public function closedFindingsJson(): ?string
+    {
+        return $this->change->closedFindings;
+    }
+
     public function reportedFindingsJson(): ?string
     {
         return $this->reportedFindings;

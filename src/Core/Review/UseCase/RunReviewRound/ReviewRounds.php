@@ -369,6 +369,14 @@ final readonly class ReviewRounds
     }
 
     /**
+     * @return list<Finding>
+     */
+    public function closedFindingsOf(ReviewRound $round): array
+    {
+        return $this->findings->closedFor($round);
+    }
+
+    /**
      * @return list<TrackedFinding>
      */
     public function recordedFindingsBefore(ReviewRound $round): array

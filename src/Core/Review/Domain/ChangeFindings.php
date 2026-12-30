@@ -37,9 +37,9 @@ final class ChangeFindings
     ) {
     }
 
-    public function openRound(string $openFindingsJson): ChangeRound
+    public function openRound(string $openFindingsJson, string $closedFindingsJson): ChangeRound
     {
-        return new ChangeRound($this->change, ++$this->rounds, $openFindingsJson);
+        return new ChangeRound($this->change, ++$this->rounds, $openFindingsJson, $closedFindingsJson);
     }
 
     public function findingsJson(): string
