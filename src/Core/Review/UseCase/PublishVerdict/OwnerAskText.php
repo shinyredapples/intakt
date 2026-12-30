@@ -139,15 +139,16 @@ final readonly class OwnerAskText
             VerdictNeed::MissingClass => sprintf(self::UNCLASSED, $this->spelled((string) $verdict->role)),
             VerdictNeed::SecurityDisagreement => self::DISAGREES,
         };
-        $reason = null === $verdict->reason || '' === trim($verdict->reason) ? [] : [self::REASON, '> '.$this->escaped(mb_strcut($this->redacted($verdict->reason), 0, self::REASON_BYTES, 'UTF-8'))];
+        // Redacted before it is cut, because a cut secret no longer has the shape that gives it away.
+        $reason = null === $verdict->reason || '' === trim($verdict->reason) ? [] : [self::REASON, '> '.$this->escaped(mb_strcut($this->redactor?->redact($verdict->reason) ?? new Redaction()->redact($verdict->reason), 0, self::REASON_BYTES, 'UTF-8'))];
 
         return [$concern, ...$reason, '', self::THIS_HEAD];
     }
 
-    // Redacted before it is cut, because a cut secret no longer has the shape that gives it away.
-    private function redacted(string $text): string
+    // The whole reason, because the owner approves by it. It never holds a failed lookup's or git's own message: a head with one shows no decision.
+    private function findingLineOf(DependencyFinding $finding): string
     {
-        return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
+        return '- '.$this->spelled($finding->subject).': '.$this->escaped($finding->reason);
     }
 
     private function pathLineOf(string $path): string
@@ -164,12 +165,6 @@ final readonly class OwnerAskText
     private function under(string $heading, array $entries): array
     {
         return [] === $entries ? [] : ["\n".$heading."\n".$entries[0], ...array_slice($entries, 1)];
-    }
-
-    // The whole reason, because the owner approves by it. It never holds a failed lookup's or git's own message: a head with one shows no decision.
-    private function findingLineOf(DependencyFinding $finding): string
-    {
-        return '- '.$this->spelled($finding->subject).': '.$this->escaped($finding->reason);
     }
 
     /**

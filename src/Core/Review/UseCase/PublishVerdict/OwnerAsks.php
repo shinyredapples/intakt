@@ -149,7 +149,7 @@ final readonly class OwnerAsks
         }
     }
 
-    // Null for a head no verdict raises a request for: a replay or a refused head, a pull request the loop asks about itself, a head without protected paths, and a dependency bot's, whose one approval is asked at the end.
+    // Null when no verdict may raise a request, because the head is refused, unprotected or asked about elsewhere (the loop's own, or a dependency bot's at the end).
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -184,7 +184,7 @@ final readonly class OwnerAsks
         return new OwnerAsk($changes, OutcomeCause::ProtectedPaths, OwnerAskStep::Asking, $request, $verdict);
     }
 
-    // Null for a head whose decisions were never read.
+    // Null for a head whose decisions were never read, because that differs from one that shows none.
     /**
      * @return ?list<ShownDecision>
      */
@@ -298,7 +298,7 @@ final readonly class OwnerAsks
             'unreadable' => $ask->changes->unreadable,
             'cause' => $ask->cause->value,
             // Without the judge's words, because no ledger line is ever removed and the stored round holds them.
-            ...null === $ask->raisedBy ? [] : ['need' => $ask->raisedBy->need->value, 'reviewer' => $ask->raisedBy->role],
+            ...$ask->raisedBy instanceof AskAboutVerdict ? ['need' => $ask->raisedBy->need->value, 'reviewer' => $ask->raisedBy->role] : [],
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
     }
 }

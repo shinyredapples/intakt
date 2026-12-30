@@ -14,7 +14,7 @@ final readonly class AskAboutVerdict implements CommandMessage
         public string $roundId,
         public CommitId $head,
         public VerdictNeed $need,
-        // The role of the code reviewer who judged, none for the security review.
+        // None for the security review, because no reviewer's role judged it.
         public ?string $role = null,
         // The judge's own words, so untrusted text.
         public ?string $reason = null,

@@ -13,12 +13,12 @@ use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
-use Intakt\Core\Review\Domain\ReviewSubject;
-use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictNeed;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\ReviewSubject;
+use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Intakt\Core\Review\UseCase\PublishVerdict\QueueTheVerdictRequest;
@@ -65,7 +65,14 @@ final class QueueTheVerdictRequestTest extends TestCase
     #[DataProvider('classes')]
     public function testACodeReviewersClassDecidesWhetherTheOwnerIsAskedAbout(?ProtectedClass $class, ?VerdictNeed $need): void
     {
-        $reviewer = $this->reviewerWith('correctness', new Verdict(Decision::Approve, [], [], [], protected: $class, protected_reason: 'Why.'));
+        $reviewer = $this->reviewerWith('correctness', new Verdict(
+            Decision::Approve,
+            [],
+            [],
+            [],
+            protected: $class,
+            protected_reason: 'Why.',
+        ));
         $this->handOver();
 
         $this->receive($reviewer);
@@ -109,6 +116,9 @@ final class QueueTheVerdictRequestTest extends TestCase
         $this->queued = [];
     }
 
+    /**
+     * @param non-empty-string $role
+     */
     private function reviewerWith(string $role, Verdict $verdict): RoundReviewer
     {
         $round = new ReviewRound(Uuid::v7(), new ReviewTarget(new ReviewSubject('alpha', __DIR__, 'Add the thing.', 'diff --git a/a b/a'), SampleIdentity::any()), new ChangeRound(self::CHANGE, 1, '[]'));
@@ -121,18 +131,26 @@ final class QueueTheVerdictRequestTest extends TestCase
 
     private function handOver(): void
     {
-        new WatcherLedger($this->ledger)->changeHandedToIntakt('alpha', new OpenChange(new ChangeId(self::CHANGE), new CommitId(str_repeat('a', 40)), new DateTimeImmutable()));
+        new WatcherLedger($this->ledger)->changeHandedToIntakt('alpha', new OpenChange(new ChangeId(self::CHANGE), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-30T00:00:00+00:00')));
     }
 
     private function receive(RoundReviewer $reviewer): void
     {
-        $bus = $this->createStub(MessageBusInterface::class);
+        $bus = self::createStub(MessageBusInterface::class);
         $bus->method('dispatch')->willReturnCallback(function (object $message): Envelope {
             $this->queued[] = $message;
 
             return new Envelope($message);
         });
 
-        new QueueTheVerdictRequest(new HandedOverChanges($this->ledger), $bus, StoredSerializerFactory::create())(new CompletedEvent($reviewer, new Marking()));
+        new QueueTheVerdictRequest(new HandedOverChanges($this->ledger), $bus, StoredSerializerFactory::create())($this->completed($reviewer));
+    }
+
+    /**
+     * @return CompletedEvent<object>
+     */
+    private function completed(object $subject): CompletedEvent
+    {
+        return new CompletedEvent($subject, new Marking());
     }
 }

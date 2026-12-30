@@ -729,7 +729,10 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     public function testAMissingReviewerVendorLeavesTheDecisionToTheOwnerForGood(QuorumPolicy $quorum, array $asked, string $status): void
     {
         $this->openPullOf('bin/check');
-        $this->reviewed(new VerdictPerRole(otherwise: self::judged(ProtectedClass::Neutral), failures: ['Look at part 3.' => new ProviderRejectedTheKey(new RuntimeException('401'))]), $quorum);
+        $this->reviewed(new VerdictPerRole(
+            otherwise: self::judged(ProtectedClass::Neutral),
+            failures: ['Look at part 3.' => new ProviderRejectedTheKey(new RuntimeException('401'))],
+        ), $quorum);
 
         $this->passAt('+0 minutes');
         $soon = $this->shown();
@@ -900,7 +903,10 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     public function testAFailedReviewBesideALooseningVerdictLeavesTheDecisionToTheOwnerForGood(): void
     {
         $this->openPullOf('bin/check');
-        $vendor = new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens), failures: ['Look at part 3.' => new ProviderRejectedTheKey(new RuntimeException('401'))]);
+        $vendor = new VerdictPerRole(
+            otherwise: self::judged(ProtectedClass::Loosens),
+            failures: ['Look at part 3.' => new ProviderRejectedTheKey(new RuntimeException('401'))],
+        );
         new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', $this->listed());
         $this->reviewed($vendor, QuorumPolicy::Majority);
         $this->passAt('+0 minutes');
@@ -1135,6 +1141,23 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $container->set(StaleVerdicts::class, new StaleVerdicts(new StandingQueryBus($this->fixture->identityFor(RoundFixture::TASK, $this->head), $this->entities()), $container->get('command.bus'), $container->get(StartedRounds::class), $container->get(WatcherLedger::class), $container->get(OpenFindingsWrites::class)));
     }
 
+    private static function neutral(): VerdictPerRole
+    {
+        return new VerdictPerRole(otherwise: self::judged(ProtectedClass::Neutral));
+    }
+
+    private static function judged(?ProtectedClass $class, string $reason = 'It drops a check.'): Verdict
+    {
+        return new Verdict(
+            Decision::Approve,
+            [],
+            [],
+            [],
+            protected: $class,
+            protected_reason: $class instanceof ProtectedClass ? $reason : null,
+        );
+    }
+
     // The watcher's own start of the round recorded with it, because a head without one would get a second review once its CI is green.
     private function reviewed(VerdictPerRole $vendor, ?QuorumPolicy $quorum = null): string
     {
@@ -1163,11 +1186,30 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return [$roundId, array_slice($this->fixture->bus->messages, $sent)];
     }
 
+    private static function loosening(): VerdictPerRole
+    {
+        return new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens));
+    }
+
     // One reviewer's verdict and the worker's turn that follows, because the request goes out when the verdict arrives.
     private function arrives(ReviewWithReviewer $message, VerdictPerRole $vendor): void
     {
         $this->fixture->deliver($message, $vendor);
         $this->work();
+    }
+
+    // Read from the ledger, because only its lines name the verdict and the head it judged.
+    /**
+     * @return list<array{string, ?string, string, string}>
+     */
+    private function verdictRequests(): array
+    {
+        $lines = array_map(PayloadFields::of(...), iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked), false));
+
+        return array_values(array_map(
+            static fn (PayloadFields $line): array => [(string) $line->text('need'), $line->text('reviewer'), (string) $line->text('head'), (string) $line->text('round')],
+            array_filter($lines, static fn (PayloadFields $line): bool => null !== $line->text('need')),
+        ));
     }
 
     private function judge(VerdictPerRole $vendor): void
@@ -1176,35 +1218,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
             ++$this->judged;
             $this->fixture->judge($vendor)($judging);
         }
-    }
-
-    // The ledger's requests that a verdict raised, with what names that verdict and the head it judged.
-    /**
-     * @return list<array{string, ?string, string, string}>
-     */
-    private function verdictRequests(): array
-    {
-        $lines = array_map(static fn (RecordedEvent $line): PayloadFields => PayloadFields::of($line), iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked), false));
-
-        return array_values(array_map(
-            static fn (PayloadFields $line): array => [(string) $line->text('need'), $line->text('reviewer'), (string) $line->text('head'), (string) $line->text('round')],
-            array_filter($lines, static fn (PayloadFields $line): bool => null !== $line->text('need')),
-        ));
-    }
-
-    private static function judged(?ProtectedClass $class, string $reason = 'It drops a check.'): Verdict
-    {
-        return new Verdict(Decision::Approve, [], [], [], protected: $class, protected_reason: null === $class ? null : $reason);
-    }
-
-    private static function neutral(): VerdictPerRole
-    {
-        return new VerdictPerRole(otherwise: self::judged(ProtectedClass::Neutral));
-    }
-
-    private static function loosening(): VerdictPerRole
-    {
-        return new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens));
     }
 
     // A worker's turn, the watcher's pass and another turn, because the pass only queues what the worker publishes.

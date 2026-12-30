@@ -16,7 +16,7 @@ final readonly class OwnerAsk
         public OutcomeCause $cause,
         public OwnerAskStep $step,
         public PublishedVerdict $verdict,
-        // Set for the request a verdict raised, none for the request at the end.
+        // None for the request at the end, because no single verdict raised it.
         public ?AskAboutVerdict $raisedBy = null,
     ) {
     }
