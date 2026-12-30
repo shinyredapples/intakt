@@ -28,6 +28,8 @@ use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictPublished;
@@ -1167,6 +1169,36 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
     }
 
+    public function testARequestForChangesWithARefutedAndAQuoteDroppedFindingNamesBothWithTheirReasons(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes(
+            $this->refutedByTheHead('F1'),
+            $this->placed('F2', Severity::P1, '`missingProbeSymbol` runs without a guard.'),
+        )]);
+
+        self::assertStringContainsString(implode("\n", [
+            self::ALL_DROPPED,
+            '',
+            '- [P1] src/Thing.php:3: The file `RecordingBus.php` does not exist.',
+            '  - Dropped: the head contains the file `RecordingBus.php` that the finding says is missing',
+            '- [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.',
+            '  - Dropped: none of its 1 quoted code fragments is in the change',
+            '',
+            '<!-- ',
+        ]), $this->commentBody());
+    }
+
+    // A request for changes whose every finding the head refuted counts as an approval, so the failed review alone is why the round has no verdict.
+    public function testDroppedRefutedFindingsAreNotBlamedForARoundAFailedReviewerLeftWithoutAVerdict(): void
+    {
+        $this->publishRoundJudgedOn([
+            'Look at part 1.' => $this->changes($this->refutedByTheHead('F1')),
+            'Look at part 2.' => Verdict::noTools(),
+        ]);
+
+        self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
+    }
+
     public function testABlockedRoundWithAFindingThatWasKeptDoesNotSayEveryFindingWasDropped(): void
     {
         $this->publishRoundJudgedOn([
@@ -2091,6 +2123,12 @@ final class PublishVerdictTest extends KernelTestCase
     private function unplaced(string $id, Severity $severity, string $text): Finding
     {
         return new Finding($id, $severity, null, null, null, $text, FixableBy::Builder, false, null, null);
+    }
+
+    // RecordingBus.php is a file of the fixture's checkout, so the declaration check refutes the claim.
+    private function refutedByTheHead(string $id): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/Thing.php', 3, null, 'The file `RecordingBus.php` does not exist.', FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::File, 'RecordingBus.php'));
     }
 
     /**
