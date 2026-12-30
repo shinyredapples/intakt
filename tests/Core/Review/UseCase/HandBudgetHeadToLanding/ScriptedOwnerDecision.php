@@ -19,4 +19,9 @@ final class ScriptedOwnerDecision implements OwnerApprovals
     {
         return new NewestOwnerDecision($this->decision);
     }
+
+    public function newestDecisionsOnEarlier(string $project, ChangeId $change, array $heads): array
+    {
+        return array_fill_keys(array_column($heads, 'hash'), new NewestOwnerDecision(null));
+    }
 }

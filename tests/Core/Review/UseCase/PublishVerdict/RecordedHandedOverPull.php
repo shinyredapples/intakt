@@ -56,6 +56,7 @@ final class RecordedHandedOverPull
         $address = new Uri(strtr($url, ['[' => '%5B', ']' => '%5D']));
         $path = $address->getPath();
         $body = is_string($options['body'] ?? null) ? $options['body'] : '';
+        $this->conversation->othersComments = $this->owner->comments;
 
         return match (true) {
             self::REPOSITORY === $path => $this->json(['default_branch' => 'main']),

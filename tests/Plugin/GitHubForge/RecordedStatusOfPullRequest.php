@@ -17,6 +17,10 @@ final class RecordedStatusOfPullRequest
     /** @var list<string> */
     public array $comments = [];
 
+    // What people wrote, listed after Intakt's own, because GitHub lists every comment of a pull request together.
+    /** @var list<mixed> */
+    public array $othersComments = [];
+
     public int $eventReadsToFail = 0;
 
     /** @var list<array<mixed>> */
@@ -49,7 +53,7 @@ final class RecordedStatusOfPullRequest
         return match (true) {
             'GET' === $method && 'labels' === $what => $this->listing(array_map(static fn (string $label): array => ['name' => $label], $this->labels)),
             'GET' === $method && 'events' === $what => $this->eventsRead(),
-            'GET' === $method && 'comments' === $what => $this->listing($this->written),
+            'GET' === $method && 'comments' === $what => $this->listing([...$this->written, ...$this->othersComments]),
             'DELETE' === $method => $this->removal(rawurldecode(basename($path))),
             'comments' === $what => $this->comment($body),
             default => $this->addition($body),
@@ -57,7 +61,7 @@ final class RecordedStatusOfPullRequest
     }
 
     /**
-     * @param list<array<mixed>> $entries
+     * @param list<mixed> $entries
      */
     private function listing(array $entries): MockResponse
     {

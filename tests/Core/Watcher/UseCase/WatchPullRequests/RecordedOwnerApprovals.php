@@ -30,4 +30,9 @@ final class RecordedOwnerApprovals implements OwnerApprovals
 
         return new NewestOwnerDecision(in_array($change->value, $this->approved, true) ? new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-02T09:30:00+00:00')) : null);
     }
+
+    public function newestDecisionsOnEarlier(string $project, ChangeId $change, array $heads): array
+    {
+        return array_fill_keys(array_column($heads, 'hash'), new NewestOwnerDecision(null));
+    }
 }

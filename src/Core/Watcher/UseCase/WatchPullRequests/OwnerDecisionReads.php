@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Psr\Cache\CacheItemPoolInterface;
@@ -25,9 +26,13 @@ final readonly class OwnerDecisionReads
     ) {
     }
 
-    public function isDue(string $project, OpenChange $change): bool
+    // With the earlier heads read beside the listed one, or null for the listed head's own read, because a head that turns out to share a decision with more of them is due again, and one that shares none was still looked at.
+    /**
+     * @param ?list<ListedHead> $earlier
+     */
+    public function isDue(string $project, OpenChange $change, ?array $earlier = null): bool
     {
-        $due = $this->settled->getItem(self::keyOf($project, $change))->get();
+        $due = $this->settled->getItem(self::keyOf($project, $change, $earlier))->get();
 
         return !is_int($due) || $this->clock->now()->getTimestamp() >= $due;
     }
@@ -39,15 +44,22 @@ final readonly class OwnerDecisionReads
     }
 
     // Only for a read that began while the head was quiet. A pool that refuses the write only leaves the head due, because an extra request costs less than a decision nobody reads.
-    public function settled(string $project, OpenChange $change): void
+    /**
+     * @param ?list<ListedHead> $earlier
+     */
+    public function settled(string $project, OpenChange $change, ?array $earlier = null): void
     {
-        $this->settled->save($this->settled->getItem(self::keyOf($project, $change))->set($this->clock->now()->getTimestamp() + self::SETTLED_SECONDS)->expiresAfter(self::SETTLED_SECONDS));
+        $this->settled->save($this->settled->getItem(self::keyOf($project, $change, $earlier))->set($this->clock->now()->getTimestamp() + self::SETTLED_SECONDS)->expiresAfter(self::SETTLED_SECONDS));
     }
 
     // Length-prefixed, because a project name and a change address both come from outside and a joined key could name another head.
-    private static function keyOf(string $project, OpenChange $change): string
+    /**
+     * @param ?list<ListedHead> $earlier
+     */
+    private static function keyOf(string $project, OpenChange $change, ?array $earlier): string
     {
-        $parts = array_map(static fn (string $part): string => strlen($part).':'.$part, [$project, $change->id->value, $change->head->hash, (string) $change->updatedAt->getTimestamp()]);
+        $read = null === $earlier ? [] : ['earlier', ...array_column($earlier, 'head')];
+        $parts = array_map(static fn (string $part): string => strlen($part).':'.$part, [$project, $change->id->value, $change->head->hash, (string) $change->updatedAt->getTimestamp(), ...$read]);
 
         return 'watcher-owner-decision-read-'.hash('sha256', implode('', $parts));
     }

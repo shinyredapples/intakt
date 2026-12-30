@@ -88,6 +88,7 @@ final readonly class StatusMirrors
     {
         $decision = $this->recordOwnerDecisionOf($project, $change);
         $question = $this->askAboutDecisionsOf($project, $change);
+        $earlier = $this->recordEarlierAnswersOf($project, $change);
         $label = $this->reconcileLabelOf($project, $change);
         $recovery = $this->recoverHandOverOf($project, $change);
         $size = $this->recoverSizeHandOverOf($project, $change);
@@ -95,16 +96,13 @@ final readonly class StatusMirrors
         $verdict = $this->recoverVerdictOf($project, $change);
         $round = $this->recoverRoundOf($project, $change);
 
-        return $decision ?? $question ?? $label ?? $recovery ?? $size ?? $boot ?? $verdict ?? $round;
+        return $decision ?? $question ?? $earlier ?? $label ?? $recovery ?? $size ?? $boot ?? $verdict ?? $round;
     }
 
     private function recordOwnerDecisionOf(string $project, OpenChange $change): ?Throwable
     {
         try {
-            if ($this->approvals->recordFor($project, $change)) {
-                // After the decision is recorded, because a hand-over to landing that sees this mark takes the ledger's answer as the owner's.
-                $this->find->markOwnerRead($project, $change);
-            }
+            $this->approvals->recordFor($project, $change);
 
             return null;
             // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the decision again.
@@ -125,6 +123,24 @@ final readonly class StatusMirrors
             // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass asks again.
         } catch (Throwable $failure) {
             $this->logger->error('The owner was not asked about {change} of {project}: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // After the question step, because only its reading of the head shows which earlier heads share a decision with it.
+    private function recordEarlierAnswersOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            if ($this->approvals->recordEarlierFor($project, $change)) {
+                // After every decision is recorded, because a hand-over to landing that sees this mark takes the ledger's answer as the owner's.
+                $this->find->markOwnerRead($project, $change);
+            }
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the earlier heads again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The owner decisions on earlier heads of {change} of {project} were not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

@@ -21,7 +21,7 @@ final readonly class OwnerAskText
     private const string DEPENDENCY_TOO = 'It also changes dependencies in a way the dependency policy sends to the owner; an approval of this head covers both.';
     private const string DEPENDENCY_UNREAD = 'Intakt could not read whether this head\'s dependency change is routine, so it merges only once the owner has approved this head.';
     private const string DEPENDENCY_UNREAD_TOO = 'Intakt could not read whether this head also changes dependencies in a way only the owner decides; an approval of this head covers that too.';
-    private const string EARLY = 'Intakt asks on the first head that shows a change, while CI and the reviews go on. Answer on the head the pull request shows then, with an approving review or a comment `approve` followed by its full commit id. The answer covers this change and carries to later heads that keep it unchanged; a head that changes it is asked about again.';
+    private const string EARLY = 'Intakt asks on the first head that shows a change, while CI and the reviews go on. Answer on this head, also after a later push, or on a later head that keeps the change: with an approving review of it or a comment `approve` followed by its full commit id. The answer covers this change and carries to later heads that keep it unchanged; a head that changes it is asked about again.';
     private const string FOUND = 'Found by the dependency policy:';
     private const string UNREADABLE = 'Intakt could not read which paths this head changes, so it counts as protected.';
     private const string LISTED = 'Protected paths:';

@@ -14,4 +14,16 @@ interface OwnerApprovals
      * @throws ForgeReadFailed
      */
     public function newestDecisionOn(string $project, ChangeId $change, CommitId $head): NewestOwnerDecision;
+
+    // The same for heads the pull request showed before, by their commit id, because the owner can answer there, or take an approval back, after the branch moved on. All in one read, because a forge lists the words of the whole pull request together.
+    /**
+     * @param non-empty-list<CommitId> $heads
+     *
+     * @return array<string, NewestOwnerDecision>
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeRateLimited
+     * @throws ForgeReadFailed
+     */
+    public function newestDecisionsOnEarlier(string $project, ChangeId $change, array $heads): array;
 }

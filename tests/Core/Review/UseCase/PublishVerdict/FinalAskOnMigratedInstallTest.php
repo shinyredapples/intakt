@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\UseCase\DecideDependencyChange\DecideDependencyChange;
@@ -266,6 +267,139 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([[1, 1, 2], $first], [$asked, $named?->hash]);
     }
 
+    /**
+     * @return iterable<string, array{string, string, Closure(RecordedOwnerDecisions, string): void}>
+     */
+    public static function lateApprovals(): iterable
+    {
+        $untrusted = '{"require": {"acme/tool": "^1.0"}}';
+        $review = static fn (RecordedOwnerDecisions $owner, string $head) => $owner->reviewed('APPROVED', '2026-11-25T10:08:00Z', ['commit_id' => $head]);
+        $comment = static fn (RecordedOwnerDecisions $owner, string $head) => $owner->commented(RecordedOwnerDecisions::OWNER, 'approve '.$head, '2026-11-25T10:08:00Z');
+
+        yield 'a dependency change, by review' => ['composer.json', $untrusted, $review];
+        yield 'a dependency change, by comment' => ['composer.json', $untrusted, $comment];
+        yield 'a protected diff, by review' => ['bin/check', "changed\n", $review];
+        yield 'a protected diff, by comment' => ['bin/check', "changed\n", $comment];
+    }
+
+    // Answered before the rework's first pass, because that pass learns only halfway that the rework keeps the decision and must still read the answer.
+    /**
+     * @param Closure(RecordedOwnerDecisions, string): void $approve
+     */
+    #[DataProvider('lateApprovals')]
+    public function testAnApprovalOfTheAskedHeadGivenAfterTheBranchMovedOnCoversTheReworkInItsFirstPass(string $path, string $content, Closure $approve): void
+    {
+        $this->openPullOf($path, $content);
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $asked = $this->head;
+        $this->push('src/Thing.php', "reworked\n");
+        $approve($this->pull->owner, $asked);
+
+        $this->passAt('+10 minutes');
+        $first = $this->answerAtTheHead();
+        $this->passAt('+20 minutes');
+
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Approved], [$first, $this->answerAtTheHead()]);
+        self::assertSame([1, ['owner_asked first', 'owner_approved_head first']], [$this->shown()[0], $this->ownerLines(['first' => $asked, 'rework' => $this->head])]);
+    }
+
+    /**
+     * @return iterable<string, array{string, Closure(RecordedOwnerDecisions, string): void, Closure(RecordedOwnerDecisions, string): void}>
+     */
+    public static function withdrawalsOnEarlierHeads(): iterable
+    {
+        $review = static fn (string $state): Closure => static function (RecordedOwnerDecisions $owner, string $head) use ($state): void {
+            $owner->reviews = [];
+            $owner->reviewed($state, '2026-11-25T10:24:00Z', ['commit_id' => $head]);
+        };
+        $comment = static fn (RecordedOwnerDecisions $owner, string $head) => $owner->commented(RecordedOwnerDecisions::OWNER, 'approve '.$head, '2026-11-25T10:24:00Z');
+        $deleted = static function (RecordedOwnerDecisions $owner): void { $owner->comments = []; };
+
+        yield 'the review of the asked head dismissed' => ['first', $review('APPROVED'), $review('DISMISSED')];
+        yield 'the comment on the asked head deleted' => ['first', $comment, $deleted];
+        yield 'the review of a rework dismissed' => ['rework', $review('APPROVED'), $review('DISMISSED')];
+        yield 'the comment on a rework deleted' => ['rework', $comment, $deleted];
+    }
+
+    /**
+     * @param Closure(RecordedOwnerDecisions, string): void $approve
+     * @param Closure(RecordedOwnerDecisions, string): void $withdraw
+     */
+    #[DataProvider('withdrawalsOnEarlierHeads')]
+    public function testAnApprovalWithdrawnOnAnEarlierHeadMakesTheLaterHeadWaitAgainWithoutASecondRequest(string $on, Closure $approve, Closure $withdraw): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $heads = ['first' => $this->head];
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+10 minutes');
+        $heads['rework'] = $this->head;
+        $this->push('src/Other.php', "again\n");
+        $this->passAt('+20 minutes');
+        $heads['latest'] = $this->head;
+        $answers = [$this->answerAtTheHead()];
+        $approve($this->pull->owner, $heads[$on]);
+        $this->passAt('+30 minutes');
+        $answers[] = $this->answerAtTheHead();
+        $withdraw($this->pull->owner, $heads[$on]);
+        $this->passAt('+40 minutes');
+        $answers[] = $this->answerAtTheHead();
+        $this->passAt('+7 days');
+        $answers[] = $this->answerAtTheHead();
+
+        self::assertSame([ProtectedAskState::Open, ProtectedAskState::Approved, ProtectedAskState::Open, ProtectedAskState::Open], $answers);
+        self::assertSame([1, ['owner_asked first', 'owner_approved_head '.$on, 'owner_approvals_voided '.$on]], [$this->shown()[0], $this->ownerLines($heads)]);
+    }
+
+    public function testALateSendBackOfAnEarlierHeadEndsItsApprovalAndLeavesTheLaterHeadWaiting(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $heads = ['first' => $this->head];
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head]);
+        $this->passAt('+10 minutes');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        $answers = [$this->answerAtTheHead()];
+        $this->pull->owner->commented(RecordedOwnerDecisions::OWNER, 'changes '.$heads['first'].' Stop.', '2026-11-25T10:24:00Z');
+        $this->passAt('+30 minutes');
+        $answers[] = $this->answerAtTheHead();
+
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Open], $answers);
+        self::assertSame(['owner_asked first', 'owner_approved_head first', 'owner_sent_back_head first'], $this->ownerLines($heads));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function changesOfOnePartOfTheDependency(): iterable
+    {
+        yield 'only the source' => ['composer.lock', self::lockFrom('https://example.invalid/a.zip', 'https://example.invalid/fork.git')];
+        yield 'only the locked artifact' => ['composer.lock', self::lockFrom('https://example.invalid/b.zip')];
+        yield 'only a Composer setting' => ['composer.json', '{"require": {"acme/tool": "^1.0"}, "config": {"secure-http": false}}'];
+    }
+
+    #[DataProvider('changesOfOnePartOfTheDependency')]
+    public function testALateApprovalCoversNoHeadThatChangesOnePartOfTheDependency(string $path, string $content): void
+    {
+        $this->openPullOf('composer.json', '{"require": {"acme/tool": "^1.0"}}');
+        $this->push('composer.lock', self::lockFrom('https://example.invalid/a.zip'));
+        $this->pull->ciConclusion = 'failure';
+        $this->passAt('+0 minutes');
+        $heads = ['first' => $this->head];
+        $this->push($path, $content);
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:08:00Z', ['commit_id' => $heads['first']]);
+        $this->passAt('+10 minutes');
+        $this->passAt('+20 minutes');
+        $heads['changed'] = $this->head;
+
+        self::assertSame([2, ProtectedAskState::Open], [$this->shown()[0], $this->answerAtTheHead()]);
+        self::assertSame(['owner_asked first', 'owner_asked changed'], $this->ownerLines($heads));
+    }
+
     public function testASendBackAfterAnApprovalIsNotOverruledByThatApprovalOnALaterHead(): void
     {
         $this->openPullOf('bin/check');
@@ -277,7 +411,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->push('src/Thing.php', "reworked\n");
         $this->passAt('+20 minutes');
         $answers = [$this->answerAtTheHead()];
-        // A review and not a comment, because the recorded conversation lists only Intakt's own comments.
         $this->pull->owner->reviewed('CHANGES_REQUESTED', '2026-11-25T10:24:00Z', ['commit_id' => $this->head, 'body' => 'Stop.']);
         $this->passAt('+30 minutes');
         $answers[] = $this->answerAtTheHead();
@@ -489,9 +622,22 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         ];
     }
 
-    private static function lockFrom(string $artifact): string
+    // The owner's lines with the name of their head, because an answer must be recorded on the head it was given on.
+    /**
+     * @param array<string, string> $heads
+     *
+     * @return list<string>
+     */
+    private function ownerLines(array $heads): array
     {
-        return json_encode(['packages' => [['name' => 'acme/tool', 'version' => '1.0.0', 'dist' => ['type' => 'zip', 'url' => $artifact]]], 'packages-dev' => []], JSON_THROW_ON_ERROR);
+        $lines = $this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided);
+
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.array_search(PayloadFields::of($line)->text('head'), $heads, true), iterator_to_array($lines, false));
+    }
+
+    private static function lockFrom(string $artifact, string $source = 'https://example.invalid/tool.git'): string
+    {
+        return json_encode(['packages' => [['name' => 'acme/tool', 'version' => '1.0.0', 'source' => ['type' => 'git', 'url' => $source, 'reference' => str_repeat('1', 40)], 'dist' => ['type' => 'zip', 'url' => $artifact]]], 'packages-dev' => []], JSON_THROW_ON_ERROR);
     }
 
     private function push(string $path, string $content): void

@@ -17,7 +17,7 @@ final readonly class DependencyDecisionOpen
     ) {
     }
 
-    // Judged on the approved head and never on landing's own merge of main, because the owner is asked and answers there. Only its own approval counts until a withdrawal on an earlier head is read too, and a head whose dependency change was never read waits as well.
+    // Judged on the approved head and never on landing's own merge of main, because the owner is asked and answers there. Only its own approval counts, because landing does not look at the newest answer on an earlier head yet, and a head whose dependency change was never read waits as well.
     public function holds(Land $land): bool
     {
         $approved = new ListedHead($land->project, $land->change, $land->head);

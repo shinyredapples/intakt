@@ -111,6 +111,18 @@ final readonly class WatchedHeads
         return new DecisionAnswers($this->decisionLinesOf($listed->project, $listed->change))->isSentBackSinceTheQuestion($listed->head);
     }
 
+    // The heads the owner may still answer on, or take an answer back from, for this one.
+    /**
+     * @return list<ListedHead>
+     */
+    public function otherHeadsSharingItsDecisions(ListedHead $listed): array
+    {
+        return array_map(
+            static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head),
+            $this->decisionLinesOf($listed->project, $listed->change)->otherHeadsSharing($listed->head),
+        );
+    }
+
     // Whether the owner's approval of this very head stands, because an approval of an earlier head that shows the same decision may have been withdrawn there since.
     public function isApprovedItself(ListedHead $listed): bool
     {
