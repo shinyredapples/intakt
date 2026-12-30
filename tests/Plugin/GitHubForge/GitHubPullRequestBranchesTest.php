@@ -81,7 +81,7 @@ final class GitHubPullRequestBranchesTest extends TestCase
         $api = new RecordedIssueApi();
         $api->pages = [1 => $this->single(false, str_repeat('d', 40))];
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub holds pull request #12 on another head than the one asked about, so whether it conflicts with its base is not known.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub holds pull request #12 on another head than the one asked about, so this read says nothing about that one.'));
 
         $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
     }
@@ -91,7 +91,7 @@ final class GitHubPullRequestBranchesTest extends TestCase
         $api = new RecordedIssueApi();
         $api->pages = [1 => $this->single(false, state: 'closed')];
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub no longer shows pull request #12 open, so whether it conflicts with its base is not known.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub no longer shows pull request #12 open, so this read says nothing about its head.'));
 
         $api->pullRequestBranches()->conflictsWithBase('alpha', $this->listed());
     }
@@ -166,7 +166,7 @@ final class GitHubPullRequestBranchesTest extends TestCase
         $api = new RecordedIssueApi();
         $api->pages = [1 => $this->single(false, str_repeat('d', 40))];
 
-        $this->expectExceptionObject(new ForgeReadFailed('GitHub holds pull request #12 on another head than the one asked about, so whether it conflicts with its base is not known.'));
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub holds pull request #12 on another head than the one asked about, so this read says nothing about that one.'));
 
         $api->pullRequestBranches()->conflictsAtHead('alpha', new ChangeId('https://github.com/acme/widgets/pull/12'), new CommitId(self::HEAD));
     }

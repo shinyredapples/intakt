@@ -32,11 +32,24 @@ final readonly class DeployMarkerCheck
 
         $environment = $this->table->environmentOf($pid);
 
-        return null === $environment ? null : in_array(DeployProcesses::MARKER.'='.$this->marker, $environment, true);
+        if (null !== $environment) {
+            return in_array(DeployProcesses::MARKER.'='.$this->marker, $environment, true);
+        }
+
+        return $this->isInASessionFromBeforeTheLaunch($status) ? false : null;
     }
 
     private function ranBeforeTheLaunch(int $pid, DeployProcessStatus $status): bool
     {
         return array_key_exists($pid, $this->before) && $status->isTheSameProcessAs($this->before[$pid]);
+    }
+
+    // A process enters a session only by being forked into it, and Linux gives no new session the id of one that still has a member, so a member there since before the launch shows that the deploy started nothing in it. The member is read again, after the process it vouches for, because one that is gone by then proves nothing.
+    private function isInASessionFromBeforeTheLaunch(DeployProcessStatus $status): bool
+    {
+        return array_any(
+            $this->before,
+            fn (DeployProcessStatus $member, int $pid): bool => $member->session === $status->session && true === $this->table->statusOf($pid)?->isTheSameProcessAs($member),
+        );
     }
 }

@@ -8,7 +8,6 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
@@ -267,9 +266,7 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->useTheDoctrineQueue();
-        EmptyDatabase::in(self::getContainer());
-        $manager = self::getContainer()->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->async()->setup();
         $this->locks = new LockFactory(new InMemoryStore());
         $this->clock = new MockClock(self::claimedAt());
