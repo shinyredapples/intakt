@@ -36,6 +36,7 @@ final readonly class MergedHead
     /**
      * @throws ForgeRateLimited
      * @throws LandingTurnEnded
+     * @throws OwnerAnswersNotRecorded
      */
     public function outcomeOf(Land $land, DateTimeImmutable $readyAt, string $merged): BranchMerge|LandingRelease|LandingRefusal|null
     {

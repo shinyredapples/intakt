@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\OwnerAnswers;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -17,10 +18,11 @@ use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
+use NoDiscard;
 use Symfony\Component\Lock\LockInterface;
 
 // Records the owner's newest decision on each open head, approval or send-back, whether or not a review ran there, because the owner may approve early and no review or CI round voids it. Once per decision, so what it settles is read from the ledger and not from the forge on every view.
-final readonly class OwnerApprovedHeads
+final readonly class OwnerApprovedHeads implements OwnerAnswers
 {
     public function __construct(
         private WatchedHeads $heads,
@@ -76,6 +78,15 @@ final readonly class OwnerApprovedHeads
         $this->reads->settled($project, $change, $earlier);
 
         return true;
+    }
+
+    // Past the read marks, because they tell when a pass last looked and the caller needs what the owner says now. The head itself is compared with its record as the others are, because an approval deleted there must not let it through either.
+    #[NoDiscard]
+    public function recordNewestFor(string $project, OpenChange $change): bool
+    {
+        $listed = $this->listed($project, $change);
+
+        return $this->recordUnderThePublicationLock($project, $change, $this->answersOn($project, $change, [$listed, ...$this->heads->otherHeadsSharingItsDecisions($listed) ?? []]));
     }
 
     /**

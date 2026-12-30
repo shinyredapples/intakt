@@ -36,10 +36,12 @@ use Intakt\Plugin\Forge\Contract\LandingBranches;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 use Intakt\Plugin\Forge\Contract\LandingTask;
+use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
+use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use NoDiscard;
 
 // Answers as the forge did for an approved head that already holds main by default; a test changes one answer, so each case shows the single re-read or merge step it fails.
-final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, StartGuard, LandingBranches, ProtectedHeads
+final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, StartGuard, LandingBranches, ProtectedHeads, OwnerApprovals
 {
     public const string MAIN = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 
@@ -151,6 +153,13 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     /** @var (Closure(BranchMerge): ProtectedChanges)|null */
     public ?Closure $protecting = null;
 
+    // What the forge holds of the owner's words on each head; a head left out has none the landing must hear of, because most tests write the ledger as the watcher left it.
+    /** @var array<string, NewestOwnerDecision> */
+    public array $ownerSaid = [];
+
+    // Set to fail the owner's answers alone, because every other read of the landing would fail it before.
+    public ForgeReadFailed|ForgeRateLimited|null $ownerUnread = null;
+
     public function __construct()
     {
         $this->movingMain = static fn (): MainStanding => MainStanding::Landed;
@@ -172,6 +181,22 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         }
 
         return new LandingPullRequest($this->pullState ?? ($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged), new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch, $this->pullContent, $this->pullOpenedByIntakt, $this->pullDraft);
+    }
+
+    public function newestDecisionOn(string $project, ChangeId $change, CommitId $head): NewestOwnerDecision
+    {
+        return $this->newestDecisionsOnEarlier($project, $change, [$head])[$head->hash];
+    }
+
+    public function newestDecisionsOnEarlier(string $project, ChangeId $change, array $heads): array
+    {
+        if (null !== $this->ownerUnread) {
+            throw $this->ownerUnread;
+        }
+
+        $hashes = array_column($heads, 'hash');
+
+        return array_combine($hashes, array_map(fn (string $head): NewestOwnerDecision => $this->ownerSaid[$head] ?? new NewestOwnerDecision(null), $hashes));
     }
 
     public function taskOf(string $project, int $number): LandingTask

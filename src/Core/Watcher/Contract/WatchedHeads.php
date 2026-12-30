@@ -120,13 +120,17 @@ final readonly class WatchedHeads
         return $this->decisionLinesOf($listed->project, $listed->change)->otherHeadsSharing($listed);
     }
 
-    // Whether the owner's approval of this very head stands, because an approval of an earlier head that shows the same decision may have been withdrawn there since.
-    public function isApprovedItself(ListedHead $listed): bool
+    // Whether the owner approved the dependency change the head shows, there or on another head that shows the same one. What the owner said on the head itself comes first, because that is about the whole head. The head's other decisions are left out of an approval from another head, because one still open there says nothing about this one. As the ledger holds it, so a caller that acts on it asks OwnerAnswers first.
+    public function isDependencyChangeApproved(ListedHead $listed): bool
     {
         $lines = $this->decisionLinesOf($listed->project, $listed->change);
+        $own = $lines->answersOn($listed->head);
 
-        return OwnerDecisionKind::Approval === $lines->answersOn($listed->head)->standing()?->kind
-            && ProtectedAskState::Approved === $this->askStateIn($lines, $listed->head);
+        if ($own->askState() instanceof ProtectedAskState) {
+            return OwnerDecisionKind::Approval === $own->standing()?->kind && ProtectedAskState::Approved === $this->askStateIn($lines, $listed->head);
+        }
+
+        return new DecisionAnswers($lines)->areApproved($this->dependencyDecisionsIn($lines->shownAt($listed->head) ?? []));
     }
 
     // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, or every decision it shows has its question or the request at the end.
@@ -168,7 +172,7 @@ final readonly class WatchedHeads
     {
         $shown = $this->decisionLinesOf($listed->project, $listed->change)->shownAt($listed->head);
 
-        return null !== $shown && !array_any($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':'));
+        return null !== $shown && [] === $this->dependencyDecisionsIn($shown);
     }
 
     // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because only few lines name one head; the ask is found by the pull request's address, in both spellings.
@@ -192,6 +196,16 @@ final readonly class WatchedHeads
         );
 
         return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change))));
+    }
+
+    /**
+     * @param list<string> $shown
+     *
+     * @return list<string>
+     */
+    private function dependencyDecisionsIn(array $shown): array
+    {
+        return array_values(array_filter($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':')));
     }
 
     private function involvesOwner(DecisionLines $lines, string $head): bool

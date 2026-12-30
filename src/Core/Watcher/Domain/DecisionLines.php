@@ -68,7 +68,7 @@ final readonly class DecisionLines
         return new OwnerDecisionLines(array_values(array_filter($this->lines, fn (RecordedEvent $line): bool => $head === $this->headOf($line))));
     }
 
-    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw, and landing asks for an approval of the head itself.
+    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw.
     /**
      * @return list<string>
      */
