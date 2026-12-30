@@ -827,6 +827,16 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('1', $this->matched('/^most group kills at one clock time (\d+)$/m', $deploy)[1], 'Each SIGKILL should be followed by a pause.');
     }
 
+    // The unreadable process ran before the launch, as any process of the machine can that shows the deploy's user no environment, and the detached one is missing from every other listing; a listing before the launch that leaves the older process out lets it end the deploy as not cleaned up.
+    public function testADetachedProcessThatComesAndGoesInTheListingsIsStoppedBesideAnUnreadableOneFromBeforeTheLaunch(): void
+    {
+        $deploy = $this->fakeTable('detached-beside-an-unreadable-older-one', '--cleanup-synthetic=4242,4243', '--cleanup-running-before-the-launch=300', '--cleanup-alternating');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4243:15 4243:9', $this->signalsTo($deploy), 'Only the marked process should get a signal.');
+        self::assertSame('1050', $this->clockMoved($deploy), 'The confirming scan at 1000 ms should send SIGKILL, and the next round find the process gone.');
+    }
+
     // An empty process table next to a live child in the group forces the order of a member that forked after the listing and exited before its read, because a real race cannot be timed; a cleanup that trusts that scan leaves the child running.
     public function testAMemberTheListingMissedIsKilledBeforeTheGroupCountsAsGone(): void
     {

@@ -258,6 +258,8 @@ if ('fake-members' === $mode) {
         'unreadable-in-a-new-session' => [...$member, '/4243' => [$statLine(4243, 'S', 4243, 4243, 1, 400), null]],
         'marked-in-an-older-session' => [...$member, '/4243' => [$older(4243, 400), $marked."\0"]],
         'detached' => ['/4242' => [$elsewhere(4242), "A=1\0".$marked."\0B=2\0"]],
+        // Leaves the unreadable 4242 as deploy-owner.php made it before the launch, because only the listing taken then shows that one to be a stranger.
+        'detached-beside-an-unreadable-older-one' => ['/4243' => [$elsewhere(4243), $marked."\0"]],
         'detached-of-another-run' => ['/4242' => [$elsewhere(4242), 'INTAKT_DEPLOY_MARKER='.str_repeat('0', 32)."\0"]],
         'detached-with-a-longer-value' => ['/4242' => [$elsewhere(4242), $marked."0\0"]],
         'detached-with-a-longer-name' => ['/4242' => [$elsewhere(4242), 'OLD_'.$marked."\0"]],
