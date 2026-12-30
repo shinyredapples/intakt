@@ -666,3 +666,7 @@ An owner-approval push request for a risky CI change ([Merge](08-merge.md)) show
 A person with write access, or whoever holds such a person's forge credentials, can merge a pull request into main or push to main outside the gate, and the watchdog accepts either as an info event; a direct push is the one shown as "pushed without the gate" ([Main's integrity](#mains-integrity)). The owner bounds it with the forge's branch protection, which setup recommends (required checks, no force push); without it the watchdog only makes it visible. The opt-in signing setting does not stop stolen credentials: under it the forge's own verification counts, so a merge made in the forge's interface, which the forge signs, or a commit signed with a key registered on the stolen account still passes. It catches only commits the forge does not verify.
 
 A steered build or check job can harm an external dependency within its credentials before anything is reviewed ([External dependencies](#external-dependencies)). The owner accepts that risk by choosing the external mode and bounds it by the scope of the credentials and the instance.
+
+## The class of the protected part
+
+A reviewer's `protected` class only ever adds a request to the owner: no class approves or lands anything. Its `protected_reason` is untrusted text. The request quotes it on one line, redacted, cut to 2000 bytes and with its markup escaped, and the ledger does not keep it.

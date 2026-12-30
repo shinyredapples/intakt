@@ -72,7 +72,7 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $forge = new QuestionWorld();
         $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), new DecisionReadings(new WatchedHeads($ledger), $this, $this, new ShownLandingBoard(), $ledger, new UnreadHeads(new ArrayAdapter(), new MockClock())), $this, new ChangePublications(new LockFactory(new InMemoryStore())), new OwnerAskText(), $forge, $forge);
 
-        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, new OwnerAskText(), $askLedger ?? $ledger, $early);
+        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, new OwnerAskText(), $askLedger ?? $ledger, $early, $forge);
     }
 
     // A head that shows no decision, so these tests see the request at the end alone.

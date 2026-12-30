@@ -6,6 +6,10 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\AskAboutVerdict;
+use Intakt\Core\Review\Contract\VerdictNeed;
 use Intakt\Plugin\Forge\Contract\CommentBodies;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
@@ -25,10 +29,22 @@ final readonly class OwnerAskText
     private const string FOUND = 'Found by the dependency policy:';
     private const string UNREADABLE = 'Intakt could not read which paths this head changes, so it counts as protected.';
     private const string LISTED = 'Protected paths:';
+    private const string LOOSENS = 'A code reviewer (%s) classed the protected part of this head as loosening.';
+    private const string UNCLASSED = 'A code reviewer (%s) gave no valid class for the protected part of this head, which counts as loosening.';
+    private const string DISAGREES = 'The security review of this head does not agree that the change keeps or tightens the rules.';
+    private const string REASON = 'Their reason, quoted:';
+    private const string THIS_HEAD = 'This is about this head alone: what was said of it carries to no later head. Approve it with an approving review or a comment `approve` followed by its full commit id.';
+    private const int REASON_BYTES = 2000;
     // Bytes per part of the ask, below GitHub's 65536 characters per comment with room for the marker, because a part past the limit is refused and a byte is never fewer characters.
     private const int PART_BYTES = 60000;
     // Each written as an entity, because GitHub renders markdown inside <code>, and a newline, a comment opener, emphasis or an issue link in a file name would forge a line of the ask or hide the rest of it.
     private const string MARKUP = '/[&<>"\'`\\\\*_#\[\]~|!()]/';
+
+    // Null in a test without the container, so the shapes Redaction knows are still redacted.
+    public function __construct(
+        private ?Redactor $redactor = null,
+    ) {
+    }
 
     // With the dependency change beside protected paths too, because one approval of the head answers both. Null for a head whose decisions were never read.
     /**
@@ -36,26 +52,16 @@ final readonly class OwnerAskText
      */
     public function of(CommitId $head, ProtectedChanges $changes, ?array $shown): CommentBodies
     {
-        $dependencies = array_find($shown ?? [], static fn (ShownDecision $decision): bool => OutcomeCause::DependencyChange === $decision->cause);
-        $lines = [sprintf(self::HEADING, $head->hash), '', match (true) {
-            $changes->touchesProtectedPaths() => self::PROTECTED,
-            $dependencies instanceof ShownDecision => self::DEPENDENCY,
-            default => self::DEPENDENCY_UNREAD,
-        }];
+        return $this->listing($head, $this->introOf($head, $changes, $shown), $this->entriesOf($changes, $shown));
+    }
 
-        if ($changes->touchesProtectedPaths() && (null === $shown || $dependencies instanceof ShownDecision)) {
-            $lines = [...$lines, '', null === $shown ? self::DEPENDENCY_UNREAD_TOO : self::DEPENDENCY_TOO];
-        }
-
-        // The reason stays in the ledger, because git's message may name folders of the machine Intakt runs on.
-        if (null !== $changes->unreadable) {
-            $lines = [...$lines, '', self::UNREADABLE];
-        }
-
-        return $this->listing($head, $lines, [
-            ...$this->under(self::LISTED, array_map($this->pathLineOf(...), [...$changes->paths])),
-            ...$this->under(self::FOUND, array_map($this->findingLineOf(...), $dependencies->findings ?? [])),
-        ]);
+    // The whole request as at the end, because it is then the only one of the head, with the verdict that raised it.
+    /**
+     * @param ?list<ShownDecision> $shown
+     */
+    public function ofVerdict(AskAboutVerdict $verdict, ProtectedChanges $changes, ?array $shown): CommentBodies
+    {
+        return $this->listing($verdict->head, [...$this->introOf($verdict->head, $changes, $shown), '', ...$this->concernOf($verdict)], $this->entriesOf($changes, $shown));
     }
 
     // Without what the head shows, because a dependency bot's one approval is asked for whatever that is.
@@ -73,6 +79,75 @@ final readonly class OwnerAskText
         $entries = $isDependency ? array_map($this->findingLineOf(...), $decision->findings) : array_map($this->pathLineOf(...), [...$decision->paths]);
 
         return $this->listing($head, $lines, $this->under($isDependency ? self::FOUND : self::LISTED, $entries));
+    }
+
+    /**
+     * @param ?list<ShownDecision> $shown
+     *
+     * @return list<string>
+     */
+    private function introOf(CommitId $head, ProtectedChanges $changes, ?array $shown): array
+    {
+        $dependencies = $this->dependenciesIn($shown);
+        $lines = [sprintf(self::HEADING, $head->hash), '', match (true) {
+            $changes->touchesProtectedPaths() => self::PROTECTED,
+            $dependencies instanceof ShownDecision => self::DEPENDENCY,
+            default => self::DEPENDENCY_UNREAD,
+        }];
+
+        if ($changes->touchesProtectedPaths() && (null === $shown || $dependencies instanceof ShownDecision)) {
+            $lines = [...$lines, '', null === $shown ? self::DEPENDENCY_UNREAD_TOO : self::DEPENDENCY_TOO];
+        }
+
+        // The reason stays in the ledger, because git's message may name folders of the machine Intakt runs on.
+        if (null !== $changes->unreadable) {
+            $lines = [...$lines, '', self::UNREADABLE];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param ?list<ShownDecision> $shown
+     */
+    private function dependenciesIn(?array $shown): ?ShownDecision
+    {
+        return array_find($shown ?? [], static fn (ShownDecision $decision): bool => OutcomeCause::DependencyChange === $decision->cause);
+    }
+
+    /**
+     * @param ?list<ShownDecision> $shown
+     *
+     * @return list<string>
+     */
+    private function entriesOf(ProtectedChanges $changes, ?array $shown): array
+    {
+        return [
+            ...$this->under(self::LISTED, array_map($this->pathLineOf(...), [...$changes->paths])),
+            ...$this->under(self::FOUND, array_map($this->findingLineOf(...), $this->dependenciesIn($shown)->findings ?? [])),
+        ];
+    }
+
+    // The judge's reason quoted on one line and cut, because it is the model's own text and must neither forge a line of the request nor push it past the comment limit.
+    /**
+     * @return list<string>
+     */
+    private function concernOf(AskAboutVerdict $verdict): array
+    {
+        $concern = match ($verdict->need) {
+            VerdictNeed::LooseningClass => sprintf(self::LOOSENS, $this->spelled((string) $verdict->role)),
+            VerdictNeed::MissingClass => sprintf(self::UNCLASSED, $this->spelled((string) $verdict->role)),
+            VerdictNeed::SecurityDisagreement => self::DISAGREES,
+        };
+        $reason = null === $verdict->reason || '' === trim($verdict->reason) ? [] : [self::REASON, '> '.$this->escaped(mb_strcut($this->redacted($verdict->reason), 0, self::REASON_BYTES, 'UTF-8'))];
+
+        return [$concern, ...$reason, '', self::THIS_HEAD];
+    }
+
+    // Redacted before it is cut, because a cut secret no longer has the shape that gives it away.
+    private function redacted(string $text): string
+    {
+        return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
     }
 
     private function pathLineOf(string $path): string

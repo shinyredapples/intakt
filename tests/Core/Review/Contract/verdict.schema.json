@@ -192,13 +192,35 @@
             "items": {
                 "type": "string"
             }
+        },
+        "protected": {
+            "type": [
+                "string",
+                "null"
+            ],
+            "description": "Only when the change touches protected paths: whether it makes the rules those files enforce stricter (\"tightens\"), leaves them as they are (\"neutral\") or weakens them (\"loosens\"). null otherwise.",
+            "enum": [
+                "tightens",
+                "neutral",
+                "loosens",
+                null
+            ]
+        },
+        "protected_reason": {
+            "type": [
+                "string",
+                "null"
+            ],
+            "description": "One sentence saying why the protected part has that class. null when \"protected\" is null."
         }
     },
     "required": [
         "verdict",
         "findings",
         "resolved",
-        "follow_ups"
+        "follow_ups",
+        "protected",
+        "protected_reason"
     ],
     "additionalProperties": false
 }

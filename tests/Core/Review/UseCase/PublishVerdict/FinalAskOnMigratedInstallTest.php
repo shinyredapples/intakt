@@ -23,8 +23,14 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Merge\UseCase\Land\DependencyDecisionOpen;
 use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Core\Review\Contract\AskAboutVerdict;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictNeed;
+use Intakt\Core\Review\UseCase\PublishVerdict\AskAboutVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
 use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
@@ -32,6 +38,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\OwnerAnswers;
@@ -91,6 +98,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[Group('persistence')]
 #[CoversClass(OwnerAsks::class)]
 #[CoversClass(EarlyOwnerAsks::class)]
+#[CoversClass(AskAboutVerdictHandler::class)]
 #[CoversClass(DecisionHeadsOfMirrors::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(PublishVerdictHandler::class)]
@@ -129,6 +137,8 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
     private string $head = '';
 
+    private int $judged = 0;
+
     public function testAProtectedHeadIsAskedAboutOnItsFirstPassAndHoldsNoBuildSlotWhileItWaits(): void
     {
         $slots = self::getContainer()->get(BuildSlots::class);
@@ -140,7 +150,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         $this->openPullOf('bin/check');
         $this->pull->ciConclusion = null;
-        $this->reviewed(new VerdictPerRole());
+        $this->reviewed(self::neutral());
         $this->passAt('+0 minutes');
         $steps['approved, CI running'] = [$slot(), ...$this->shown()];
         $this->pull->ciConclusion = 'success';
@@ -170,7 +180,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     public function testAPublicationDeliveredAgainAsksNoSecondTime(): void
     {
         $this->openPullOf('bin/check');
-        $roundId = $this->reviewed(new VerdictPerRole());
+        $roundId = $this->reviewed(self::neutral());
         $this->passAt('+0 minutes');
         $before = $this->shown();
 
@@ -182,7 +192,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     public function testAnApprovalTheOwnerWithdrawsMakesTheHeadWaitAgainWithoutASecondRequest(): void
     {
         $this->openPullOf('bin/check');
-        $this->reviewed(new VerdictPerRole());
+        $this->reviewed(self::neutral());
         $this->passAt('+0 minutes');
         $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z');
         $this->passAt('+10 minutes');
@@ -193,7 +203,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->pull->owner->reviewed('DISMISSED', '2026-11-25T10:04:00Z');
         $this->passAt('+20 minutes');
         $withdrawn = $this->pull->conversation->labels;
-        $this->reviewed(new VerdictPerRole());
+        $this->reviewed(self::neutral());
         $this->passAt('+30 minutes');
         $this->passAt('+7 days');
 
@@ -218,7 +228,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->pull->author = RecordedTrust::FOREIGN_BOT;
         new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', $this->listed());
         $this->pull->mergeable = false;
-        $this->reviewed(new VerdictPerRole());
+        $this->reviewed(self::neutral());
         $this->passAt('+0 minutes');
         $before = $this->shown();
         $this->pull->mergeable = true;
@@ -614,7 +624,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->pull->owner->reviewed('CHANGES_REQUESTED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head, 'body' => 'Stop.']);
         $this->passAt('+10 minutes');
         $this->push('src/Thing.php', "reworked\n");
-        $this->reviewed(new VerdictPerRole());
+        $this->reviewed(self::neutral());
         $this->passAt('+20 minutes');
         $asked = ['conflict with main' => [$this->shown()[0], $this->statuses()]];
         $this->pull->mergeable = true;
@@ -640,7 +650,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->openPullOf('bin/check');
         // A commit the mirror lacks, so the head's decisions stay unread.
         $this->pull->mainInHead = str_repeat('9', 40);
-        $this->reviewed(new VerdictPerRole());
+        $this->reviewed(self::neutral());
 
         $this->passAt('+0 minutes');
 
@@ -674,7 +684,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->passAt('+0 minutes');
         $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z');
         $this->passAt('+10 minutes');
-        $this->reviewed(new VerdictPerRole());
+        $this->reviewed(self::neutral());
         $this->passAt('+15 minutes');
         $answered = $this->statuses();
         $this->pull->owner->reviews = [];
@@ -691,7 +701,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     {
         $this->openPullOf('src/Thing.php');
         $this->pull->mergeable = false;
-        $this->reviewed(new VerdictPerRole());
+        $this->reviewed(self::neutral());
 
         $this->passAt('+0 minutes');
         $conflicting = [$this->shown(), $this->statuses()];
@@ -719,13 +729,220 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     public function testAMissingReviewerVendorLeavesTheDecisionToTheOwnerForGood(QuorumPolicy $quorum, array $asked, string $status): void
     {
         $this->openPullOf('bin/check');
-        $this->reviewed(new VerdictPerRole(failures: ['Look at part 3.' => new ProviderRejectedTheKey(new RuntimeException('401'))]), $quorum);
+        $this->reviewed(new VerdictPerRole(otherwise: self::judged(ProtectedClass::Neutral), failures: ['Look at part 3.' => new ProviderRejectedTheKey(new RuntimeException('401'))]), $quorum);
 
         $this->passAt('+0 minutes');
         $soon = $this->shown();
         $this->passAt('+30 days');
 
         self::assertSame([$asked, $asked, [$status]], [$soon, $this->shown(), array_values(array_unique($this->statuses()))]);
+    }
+
+    public function testALooseningClassIsAskedAboutAsItsVerdictArrivesAboutTheHeadItJudged(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], self::loosening());
+
+        self::assertSame([2, ['owner_asked protected_paths', 'owner_asked protected_paths']], $this->shown());
+        self::assertSame([['loosening_class', 'role-1', $this->head, $roundId]], $this->verdictRequests());
+        self::assertStringContainsString('(head '.$this->head.')', $this->lastAsk());
+        self::assertStringContainsString('A code reviewer (<code>role-1</code>) classed the protected part of this head as loosening.', $this->lastAsk());
+        self::assertStringContainsString("Their reason, quoted:\n> It drops a check.", $this->lastAsk());
+        self::assertStringContainsString("Protected paths:\n- <code>bin/check</code>", $this->lastAsk());
+        self::assertSame([ProtectedAskState::Open, []], [$this->answerAtTheHead(), $this->statuses()]);
+
+        $this->arrives($reviewers[1], self::neutral());
+        $this->judge(self::neutral());
+        $this->pull->ciConclusion = 'success';
+        $this->passAt('+10 minutes');
+        $this->passAt('+7 days');
+
+        self::assertSame([2, ['owner_asked protected_paths', 'owner_asked protected_paths']], $this->shown());
+        self::assertSame([self::WAITS], $this->statuses());
+    }
+
+    // Delivered twice and said by both reviewers, because Messenger repeats a message and two reviewers often agree.
+    public function testAHeadIsAskedAboutOnceHoweverManyVerdictsShowTheNeed(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], self::loosening());
+        $this->arrives($reviewers[1], self::loosening());
+        $this->deliver(new AskAboutVerdict($roundId, new CommitId($this->head), VerdictNeed::LooseningClass, 'role-1'));
+
+        self::assertSame(2, $this->shown()[0]);
+        self::assertCount(1, $this->verdictRequests());
+    }
+
+    /**
+     * @return iterable<string, array{?ProtectedClass, list<string>}>
+     */
+    public static function classesGivenOnAProtectedHead(): iterable
+    {
+        yield 'loosens' => [ProtectedClass::Loosens, ['loosening_class']];
+        yield 'none, which counts as loosening' => [null, ['missing_class']];
+        yield 'neutral' => [ProtectedClass::Neutral, []];
+        yield 'tightens' => [ProtectedClass::Tightens, []];
+    }
+
+    /**
+     * @param list<string> $needs
+     */
+    #[DataProvider('classesGivenOnAProtectedHead')]
+    public function testOnlyALooseningOrAMissingClassOfAProtectedHeadIsAskedAbout(?ProtectedClass $class, array $needs): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], new VerdictPerRole(otherwise: self::judged($class)));
+
+        self::assertSame($needs, array_column($this->verdictRequests(), 0));
+    }
+
+    public function testAVerdictOnAHeadWithoutProtectedPathsAsksNothing(): void
+    {
+        $this->openPullOf('src/Thing.php');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], self::loosening());
+
+        self::assertSame([0, []], $this->shown());
+    }
+
+    public function testAClassCarriesToNoReworkWhileTheApprovalOfTheProtectedDiffDoes(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+        $this->arrives($reviewers[0], self::loosening());
+        $first = $this->head;
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z', ['commit_id' => $first]);
+        $this->passAt('+10 minutes');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        [, $reworked] = $this->started();
+        $this->arrives($reworked[0], self::neutral());
+        $neutral = [$this->answerAtTheHead(), count($this->verdictRequests())];
+        $this->push('src/Other.php', "again\n");
+        $this->passAt('+30 minutes');
+        [$roundId, $again] = $this->started();
+
+        $this->arrives($again[0], self::loosening());
+
+        self::assertSame([ProtectedAskState::Approved, 1], $neutral);
+        self::assertSame(ProtectedAskState::Open, $this->answerAtTheHead());
+        self::assertSame(['loosening_class', 'role-1', $this->head, $roundId], $this->verdictRequests()[1]);
+        self::assertStringContainsString('(head '.$this->head.')', $this->lastAsk());
+    }
+
+    public function testAVerdictAfterTheOwnersApprovalOfItsHeadAsksNothing(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head]);
+        $this->passAt('+10 minutes');
+        [, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], self::loosening());
+
+        self::assertSame([], $this->verdictRequests());
+    }
+
+    // Pushed before the request goes out, because the class then speaks of a head that is no longer the pull request's.
+    public function testAHeadReplacedBeforeTheRequestGoesOutIsNeverAskedAboutForItsClass(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+        $this->fixture->deliver($reviewers[0], self::loosening());
+        $this->push('src/Thing.php', "reworked\n");
+
+        $this->work();
+        $this->passAt('+10 minutes');
+
+        self::assertSame([], $this->verdictRequests());
+        self::assertSame(1, $this->shown()[0]);
+    }
+
+    public function testADependencyBotsHeadIsAskedAboutAtTheEndAloneWhateverItsVerdictShows(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->author = RecordedTrust::FOREIGN_BOT;
+        new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', $this->listed());
+        $this->pull->mergeable = false;
+        [, $reviewers] = $this->started();
+        $this->arrives($reviewers[0], self::loosening());
+        $this->arrives($reviewers[1], self::loosening());
+        $this->judge(self::loosening());
+        $this->passAt('+0 minutes');
+        $before = $this->shown();
+        $this->pull->mergeable = true;
+        $this->passAt('+5 minutes');
+
+        self::assertSame([[0, []], [1, ['owner_asked protected_paths']]], [$before, $this->shown()]);
+        self::assertSame([], $this->verdictRequests());
+    }
+
+    public function testAFailedReviewBesideALooseningVerdictLeavesTheDecisionToTheOwnerForGood(): void
+    {
+        $this->openPullOf('bin/check');
+        $vendor = new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens), failures: ['Look at part 3.' => new ProviderRejectedTheKey(new RuntimeException('401'))]);
+        new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', $this->listed());
+        $this->reviewed($vendor, QuorumPolicy::Majority);
+        $this->passAt('+0 minutes');
+
+        $this->passAt('+30 days');
+
+        self::assertCount(1, $this->verdictRequests());
+        self::assertSame(ProtectedAskState::Open, $this->answerAtTheHead());
+    }
+
+    // Dispatched by the test, because no Security engineer session runs yet (docs/plan.md, T79).
+    public function testASecurityReviewThatDisagreesIsAskedAboutOnceForTheHeadItJudged(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId] = $this->started();
+        $disagreement = new AskAboutVerdict($roundId, new CommitId($this->head), VerdictNeed::SecurityDisagreement, reason: 'The gate passes what it failed.');
+
+        $this->deliver($disagreement);
+        $this->deliver($disagreement);
+
+        self::assertSame([['security_disagreement', null, $this->head, $roundId]], $this->verdictRequests());
+        self::assertStringContainsString('The security review of this head does not agree', $this->lastAsk());
+        self::assertStringContainsString('> The gate passes what it failed.', $this->lastAsk());
+    }
+
+    // Built from two halves, because a token written out in a test is one the secret scan refuses.
+    public function testASecretInAReasonIsRedactedFromTheRequest(): void
+    {
+        $token = 'ghp_'.str_repeat('a1B2c3', 6);
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens, 'It prints '.$token.' now.')));
+
+        self::assertCount(1, $this->verdictRequests());
+        self::assertStringContainsString('classed the protected part of this head as loosening', $this->lastAsk());
+        self::assertStringContainsString('> It prints &#91;redacted&#93; now.', $this->lastAsk());
+        self::assertStringNotContainsString($token, implode("\n", $this->pull->conversation->comments));
     }
 
     public static function tearDownAfterClass(): void
@@ -921,20 +1138,73 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     // The watcher's own start of the round recorded with it, because a head without one would get a second review once its CI is green.
     private function reviewed(VerdictPerRole $vendor, ?QuorumPolicy $quorum = null): string
     {
-        [$sent, $judged] = [count($this->fixture->bus->messages), count($this->fixture->judgings())];
+        [$roundId, $reviewers] = $this->started($quorum);
+        foreach ($reviewers as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+        $this->judge($vendor);
+
+        return $roundId;
+    }
+
+    // Without delivering the reviewers, so a test can let their verdicts arrive one at a time.
+    /**
+     * @return array{string, list<ReviewWithReviewer>}
+     */
+    private function started(?QuorumPolicy $quorum = null): array
+    {
+        $sent = count($this->fixture->bus->messages);
         $roundId = $quorum instanceof QuorumPolicy ? $this->fixture->startAtHeadUnder(RecordedHandedOverPull::ADDRESS, $this->head, $quorum) : $this->fixture->startAtHead(RecordedHandedOverPull::ADDRESS, $this->head);
         if (0 === $this->entities()->getRepository(StartedRound::class)->count([])) {
             $this->entities()->persist(new StartedRound('alpha', $this->listed(), $roundId));
             $this->entities()->flush();
         }
-        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
-            $this->fixture->deliver($message, $vendor);
-        }
-        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
+
+        return [$roundId, array_slice($this->fixture->bus->messages, $sent)];
+    }
+
+    // One reviewer's verdict and the worker's turn that follows, because the request goes out when the verdict arrives.
+    private function arrives(ReviewWithReviewer $message, VerdictPerRole $vendor): void
+    {
+        $this->fixture->deliver($message, $vendor);
+        $this->work();
+    }
+
+    private function judge(VerdictPerRole $vendor): void
+    {
+        foreach (array_slice($this->fixture->judgings(), $this->judged) as $judging) {
+            ++$this->judged;
             $this->fixture->judge($vendor)($judging);
         }
+    }
 
-        return $roundId;
+    // The ledger's requests that a verdict raised, with what names that verdict and the head it judged.
+    /**
+     * @return list<array{string, ?string, string, string}>
+     */
+    private function verdictRequests(): array
+    {
+        $lines = array_map(static fn (RecordedEvent $line): PayloadFields => PayloadFields::of($line), iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked), false));
+
+        return array_values(array_map(
+            static fn (PayloadFields $line): array => [(string) $line->text('need'), $line->text('reviewer'), (string) $line->text('head'), (string) $line->text('round')],
+            array_filter($lines, static fn (PayloadFields $line): bool => null !== $line->text('need')),
+        ));
+    }
+
+    private static function judged(?ProtectedClass $class, string $reason = 'It drops a check.'): Verdict
+    {
+        return new Verdict(Decision::Approve, [], [], [], protected: $class, protected_reason: null === $class ? null : $reason);
+    }
+
+    private static function neutral(): VerdictPerRole
+    {
+        return new VerdictPerRole(otherwise: self::judged(ProtectedClass::Neutral));
+    }
+
+    private static function loosening(): VerdictPerRole
+    {
+        return new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens));
     }
 
     // A worker's turn, the watcher's pass and another turn, because the pass only queues what the worker publishes.
@@ -960,7 +1230,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
             foreach ($waiting as $envelope) {
                 $queue->ack($envelope);
                 $message = $envelope->getMessage();
-                if ($message instanceof PublishVerdict || $message instanceof PublishHandedOverChange) {
+                if ($message instanceof PublishVerdict || $message instanceof PublishHandedOverChange || $message instanceof AskAboutVerdict) {
                     $this->deliver($message);
                 }
             }
@@ -968,7 +1238,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     }
 
     // Marked as received, because the bus would only queue the message again.
-    private function deliver(PublishVerdict|PublishHandedOverChange $message): void
+    private function deliver(PublishVerdict|PublishHandedOverChange|AskAboutVerdict $message): void
     {
         self::getContainer()->get('command.bus')->dispatch($message, [new ReceivedStamp('async')]);
     }

@@ -34,6 +34,6 @@ final readonly class AcceptedVerdicts
             $design->withFinding('file', null)->withFinding('line', null)->withFinding('symbol', null)
                 ->withFinding('requirement', null)->withFinding('evidence', null)->json(),
         ];
-        yield 'an approval without findings' => ['{"verdict": "approve", "findings": [], "resolved": [], "follow_ups": []}'];
+        yield 'an approval without findings' => ['{"verdict": "approve", "findings": [], "resolved": [], "follow_ups": [], "protected": null, "protected_reason": null}'];
     }
 }

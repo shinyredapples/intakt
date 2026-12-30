@@ -39,6 +39,9 @@ final readonly class Verdict
         // Set when the review's input was cut, so a dissent that could converge gets no proof and never stands in for an approval; ignored like the proof.
         #[Ignore]
         private ReviewInput $input = ReviewInput::Whole,
+        // The reviewer's class of the protected part and their reason; none when the reviewer gave no valid class.
+        public ?ProtectedClass $protected = null,
+        public ?string $protected_reason = null,
     ) {
     }
 

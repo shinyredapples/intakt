@@ -352,3 +352,7 @@ For the round behind a landing (#6157), `HandReadyHeadTest` hands a head over ag
 `LandingPreparationTest` also pushes and lists the prepared merge through `QueuePushedHead`, pushes another merge with the same parents, and forces a replacement push or listing between git's merge and the record. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling, recovery and a listing of the prepared merge before and after the record.
 
 `QueuePushedHeadTest` also forces the landing job's record onto a second connection while a push of that commit is decided, and `HandReadyHeadTest` and `LandingSlotMergedMigrationTest` leave a merge of an earlier turn in the row as an older release would.
+
+## Requests a verdict raises
+
+The owner can also be asked about a protected head as soon as a verdict shows the need ([details](handed-to-intakt.md#a-request-a-verdict-raises)). The landing step still refuses every protected head.

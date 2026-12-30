@@ -245,3 +245,15 @@ Tests:
 - `WatchTickOverRecordedGitHubTest::testATickRecordsThePullRequestIntaktCreatedAsHandedToIntaktAndNotTheOneItOnlyUpdated` (the GitHub opener over recorded answers creates #7 with the repository configured as `Acme/Widgets`, and #8 has only an older `updated` line seeded into the ledger, since the opener now refuses a foreign pull request, then one tick over recorded listing answers, read back with `intakt:ledger:events`).
 - `WatchTickOverRecordedGitHubTest::testATickRecordsThePullRequestTheAppOpenedAsHandedToIntaktAndTheLoopsOwnAsNotHandedToIntakt` (#7 created by the App, #8 the loop's own with no record of Intakt, which gets a `change_not_handed_to_intakt` line).
 - `WatchTickOverRecordedGitHubTest::testATickRecordsAPullRequestTheAppCreatedBeforeAnInterruptedPushAsHandedToIntakt` (the first push stops after the `POST`, the retry records `updated_own`, and the forge names the App as the author).
+
+## A request a verdict raises
+
+`QueueTheVerdictRequest` hears the reviewer workflow's `receive` transition. For a handed-over head, a code reviewer's `loosens` class or missing class queues `AskAboutVerdict` with the judged head. The Technical writer's class and Intakt's own failed reviews queue nothing.
+
+`OwnerAsks::askAboutVerdict()` posts under the change's publication lock, only for a head with protected paths that is still current and is not a dependency bot's. It asks the head's early questions first.
+
+A head gets one such request, and then no request at the end. The owner's decision on that head, or a request already made about it, stops it. An approval carried from an earlier head does not, and a class never carries to a later head.
+
+The security review's disagreement uses the same message; no session sends it yet. A head already published keeps its status text until it is published again.
+
+Tests: `FinalAskOnMigratedInstallTest`, `QueueTheVerdictRequestTest`.

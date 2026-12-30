@@ -10,6 +10,9 @@ use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\AskAboutVerdict;
+use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHead;
@@ -24,11 +27,15 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWrites;
+use Intakt\Plugin\Forge\Contract\HeadCondition;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
+use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 
-// The request at the end, once per head on the forge and in the ledger, for a head no question about its decisions covers, and only when nothing but the owner's approval is missing, because such a head of a pull request handed to Intakt merges only with that approval: docs/design/05-architecture/08-merge.md
+// The requests about a whole head, once per head on the forge and in the ledger: one as soon as a verdict shows a need, else one at the end, for a head no question about its decisions covers and only when nothing but the owner's approval is missing, because such a head of a pull request handed to Intakt merges only with that approval: docs/design/05-architecture/08-merge.md
 final readonly class OwnerAsks
 {
     private const string PROTECTED = 'Intakt approves this head; it touches protected paths and waits for the owner.';
@@ -48,6 +55,7 @@ final readonly class OwnerAsks
         private OwnerAskText $text,
         private Ledger $ledger,
         private EarlyOwnerAsks $early,
+        private ForgeWrites $forge,
     ) {
     }
 
@@ -85,6 +93,36 @@ final readonly class OwnerAsks
         return new OwnerAsk($changes, $cause, $step, OwnerAskStep::Asking === $step ? $pending->onlyWhileCurrent() : $pending);
     }
 
+    // As the verdict arrives, about the head it judged and no other, because a class belongs to that head alone. Under the change's publication lock, which the caller holds.
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     * @throws ReviewTextHoldsSecret
+     * @throws OwnerAskNotRecorded
+     */
+    public function askAboutVerdict(ReviewRound $round, AskAboutVerdict $verdict): void
+    {
+        $listed = new ListedHead($round->project(), $round->change(), $verdict->head->hash);
+        $changes = $this->protectedChangesToAskAbout($round, $listed);
+        if (!$changes instanceof ProtectedChanges) {
+            return;
+        }
+
+        // Before the request, because a decision the head shows keeps its own question, whose answer carries to later heads.
+        $this->early->askAbout($listed);
+        // One answer to a head is enough, so none after the owner decided on it or has a request about it. An answer carried from an earlier head does not count, because it never saw this verdict.
+        if ($this->heads->isOwnerInvolvedAt($listed)) {
+            return;
+        }
+
+        $ask = $this->requestAbout($listed, $changes, $verdict);
+        if ($this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $ask->verdict)) {
+            $this->record($round, $ask);
+        }
+    }
+
     // For a head whose approval the forge shows without a request, also one the owner answered early, because an early approval can still be withdrawn and nothing else would then ask about the head or correct its status.
     public function isStillOwedFor(ReviewRound $round): bool
     {
@@ -109,6 +147,52 @@ final readonly class OwnerAsks
         if (!$result->succeeded()) {
             throw OwnerAskNotRecorded::of($ask->verdict->head->hash, (string) $result->failure);
         }
+    }
+
+    // Null for a head no verdict raises a request for: a replay or a refused head, a pull request the loop asks about itself, a head without protected paths, and a dependency bot's, whose one approval is asked at the end.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function protectedChangesToAskAbout(ReviewRound $round, ListedHead $listed): ?ProtectedChanges
+    {
+        if (ReplayMark::Replay === $round->replayMark() || $round->hasStaleVerdicts() || !$this->handed->isHandedToIntakt($listed->project, $listed->change)) {
+            return null;
+        }
+
+        $changes = $this->protected->of($listed->project, $listed->head);
+
+        return $changes->touchesProtectedPaths() && !$this->authorship->isCreatedByDependencyBot(new ChangeId($listed->change)) ? $changes : null;
+    }
+
+    // No status, because it judges nothing, and only while the head is current, because it names that head as the one to approve.
+    private function requestAbout(ListedHead $listed, ProtectedChanges $changes, AskAboutVerdict $verdict): OwnerAsk
+    {
+        // Encoded as a list, so no project or change name can end where another begins.
+        $token = new ReviewToken('verdict-ask-'.hash('sha256', json_encode([$listed->project, strtolower(ChangeAddress::canonical($listed->change)), $listed->head], JSON_THROW_ON_ERROR)));
+        $request = new PublishedVerdict(
+            $verdict->head,
+            HeadStatus::Pending,
+            'Waiting for the owner.',
+            null,
+            $token,
+            $this->text->ofVerdict($verdict, $changes, $this->shownAt($listed)),
+            statusPublication: StatusPublication::Never,
+            headCondition: HeadCondition::MustBeCurrent,
+        );
+
+        return new OwnerAsk($changes, OutcomeCause::ProtectedPaths, OwnerAskStep::Asking, $request, $verdict);
+    }
+
+    // Null for a head whose decisions were never read.
+    /**
+     * @return ?list<ShownDecision>
+     */
+    private function shownAt(ListedHead $listed): ?array
+    {
+        $read = $this->heads->ownerDecisionsReadAt($listed);
+
+        return null === $read ? null : array_map(ShownDecision::recorded(...), $read);
     }
 
     // The author asked only for a head without protected paths, because a protected head needs the owner whoever opened it, while a dependency bot's needs the owner whatever it shows.
@@ -179,9 +263,7 @@ final readonly class OwnerAsks
             return $this->text->ofDependencyBot($head);
         }
 
-        $read = $this->heads->ownerDecisionsReadAt($listed);
-
-        return $this->text->of($head, $changes, null === $read ? null : array_map(ShownDecision::recorded(...), $read));
+        return $this->text->of($head, $changes, $this->shownAt($listed));
     }
 
     private function descriptionOf(OwnerAskStep $step, OutcomeCause $cause): string
@@ -215,6 +297,8 @@ final readonly class OwnerAsks
             'paths' => [...$ask->changes->paths],
             'unreadable' => $ask->changes->unreadable,
             'cause' => $ask->cause->value,
+            // Without the judge's words, because no ledger line is ever removed and the stored round holds them.
+            ...null === $ask->raisedBy ? [] : ['need' => $ask->raisedBy->need->value, 'reviewer' => $ask->raisedBy->role],
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
     }
 }

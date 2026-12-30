@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -48,6 +49,22 @@ final class ReviewerAnswerTest extends TestCase
         $verdict = new ReviewerAnswer(Decision::Changes, [$finding], ['b'], ['later'])->toVerdict();
 
         self::assertEquals(new Verdict(Decision::Changes, [$finding], [new ResolvedFinding('b')], [new FollowUpNote('later')]), $verdict);
+    }
+
+    public function testTheClassOfTheProtectedPartSurvivesTheCitingFormAndTheMapping(): void
+    {
+        $citing = new CitingVerdict(Decision::Approve, [], [], [], [], 'loosens', 'It drops a check.');
+
+        $back = ReviewerAnswer::fromVerdict($citing->withoutCitations()->toVerdict());
+
+        self::assertSame(['loosens', 'It drops a check.'], [$back->protected, $back->protected_reason]);
+    }
+
+    public function testAClassThatIsNoneOfTheThreeIsNoClassRatherThanARefusedAnswer(): void
+    {
+        $verdict = new ReviewerAnswer(Decision::Approve, [], [], [], 'weakens')->toVerdict();
+
+        self::assertNull($verdict->protected);
     }
 
     public function testAnAnswerNamingAFailureIdStillClaimsItOnceMapped(): void
