@@ -1305,7 +1305,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->work();
     }
 
-    // The message is gone afterwards, as after Messenger's last try.
+    // The message is not delivered again, because Messenger gives it up after its last try.
     private function arrivesWhileTheForgeRefusesComments(ReviewWithReviewer $message, VerdictPerRole $vendor): void
     {
         $this->pull->takesComments = false;

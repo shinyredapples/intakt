@@ -142,22 +142,20 @@ final readonly class WatchedHeads
             [] === $shown
             || $lines->areAllAsked($shown)
             || $lines->isByDependencyBot($listed->head)
-            || $this->involvesOwner($lines, $listed->head)
+            || $lines->involvesOwner($listed->head)
         );
     }
 
     // Whether the head needs no question of its own, because the owner decided on it or already has the request at the end about the whole head.
     public function isOwnerInvolvedAt(ListedHead $listed): bool
     {
-        return $this->involvesOwner($this->decisionLinesOf($listed->project, $listed->change), $listed->head);
+        return $this->decisionLinesOf($listed->project, $listed->change)->involvesOwner($listed->head);
     }
 
     // Whether a verdict that shows a need may still raise its request, because the owner is asked about a head once and a dependency bot's only at the end. False for a head that was never read, because no question then stands in the way of the request at the end.
     public function mayAVerdictAskAt(ListedHead $listed): bool
     {
-        $lines = $this->decisionLinesOf($listed->project, $listed->change);
-
-        return $lines->showsAProtectedDiff($listed->head) && !$lines->isByDependencyBot($listed->head) && !$this->involvesOwner($lines, $listed->head);
+        return $this->decisionLinesOf($listed->project, $listed->change)->mayAVerdictAskAt($listed->head);
     }
 
     // What the first reading of the head recorded of each decision, or null while it was never read, because a later pass must not repeat that reading.
@@ -201,13 +199,6 @@ final readonly class WatchedHeads
         );
 
         return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change))));
-    }
-
-    private function involvesOwner(DecisionLines $lines, string $head): bool
-    {
-        $own = $lines->answersOn($head);
-
-        return $own->standing() instanceof OwnerHeadDecision || $own->ask() instanceof ProtectedAsk;
     }
 
     private function isAskedAbout(DecisionLines $lines, string $head): bool

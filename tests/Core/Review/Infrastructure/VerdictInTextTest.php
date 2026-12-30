@@ -155,7 +155,7 @@ final class VerdictInTextTest extends TestCase
     {
         $this->expectException(RuntimeException::class);
 
-        $_ = $this->reader()->verdictOf($this->fenced('{"verdict":"approve","findings":[],"resolved":[1],"follow_ups":[],"protected":["loosens"],"protected_reason":null}'));
+        $this->reader()->verdictOf($this->fenced('{"verdict":"approve","findings":[],"resolved":[1],"follow_ups":[],"protected":["loosens"],"protected_reason":null}'));
     }
 
     public function testAValidClassIsReadWithItsReasonInBothAnswerForms(): void

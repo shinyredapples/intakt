@@ -1022,9 +1022,10 @@ final class FinalAskTest extends KernelTestCase
 
     private function recovery(): RecoverVerdictPublication
     {
+        $published = $this->published();
         $asks = $this->asks();
 
-        return new RecoverVerdictPublication($this->published(), $this->fixture->transactions(), $this->fixture->unjudgedRounds(), $asks, $this->clock, $this->queue, ReadinessWorld::owedRequests($this->fixture, $asks));
+        return new RecoverVerdictPublication($published, $this->fixture->transactions(), $this->fixture->unjudgedRounds(), $asks, $this->clock, $this->queue, ReadinessWorld::owedRequests($this->fixture, $asks));
     }
 
     private function listedAt(string $head): OpenChange
