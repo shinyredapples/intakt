@@ -1401,6 +1401,7 @@ Neither an ask nor a decision on the listed head (a head not ready for the owner
 Once the head's standing decision is an approval, given before or after the ask or without one, it is `Approved`, like any approval, unless a newer send-back is the newest answer on a decision the head shows; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
 
 A decision without an ask, and a question about a decision the head shows, count only once a review of that head is published as `pending`, so a replacement head never uses the review of the head before.
+
 A later review that ended without a judgment (it failed for good or passed its wait ceiling, `UnjudgedRounds::endedUnjudged()`) no longer keeps an asked or answered head in review. The newest decided round of the listed head then gives the status, open owner findings and red CI included, when it was published as `pending` (`ReviewRounds::judgedPublicationAt()`).
 
 The head stays `InReview` while any later round of the change can still be judged, when it was neither asked about nor answered, and when that round was published as `success` or `failure`, the published withdrawal of the review the owner was asked about included. `ofRound()` still takes the newest round's id.

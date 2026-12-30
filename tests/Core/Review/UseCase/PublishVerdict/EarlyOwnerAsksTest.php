@@ -322,6 +322,11 @@ final class EarlyOwnerAsksTest extends TestCase
         $this->world->takesPosts = true;
     }
 
+    private function linesOf(LedgerEventKind $kind): int
+    {
+        return count(iterator_to_array($this->ledger->readOfKinds($kind), false));
+    }
+
     private function decided(LedgerEventKind $kind, string $head, string $at = '10:00'): void
     {
         $this->append($kind, $head, ['decided_at' => '2026-12-20T'.$at.':00+00:00']);
@@ -350,11 +355,6 @@ final class EarlyOwnerAsksTest extends TestCase
     private function heads(): WatchedHeads
     {
         return new WatchedHeads($this->ledger);
-    }
-
-    private function linesOf(LedgerEventKind $kind): int
-    {
-        return count(iterator_to_array($this->ledger->readOfKinds($kind), false));
     }
 
     /**
