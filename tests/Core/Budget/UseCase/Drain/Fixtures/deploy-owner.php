@@ -23,6 +23,7 @@ use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\AlternatingProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ChurningProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\InstallProcessTable;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ProcessStatLine;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\RacingLeaderProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -278,7 +279,7 @@ if (array_key_exists('deploy', $options)) {
                 };
                 // A process of another session whose environment cannot be read, in the table before the launch, so only its start time there tells it from one the deploy started. Written before a wrapper takes the table's place, because the wrappers only read.
                 if (is_string($options['cleanup-running-before-the-launch'] ?? null)) {
-                    new Filesystem()->dumpFile($table.'/4242/stat', sprintf("4242 (a b) S 1 4194305 4194305 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d\n", $options['cleanup-running-before-the-launch']));
+                    new Filesystem()->dumpFile($table.'/4242/stat', new ProcessStatLine(4242, 'a b', 'S', 4194305, 4194305, 1, (int) $options['cleanup-running-before-the-launch'])->line());
                 }
 
                 if (array_key_exists('cleanup-alternating', $options)) {

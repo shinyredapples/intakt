@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ProcessStatLine;
+
+// Loaded by its path, because this command runs without the autoloader, as a deploy command of another program would.
+require_once __DIR__.'/ProcessStatLine.php';
+
 // A local stand-in for a deploy command, so DeployProcessesOnTheInstallTest sees from inside the deploy what the supervisor gave it: each mode reports before it exits, so the test reads what it saw instead of racing it.
 /** @var list<string> $arguments */
 $arguments = $_SERVER['argv'];
@@ -202,8 +207,7 @@ if ('fake-members' === $mode) {
         exit(0);
     }
 
-    // One formatter for every synthetic status line of proc_pid_stat(5), because the scan reads group (5), session (6), threads (20) and start time (22) by position, tells a process outside the group apart by the start time, and the cases must not drift apart.
-    $statLine = static fn (int $pid, string $state, int ...$groupSessionThreadsStart): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 %d\n", $pid, $state, ...$groupSessionThreadsStart);
+    $statLine = static fn (int $pid, string $state, int ...$groupSessionThreadsStart): string => new ProcessStatLine($pid, 'a b', $state, ...$groupSessionThreadsStart)->line();
     $format = static fn (int $pid, string $state, int $threads = 1): string => $statLine($pid, $state, (int) getmypid(), (int) getmypid(), $threads, 100);
     // Both ids are derived from the leader's pid, because a fixed one can be the pid this command happens to run under, which would put an outsider in the group or a process of another session in the deploy's.
     $groupOutside = (int) getmypid() + 1;
@@ -266,7 +270,7 @@ if ('fake-members' === $mode) {
         'detached-without-a-readable-environment' => ['/4242' => [$elsewhere(4242), null]],
         'detached-with-an-empty-environment' => ['/4242' => [$elsewhere(4242), '']],
         'detached-without-a-readable-status' => ['/4242' => ["4242 (a b\n", $marked."\0"]],
-        'detached-without-a-start-time' => ['/4242' => [substr($elsewhere(4242), 0, -strlen(" 0 300\n"))."\n", $marked."\0"]],
+        'detached-without-a-start-time' => ['/4242' => [new ProcessStatLine(4242, 'a b', 'S', $anotherSession, $anotherSession, 1, 300)->lineWithoutAStartTime(), $marked."\0"]],
         'detached-of-the-kernel' => ['/4242' => [$statLine(4242, 'S', 0, 0, 1, 300), null]],
         // Written over the entry deploy-owner.php made before the launch, because only its start time there, this one or another, may decide.
         'unreadable-since-before-the-launch' => ['/4242' => [$statLine(4242, 'S', 4194305, 4194305, 1, 300), null]],
@@ -294,7 +298,7 @@ if ('fake-members' === $mode) {
     // A change under .on-<target>-<signal> is moved into the table by deploy-owner.php when that signal goes to that target, because only then is the point of the cleanup at which a pid is taken by a process of another session, or a process appears, forced; the listing skips the dot folder.
     $outsiders = match ($arguments[3]) {
         'outsider', 'outsider-at-the-group-kill' => [4194312 => $outsider(4194312)],
-        'outsider-without-a-start-time' => [4194312 => substr($outsider(4194312), 0, -strlen(" 0 100\n"))."\n"],
+        'outsider-without-a-start-time' => [4194312 => new ProcessStatLine(4194312, 'a b', 'S', $groupOutside, (int) getmypid(), 1, 100)->lineWithoutAStartTime()],
         'outsider-zombie' => [4194312 => $outsider(4194312, 'Z')],
         'outsider-zombie-with-two-threads' => [4194312 => $outsider(4194312, 'Z', 2)],
         'outsider-dead-with-two-threads' => [4194312 => $outsider(4194312, 'X', 2)],

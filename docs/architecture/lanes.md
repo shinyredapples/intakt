@@ -345,6 +345,12 @@ A live child missing from an empty fake table stands for a member the listing mi
 
 An empty table with every `SIGKILL` refused ends `not_cleaned_up`, and listings that alternate between empty and a live member end `not_cleaned_up` at the deadline with no two `SIGKILL`s at one clock time.
 
+The order of those listings is fixed (`Fixtures/AlternatingProcessTable`, tested by `AlternatingProcessTableTest`): the listing before the launch is complete, and from the cleanup's first scan on, every other one leaves out the processes that came after it.
+
+A marked process that comes and goes that way is killed and the deploy ends `succeeded`, also beside a process with an unreadable environment that ran before the launch. The table holds only synthetic processes, so none of the machine's can change the result.
+
+The tests build their well-formed synthetic status lines in one place, `Fixtures/ProcessStatLine`. `Fixtures/deploy-command.php` runs without the autoloader and loads it by its path.
+
 A lone zombie the user may not signal, next to a group `SIGKILL` that succeeds, ends `not_cleaned_up`, and so does a live member that vanishes only once the mock clock reaches the deadline.
 
 A fake member in state `Z` or `X` with two threads that the user may signal ends `not_cleaned_up` at the deadline, while the same member with one thread ends `succeeded`. `DeployProcessStatusTest` covers the parsing of the stat line, also a line without a readable start time.
