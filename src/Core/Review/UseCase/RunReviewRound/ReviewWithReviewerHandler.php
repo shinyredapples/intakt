@@ -270,10 +270,9 @@ final readonly class ReviewWithReviewerHandler
      */
     private function closedOf(array $recorded, array $open): array
     {
-        $openIds = array_map(static fn (Finding $finding): string => $finding->id, $open);
-        $closed = array_filter($recorded, static fn (TrackedFinding $tracked): bool => !$tracked->isOpen() && !in_array($tracked->id, $openIds, true));
+        $closed = $this->underTheirIds(array_values(array_filter($recorded, static fn (TrackedFinding $tracked): bool => !$tracked->isOpen())));
 
-        return $this->underTheirIds(array_values($closed));
+        return array_values(array_udiff($closed, $open, static fn (Finding $one, Finding $other): int => $one->id <=> $other->id));
     }
 
     /**

@@ -291,7 +291,7 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         $this->startRound();
     }
 
-    // F1, reported and then closed by the Code reviewer, with a new round started after it.
+    // Reported and closed by the Code reviewer, because the Technical writer must not be the one that knows F1.
     private function closeAFindingAt(string $file): void
     {
         $approval = new Verdict(Decision::Approve, [], [], []);

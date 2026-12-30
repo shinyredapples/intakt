@@ -109,16 +109,12 @@ final readonly class RoundLedgerReading implements RoundCosts
     public function reportedIdsOf(RoundReviewer $reviewer): FindingIds
     {
         $id = $reviewer->id()->toRfc4122();
+        $rows = array_map(
+            fn (RecordedEvent $recorded): ?ReviewerFindingsRecorded => $this->payloads->ofWithout($recorded, ReviewerFindingsRecorded::class, new PayloadDefaults(severities: null)),
+            iterator_to_array($this->ledger->readOfKindsMentioning(new Mentions($id), LedgerEventKind::ReviewerFindingsRecorded), false),
+        );
 
-        foreach ($this->ledger->readOfKindsMentioning(new Mentions($id), LedgerEventKind::ReviewerFindingsRecorded) as $recorded) {
-            $reported = $this->payloads->ofWithout($recorded, ReviewerFindingsRecorded::class, new PayloadDefaults(severities: null));
-
-            if ($id === $reported?->reviewer) {
-                return $reported->findings;
-            }
-        }
-
-        return new FindingIds();
+        return array_find($rows, static fn (?ReviewerFindingsRecorded $row): bool => $id === $row?->reviewer)->findings ?? new FindingIds();
     }
 
     // Null for a round whose start was recorded before the quorum was, so its outcome cannot be decided.

@@ -411,7 +411,13 @@ final class ScopedFindingsTest extends TestCase
     public function testAClosedRepeatTheScopeHeldAtP3CountsAtTheReviewersSeverityOnceTheScopeEnded(): void
     {
         $lowered = $this->claim('Cart::total')->withId('F2')->withSeverity(Severity::P3);
-        $brief = new ReviewBrief(new ChangeUnderReview('alpha', self::UNLINKED, self::DECLARED), [], 3, backInScope: [$lowered], closed: [$lowered]);
+        $brief = new ReviewBrief(
+            new ChangeUnderReview('alpha', self::UNLINKED, self::DECLARED),
+            [],
+            3,
+            backInScope: [$lowered],
+            closed: [$lowered],
+        );
 
         $verdict = $this->counted($brief, $this->changes($this->repeated('F2')));
 
@@ -554,17 +560,23 @@ final class ScopedFindingsTest extends TestCase
         return new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), $open, 2, scoped: $scoped);
     }
 
+    private function finding(string $id, Severity $severity): Finding
+    {
+        return new Finding($id, $severity, 'src/Cart.php', 9, 'Cart::total', 'The total drops the discount.', FixableBy::Developer, true, null, null);
+    }
+
     /**
      * @param list<Finding> $scoped
      */
     private function briefClosing(Finding $closed, array $scoped = []): ReviewBrief
     {
-        return new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [], 3, scoped: $scoped, closed: [$closed]);
-    }
-
-    private function finding(string $id, Severity $severity): Finding
-    {
-        return new Finding($id, $severity, 'src/Cart.php', 9, 'Cart::total', 'The total drops the discount.', FixableBy::Developer, true, null, null);
+        return new ReviewBrief(
+            new ChangeUnderReview('alpha', self::TASK, self::DECLARED),
+            [],
+            3,
+            scoped: $scoped,
+            closed: [$closed],
+        );
     }
 
     private function changes(Finding $finding): Verdict

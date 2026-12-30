@@ -54,7 +54,7 @@ final class OpenFindingIdsTest extends TestCase
         $findings = null === $repeated ? [] : [$this->finding($repeated, true)];
 
         $this->expectException(VerdictUnreadable::class);
-        $this->expectExceptionMessage($reason);
+        $this->expectExceptionMessageIsOrContains($reason);
 
         $this->checked(new Verdict(Decision::Changes, $findings, array_map(static fn (string $id): ResolvedFinding => new ResolvedFinding($id), $resolved), []));
     }
@@ -71,16 +71,16 @@ final class OpenFindingIdsTest extends TestCase
         yield 'names an open id under both' => ['F2', ['F2'], 'the verdict marks ids both resolved and repeat: F2.'];
     }
 
-    // F1 is closed and F2 open.
+    private function finding(string $id, bool $repeat = false): Finding
+    {
+        return new Finding($id, Severity::P2, 'src/Cart.php', 3, null, 'The discount is lost.', FixableBy::Developer, $repeat, 'Storytelling', null);
+    }
+
+    // F2 open and F1 closed, because the rule differs only in what it does with the closed one.
     private function checked(Verdict $verdict): Verdict
     {
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', 'diff'), [$this->finding('F2')], 3, closed: [$this->finding('F1')]);
 
         return new OpenFindingIds()->checkedAgainst($brief, $verdict);
-    }
-
-    private function finding(string $id, bool $repeat = false): Finding
-    {
-        return new Finding($id, Severity::P2, 'src/Cart.php', 3, null, 'The discount is lost.', FixableBy::Developer, $repeat, 'Storytelling', null);
     }
 }

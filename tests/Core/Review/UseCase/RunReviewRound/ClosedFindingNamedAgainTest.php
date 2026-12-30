@@ -187,7 +187,7 @@ final class ClosedFindingNamedAgainTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Rounds 1 to 3 of the incident: both reviewers hold F1, then one fails in the round in which the other one closes it.
+    // Rounds 1 to 3 of the incident: both reviewers hold F1, then one fails in the round in which the other one closes it, so its last review still shows F1.
     private function whereTheOtherReviewerClosedF1(): string
     {
         $this->reviewedAt($this->headWith('first'), new VerdictPerRole([self::MISSED_A_ROUND => $this->changes($this->finding('x1'))]));
@@ -207,27 +207,6 @@ final class ClosedFindingNamedAgainTest extends KernelTestCase
         return $this->repository->commitFile('src/Cart.php', implode("\n", ['cart', ...$lines])."\n");
     }
 
-    private function reviewedAt(string $head, Vendor $vendor, ?int $reviewers = null): ReviewRound
-    {
-        $queued = count($this->fixture->bus->messages);
-        $subject = new ReviewSubject('alpha', $this->repository->path, RoundFixture::TASK, $this->repository->diff($this->base, $head));
-        $round = $this->fixture->startSubjectOnCommits($subject, new CommitRange(new CommitId($this->base), new CommitId($head)));
-
-        foreach (array_slice($this->fixture->bus->messages, $queued, $reviewers) as $message) {
-            $this->fixture->deliver($message, $vendor);
-        }
-
-        return $this->fixture->round($round);
-    }
-
-    private function judged(ReviewRound $round): ReviewRound
-    {
-        $id = $round->id()->toRfc4122();
-        $this->fixture->judge(new VerdictPerRole())(new DecideRound($id));
-
-        return $this->fixture->round($id);
-    }
-
     private function answering(string $missedARound, string $closedTheFinding): AgentVendor
     {
         $answers = [self::MISSED_A_ROUND => $missedARound, self::CLOSED_THE_FINDING => $closedTheFinding];
@@ -245,6 +224,19 @@ final class ClosedFindingNamedAgainTest extends KernelTestCase
         return new AgentVendor(new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), $runs), $platform);
     }
 
+    private function reviewedAt(string $head, Vendor $vendor, ?int $reviewers = null): ReviewRound
+    {
+        $queued = count($this->fixture->bus->messages);
+        $subject = new ReviewSubject('alpha', $this->repository->path, RoundFixture::TASK, $this->repository->diff($this->base, $head));
+        $round = $this->fixture->startSubjectOnCommits($subject, new CommitRange(new CommitId($this->base), new CommitId($head)));
+
+        foreach (array_slice($this->fixture->bus->messages, $queued, $reviewers) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+
+        return $this->fixture->round($round);
+    }
+
     // A P3 without a requirement, because the ledger's severity must decide and not the one of the answer.
     private function repeatingF1(string $text): string
     {
@@ -252,6 +244,14 @@ final class ClosedFindingNamedAgainTest extends KernelTestCase
             'id' => 'F1', 'severity' => 'P3', 'file' => 'src/Cart.php', 'line' => 2, 'symbol' => null, 'text' => $text, 'fixable_by' => 'developer', 'repeat' => true, 'requirement' => null, 'evidence' => null,
             'regression' => false, 'gate_gap' => false, 'title' => 'The discount is lost', 'kind' => 'logic', 'tags' => [], 'search_target' => null,
         ]], 'resolved' => [], 'follow_ups' => []], JSON_THROW_ON_ERROR);
+    }
+
+    private function judged(ReviewRound $round): ReviewRound
+    {
+        $id = $round->id()->toRfc4122();
+        $this->fixture->judge(new VerdictPerRole())(new DecideRound($id));
+
+        return $this->fixture->round($id);
     }
 
     private function finding(string $id, bool $repeat = false): Finding
