@@ -19,7 +19,7 @@ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 #[Group('journeys')]
 final class TaskLifecycleJourneyTest extends JourneyTestCase
 {
-    // Longer than a build of the sample takes, and inside the time the console call of one message may run.
+    // Below the 60 seconds of a console call, because the worker must end by itself before the call is killed.
     private const int WORKER_SECONDS = 40;
 
     private ?TaskInstall $install = null;
@@ -86,7 +86,28 @@ final class TaskLifecycleJourneyTest extends JourneyTestCase
         $this->assertTheChangeIsOnItsBranchOnly();
     }
 
-    // Read from the task's page on the instance, which shows each step of the build with how it ended.
+    /**
+     * @return array<string, string>
+     */
+    private function variables(): array
+    {
+        return $this->install()->variables();
+    }
+
+    private function install(): TaskInstall
+    {
+        return $this->install ?? self::fail('the install was not set up');
+    }
+
+    private function queuedBuilds(): int
+    {
+        // From the variable, because bin/instance names the instance's database to the journey too.
+        $database = str_replace('sqlite:///', '', (string) getenv('DATABASE_URL'));
+
+        return InstanceDatabase::at($database, new PhpSerializer())->queued(BuildClaimedTask::class);
+    }
+
+    // From the instance's task page, because that is where the user sees how each step ended.
     private function assertStepsPassed(string ...$steps): void
     {
         $this->restartTheDashboard();
@@ -103,26 +124,5 @@ final class TaskLifecycleJourneyTest extends JourneyTestCase
 
         self::assertSame([TaskRemote::FILE], $remote->lines('diff', '--name-only', 'main', TaskInstall::BRANCH));
         self::assertSame(['1'], $remote->lines('rev-list', '--count', 'main'));
-    }
-
-    private function queuedBuilds(): int
-    {
-        // The instance's database, which bin/instance names to the journey too.
-        $database = str_replace('sqlite:///', '', (string) getenv('DATABASE_URL'));
-
-        return InstanceDatabase::at($database, new PhpSerializer())->queued(BuildClaimedTask::class);
-    }
-
-    private function install(): TaskInstall
-    {
-        return $this->install ?? self::fail('the install was not set up');
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function variables(): array
-    {
-        return $this->install()->variables();
     }
 }

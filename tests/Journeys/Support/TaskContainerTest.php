@@ -20,11 +20,6 @@ final class TaskContainerTest extends TestCase
 {
     private ?Kernel $kernel = null;
 
-    protected function tearDown(): void
-    {
-        $this->kernel?->shutdown();
-    }
-
     public function testTheTestContainersForgeAndMirrorsFollowTheJourneyFolderOfTheProcess(): void
     {
         $before = $_SERVER;
@@ -40,6 +35,11 @@ final class TaskContainerTest extends TestCase
         } finally {
             $_SERVER = $before;
         }
+    }
+
+    protected function tearDown(): void
+    {
+        $this->kernel?->shutdown();
     }
 
     private function container(): TestContainer

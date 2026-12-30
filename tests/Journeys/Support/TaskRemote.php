@@ -34,7 +34,7 @@ final readonly class TaskRemote
         $files->remove($seed);
     }
 
-    // The files of the output folder that the scripted build job and check job serve: the bundle as docker/job/build.sh writes it, the pull request text and a passed check.
+    // One output folder, because the scripted runner serves the same files to the build job and the check job.
     public function handBack(string $branch, string $output): void
     {
         $files = new Filesystem();
@@ -61,14 +61,14 @@ final readonly class TaskRemote
         return '' === $answer ? [] : explode("\n", $answer);
     }
 
+    private function git(string $directory, string ...$arguments): string
+    {
+        return new Process(['git', ...array_values($arguments)], $directory, self::GIT_ENVIRONMENT)->mustRun()->getOutput();
+    }
+
     private function commit(string $directory, string $message): void
     {
         $this->git($directory, 'add', '--all');
         $this->git($directory, ...self::IDENTITY, ...['commit', '--quiet', '-m', $message]);
-    }
-
-    private function git(string $directory, string ...$arguments): string
-    {
-        return new Process(['git', ...array_values($arguments)], $directory, self::GIT_ENVIRONMENT)->mustRun()->getOutput();
     }
 }

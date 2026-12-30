@@ -28,8 +28,8 @@ final class TaskSubstitutesTest extends TestCase
     public function testWithoutAJourneyFolderEveryServiceStaysTheOneIntaktWired(): void
     {
         $substitutes = new TaskSubstitutes('');
-        $checkout = $this->createStub(BuildCheckout::class);
-        $push = $this->createStub(BranchPush::class);
+        $checkout = self::createStub(BuildCheckout::class);
+        $push = self::createStub(BranchPush::class);
         $key = new SigningKey('signing_key', new Filesystem(), new GuardedRun());
         $mirrors = new Mirrors('mirrors');
 
@@ -49,7 +49,7 @@ final class TaskSubstitutesTest extends TestCase
 
     public function testWithAJourneyFolderThePushAndTheOpeningGoToTheBareRemote(): void
     {
-        $push = new TaskSubstitutes('/journey')->push($this->createStub(BranchPush::class));
+        $push = new TaskSubstitutes('/journey')->push(self::createStub(BranchPush::class));
 
         self::assertInstanceOf(LocalRemotePush::class, $push);
     }

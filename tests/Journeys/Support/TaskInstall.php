@@ -7,7 +7,7 @@ namespace Intakt\Tests\Journeys\Support;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// One folder that holds everything a journey's task runs against: the bare remote, the project file, the recorded issue, the scripted job's output, the signing key and, once a build ran, the mirrors.
+// One folder for everything a journey's task runs against, because removing it then leaves nothing of the run behind.
 final readonly class TaskInstall
 {
     public const string PROJECT = 'alpha';
@@ -50,7 +50,7 @@ final readonly class TaskInstall
         $remote->handBack(self::BRANCH, $this->folder.'/job-output');
         $files->dumpFile($this->folder.'/intakt.yaml', self::PROJECTS);
         $files->dumpFile($this->folder.'/issues.json', $this->recordedIssues());
-        // No pull request and no CI run, which is what the fill reads before it claims.
+        // Empty, because the fill reads pull requests and CI runs before it claims, and a new task has none.
         $files->dumpFile($this->folder.'/ci-runs.json', '{}');
         new Process(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'orchestrator', '-f', self::signingKeyIn($this->folder)])->mustRun();
     }
@@ -60,7 +60,7 @@ final readonly class TaskInstall
         return new TaskRemote(self::remoteIn($this->folder));
     }
 
-    // What every process of the journey gets: the container is built from the project file, and the recordings and the queue are read when a command runs.
+    // For every process of the journey, because the container is built from the project file and reads the rest when a command runs.
     /**
      * @return array<string, string>
      */

@@ -17,17 +17,6 @@ final class TaskInstallTest extends TestCase
 {
     private TaskInstall $install;
 
-    protected function setUp(): void
-    {
-        $this->install = new TaskInstall(sys_get_temp_dir().'/intakt-task-install-'.bin2hex(random_bytes(6)));
-        $this->install->prepare();
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->install->folder);
-    }
-
     public function testEveryFileAProcessOfTheJourneyReadsLiesInItsFolder(): void
     {
         $variables = $this->install->variables();
@@ -58,5 +47,16 @@ final class TaskInstallTest extends TestCase
         $public = new Process(['ssh-keygen', '-y', '-f', TaskInstall::signingKeyIn($this->install->folder)])->mustRun()->getOutput();
 
         self::assertStringStartsWith('ssh-ed25519 ', $public);
+    }
+
+    protected function setUp(): void
+    {
+        $this->install = new TaskInstall(sys_get_temp_dir().'/intakt-task-install-'.bin2hex(random_bytes(6)));
+        $this->install->prepare();
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->install->folder);
     }
 }

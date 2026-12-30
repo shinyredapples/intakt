@@ -17,19 +17,6 @@ final class TaskRemoteTest extends TestCase
 
     private TaskRemote $remote;
 
-    protected function setUp(): void
-    {
-        $this->folder = sys_get_temp_dir().'/intakt-task-remote-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->folder);
-        $this->remote = new TaskRemote($this->folder.'/remote.git');
-        $this->remote->create();
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->folder);
-    }
-
     public function testAFreshRemoteHoldsTheSampleProjectsBaseOnMain(): void
     {
         self::assertSame(['true'], $this->remote->lines('rev-parse', '--is-bare-repository'));
@@ -53,5 +40,18 @@ final class TaskRemoteTest extends TestCase
 
         self::assertStringStartsWith(TaskRemote::TITLE."\n\n", (string) file_get_contents($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT));
         self::assertSame("passed\n", file_get_contents($this->folder.'/output/'.RunCheckJob::RESULT));
+    }
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/intakt-task-remote-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->folder);
+        $this->remote = new TaskRemote($this->folder.'/remote.git');
+        $this->remote->create();
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->folder);
     }
 }

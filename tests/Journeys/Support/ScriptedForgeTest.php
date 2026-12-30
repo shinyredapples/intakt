@@ -22,20 +22,9 @@ final class ScriptedForgeTest extends TestCase
 {
     private string $folder;
 
-    protected function setUp(): void
-    {
-        $this->folder = sys_get_temp_dir().'/intakt-scripted-forge-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->folder);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->folder);
-    }
-
     public function testOpeningAPushedBranchAnswersTheRecordedPullRequestAndKeepsWhatWasAsked(): void
     {
-        $forge = new ScriptedForge($this->createStub(ChangeOpening::class), $this->folder);
+        $forge = new ScriptedForge(self::createStub(ChangeOpening::class), $this->folder);
 
         $opened = $forge->openOrUpdate($this->change(TaskInstall::PROJECT));
 
@@ -45,7 +34,7 @@ final class ScriptedForgeTest extends TestCase
 
     public function testAProjectTheRecordingDoesNotHoldFailsWithoutARecordedRequest(): void
     {
-        $forge = new ScriptedForge($this->createStub(ChangeOpening::class), $this->folder);
+        $forge = new ScriptedForge(self::createStub(ChangeOpening::class), $this->folder);
 
         try {
             $forge->openOrUpdate($this->change('beta'));
@@ -77,6 +66,17 @@ final class ScriptedForgeTest extends TestCase
         $forge->refuseForeignChange($change);
 
         self::assertSame($answer, $forge->openOrUpdate($change));
+    }
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/intakt-scripted-forge-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->folder);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->folder);
     }
 
     private function change(string $project): ProposedChange

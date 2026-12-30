@@ -25,7 +25,7 @@ final readonly class ScriptedForge implements ChangeOpening
     ) {
     }
 
-    // The recording lists no pull request of another account on the branch.
+    // Nothing to refuse for the recorded project, because its recording lists no pull request of another account.
     #[Override]
     public function refuseForeignChange(ProposedChange $change): void
     {
@@ -60,7 +60,7 @@ final readonly class ScriptedForge implements ChangeOpening
         $file = $folder.'/'.self::REQUESTS;
 
         return is_file($file)
-            ? array_map(static fn (string $line): array => (array) json_decode($line, true, flags: JSON_THROW_ON_ERROR), file($file, FILE_IGNORE_NEW_LINES) ?: [])
+            ? array_map(static fn (string $line): array => (array) json_decode($line, true, flags: JSON_THROW_ON_ERROR), explode("\n", trim((string) file_get_contents($file))))
             : [];
     }
 
