@@ -49,7 +49,7 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
     public function recoverFor(string $project, OpenChange $change): void
     {
         $listed = new ListedHead($project, $change->id->value, $change->head->hash);
-        if (!$this->handed->isHandedToIntakt($project, $change->id->value) || $this->heads->areOwnerDecisionsSettledAt($listed)) {
+        if (!$this->handed->isHandedToIntakt($project, $change->id->value) || $this->heads->areOwnerDecisionsSettledAt($listed) || !$this->readings->isDueAt($listed)) {
             return;
         }
 

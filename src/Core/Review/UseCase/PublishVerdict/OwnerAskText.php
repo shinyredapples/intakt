@@ -18,6 +18,7 @@ final readonly class OwnerAskText
     private const string PROTECTED = 'This head touches protected paths, so it merges only once the owner has approved this head.';
     private const string BOT = 'A dependency bot opened this pull request, so it merges only once the owner has approved this head.';
     private const string DEPENDENCY = 'This head changes dependencies in a way the dependency policy sends to the owner, so it merges only once the owner has approved the change.';
+    private const string DEPENDENCY_TOO = 'It also changes dependencies in a way the dependency policy sends to the owner; an approval of this head covers both.';
     private const string DEPENDENCY_UNREAD = 'Intakt could not read whether this head\'s dependency change is routine, so it merges only once the owner has approved this head.';
     private const string EARLY = 'Intakt asks on the first head that shows a change, while CI and the reviews go on. Answer on the head the pull request shows then, with an approving review or a comment `approve` followed by its full commit id. The answer covers this change and carries to later heads that keep it unchanged; a head that changes it is asked about again.';
     private const string FOUND = 'Found by the dependency policy:';
@@ -28,28 +29,28 @@ final readonly class OwnerAskText
     // Each written as an entity, because GitHub renders markdown inside <code>, and a newline, a comment opener, emphasis or an issue link in a file name would forge a line of the ask or hide the rest of it.
     private const string MARKUP = '/[&<>"\'`\\\\*_#\[\]~|!()]/';
 
-    public function of(CommitId $head, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
+    // With what the policy found when Intakt could read the dependency change, also beside protected paths, because one approval of the head answers both.
+    public function of(CommitId $head, ProtectedChanges $changes, OutcomeCause $cause, ?ShownDecision $dependencies = null): CommentBodies
     {
         $lines = [sprintf(self::HEADING, $head->hash), '', match ($cause) {
             OutcomeCause::DependencyBot => self::BOT,
-            OutcomeCause::DependencyChange => self::DEPENDENCY_UNREAD,
+            OutcomeCause::DependencyChange => $dependencies instanceof ShownDecision ? self::DEPENDENCY : self::DEPENDENCY_UNREAD,
             default => self::PROTECTED,
         }];
+
+        if ($dependencies instanceof ShownDecision && OutcomeCause::DependencyChange !== $cause) {
+            $lines = [...$lines, '', self::DEPENDENCY_TOO];
+        }
 
         // The reason stays in the ledger, because git's message may name folders of the machine Intakt runs on.
         if (null !== $changes->unreadable) {
             $lines = [...$lines, '', self::UNREADABLE];
         }
 
-        $paths = array_map($this->pathLineOf(...), [...$changes->paths]);
-
-        return $this->listing($head, [] === $paths ? $lines : [...$lines, '', self::LISTED], $paths);
-    }
-
-    // The request at the end about a dependency change Intakt could read, because it is asked only after a send-back of an earlier head and the owner then needs what the policy found.
-    public function dependencyRequest(CommitId $head, ShownDecision $decision): CommentBodies
-    {
-        return $this->listing($head, [sprintf(self::HEADING, $head->hash), '', self::DEPENDENCY, '', self::FOUND], array_map($this->findingLineOf(...), $decision->findings));
+        return $this->listing($head, $lines, [
+            ...$this->under(self::LISTED, array_map($this->pathLineOf(...), [...$changes->paths])),
+            ...$this->under(self::FOUND, array_map($this->findingLineOf(...), $dependencies->findings ?? [])),
+        ]);
     }
 
     // Apart from the request at the end, because a question names one decision and carries to later heads.
@@ -60,7 +61,18 @@ final readonly class OwnerAskText
 
         $entries = $isDependency ? array_map($this->findingLineOf(...), $decision->findings) : array_map($this->pathLineOf(...), [...$decision->paths]);
 
-        return $this->listing($head, [...$lines, '', $isDependency ? self::FOUND : self::LISTED], $entries);
+        return $this->listing($head, $lines, $this->under($isDependency ? self::FOUND : self::LISTED, $entries));
+    }
+
+    // In one piece with the first entry, so no part ends on a heading.
+    /**
+     * @param list<string> $entries
+     *
+     * @return list<string>
+     */
+    private function under(string $heading, array $entries): array
+    {
+        return [] === $entries ? [] : ["\n".$heading."\n".$entries[0], ...array_slice($entries, 1)];
     }
 
     private function pathLineOf(string $path): string

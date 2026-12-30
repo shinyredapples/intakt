@@ -55,7 +55,7 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 **Asking on the first head that shows a decision** (plan task T64). `EarlyOwnerAsks` asks about a protected diff, and about a dependency change the [dependency policy](dependency-policy.md) sends to the owner, on the first pushed head that shows it, whatever CI, the reviews and main say. The watcher pass runs it for every open handed-over head, and the publication of an approved head runs it first.
 
 - **One question per decision,** named by its content (`protected_paths:<digest>` or `dependency_change:<digest>`). A later head that keeps it asks nothing; a head that changes it is asked again. The protected digest covers what the head changes on each protected path against its merge base with main; the dependency digest covers the whole Composer change (requirements, locked packages with their `source` and `dist`, and settings).
-- **One reading per head.** The `owner_decisions_shown` line keeps what the head shows. A pass that could not post the question, or not read the author, goes on from that line and runs neither git nor the dependency policy again. A head that cannot be read is asked nothing and read again on the next pass.
+- **One reading per head.** The `owner_decisions_shown` line keeps what the head shows. A pass that could not post the question, or not read the author, goes on from that line and runs neither git nor the dependency policy again. A head that cannot be read is asked nothing, and the watcher reads it again after ten minutes (`UnreadHeads`), because one reading can take 30 seconds of tag lookups.
 - **The comment** is marked by the decision, so a retry after a failed record posts no second one. It carries no status. The record then names the head in the posted comment's heading (`PublishedAnswers::headAskedAbout()`), so an answer given on that head before the retry counts.
 - **An approval** given on the asked head, or on a head first read after it as keeping the decision, covers the heads that keep it: `WatchedHeads::protectedAskStateAt()` reads it.
 - **A send-back** of any head that keeps the decision, also one read before the question, counts over an older approval, so a branch moved back to an approved head waits again. A newer approval that covers the decision lifts it, except on the sent-back head: that one stays so until the owner approves that head.
@@ -112,9 +112,9 @@ An `asking`, `asked` or `questioned` head's description is `Intakt approves this
 
 It reads instead, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.`, and for a dependency change it could not read `Intakt could not read whether this head's dependency change is routine, so it merges only once the owner has approved this head.`
 
-A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings, and so does the request at the end about a dependency change Intakt could read (`dependencyRequest()`).
+A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings. The request at the end does the same, and names both when the head shows both, because one approval of the head answers both.
 
-`DecisionReadings` reads a head once. It leaves unread a head whose newest main the mirror lacks, a head with a tag lookup that failed, and landing's own merge of main during its turn. A later pass reads the first two, and the third once the turn ended without landing it.
+`DecisionReadings` reads a head once. It leaves unread a head whose newest main the mirror lacks, a head with a tag lookup that failed, and landing's own merge of main during its turn. The watcher reads the first two again after ten minutes, and the third once the turn ended without landing it. The publication of an approved head does not wait for the ten minutes.
 
 A send-back of a head Intakt never read stops every older approval from carrying, because nobody knows what that head showed. An approval carries only from the head the question named and from heads first read after the question.
 
@@ -188,7 +188,7 @@ It also covers a later review that failed (before or after the request, or after
 
 It covers the question on the first head (red CI, a conflict, an unchanged rework, a changed artifact or protected file), the build slot free during the wait, a publication delivered again, an approval withdrawn by a dismissed review, before and after the status says `answered`, and a send-back after an approval. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum.
 
-`EarlyOwnerAsksTest` covers the passes that go wrong half-way: a busy publication lock, a refused post, an unread author, a dependency bot, a refused ledger line followed by an approval and a rework, a send-back of a head read before the question, and a head that becomes readable after its request. `WatchedHeadsTest` covers a branch moved back to an approved head, also after a newer approval of another head.
+`EarlyOwnerAsksTest` covers the passes that go wrong half-way: a busy publication lock, a refused post, an unread author, a dependency bot, a refused ledger line followed by an approval and a rework, a send-back of a head read before the question, a head that stays unread, and a head that becomes readable after its request. `WatchedHeadsTest` covers a branch moved back to an approved head, also after a newer approval of another head.
 
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
 

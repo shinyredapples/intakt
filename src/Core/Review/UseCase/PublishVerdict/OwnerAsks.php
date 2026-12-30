@@ -170,14 +170,14 @@ final readonly class OwnerAsks
         };
     }
 
+    // Without the findings for a dependency bot's head, because its one approval is asked for whatever the head shows.
     private function requestFor(ListedHead $listed, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
     {
-        $head = new CommitId($listed->head);
-        $dependencies = OutcomeCause::DependencyChange === $cause
-            ? array_find(array_map(ShownDecision::recorded(...), $this->heads->ownerDecisionsReadAt($listed) ?? []), static fn (ShownDecision $decision): bool => $cause === $decision->cause)
-            : null;
+        $dependencies = OutcomeCause::DependencyBot === $cause
+            ? null
+            : array_find(array_map(ShownDecision::recorded(...), $this->heads->ownerDecisionsReadAt($listed) ?? []), static fn (ShownDecision $decision): bool => OutcomeCause::DependencyChange === $decision->cause);
 
-        return $dependencies instanceof ShownDecision ? $this->text->dependencyRequest($head, $dependencies) : $this->text->of($head, $changes, $cause);
+        return $this->text->of(new CommitId($listed->head), $changes, $cause, $dependencies);
     }
 
     private function askAbout(ReviewRound $round): ?ProtectedAsk

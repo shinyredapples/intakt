@@ -312,6 +312,31 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertStringContainsString($this->head, array_last(array_filter($this->pull->conversation->comments, static fn (string $comment): bool => str_starts_with($comment, '**Waiting for the owner**'))) ?? '');
     }
 
+    // Because the owner's approval of a head answers every decision it shows, so one named alone would let the other through unseen.
+    public function testTheRequestAfterASendBackNamesTheProtectedPathsAndTheDependencyChange(): void
+    {
+        $this->openPullOf('composer.json', '{"require": {"acme/tool": "^1.0"}}');
+        $this->push('composer.lock', self::lockFrom('https://example.invalid/a.zip'));
+        $this->push('bin/check', "changed\n");
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $this->pull->owner->reviewed('CHANGES_REQUESTED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head, 'body' => 'Stop.']);
+        $this->passAt('+10 minutes');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->reviewed(new VerdictPerRole());
+        $this->passAt('+20 minutes');
+        $questions = $this->shown()[0];
+        $this->pull->mergeable = true;
+        $this->passAt('+30 minutes');
+
+        $request = array_last(array_filter($this->pull->conversation->comments, static fn (string $comment): bool => str_starts_with($comment, '**Waiting for the owner**'))) ?? '';
+        self::assertSame([2, 3], [$questions, $this->shown()[0]]);
+        self::assertStringContainsString('(head '.$this->head.')', $request);
+        self::assertStringContainsString("Protected paths:\n- <code>bin/check</code>", $request);
+        self::assertStringContainsString('an approval of this head covers both', $request);
+        self::assertStringContainsString("Found by the dependency policy:\n- <code>acme/tool</code>: is not from a trusted vendor", $request);
+    }
+
     // A head like this exists because a landing's merge and GitHub's own "Update branch" bring in a main the mirror was not told of yet.
     public function testAHeadThatHoldsANewerMainThanTheMirrorIsReadOnlyOnceTheMirrorCaughtUp(): void
     {

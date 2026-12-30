@@ -15,6 +15,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskNotRecorded;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskText;
 use Intakt\Core\Review\UseCase\PublishVerdict\ShownDecision;
+use Intakt\Core\Review\UseCase\PublishVerdict\UnreadHeads;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
@@ -31,6 +32,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
@@ -38,6 +41,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(EarlyOwnerAsks::class)]
 #[CoversClass(DecisionReadings::class)]
 #[CoversClass(ShownDecision::class)]
+#[CoversClass(UnreadHeads::class)]
 #[CoversClass(WatchedHeads::class)]
 #[CoversClass(DecisionLines::class)]
 #[CoversClass(DecisionAnswers::class)]
@@ -58,6 +62,10 @@ final class EarlyOwnerAsksTest extends TestCase
     private ShownLandingBoard $landing;
 
     private ChangePublications $publications;
+
+    private ArrayAdapter $unread;
+
+    private MockClock $clock;
 
     public function testQuestionsTheForgeRefusesAreAskedLaterFromTheOneReadingOfTheHead(): void
     {
@@ -238,11 +246,38 @@ final class EarlyOwnerAsksTest extends TestCase
         $this->passAt(self::HEAD_A);
         $this->append(LedgerEventKind::OwnerAsked, self::HEAD_A, ['round' => 'round-1']);
         $this->world->isReadable = true;
+        $this->clock->sleep(UnreadHeads::SECONDS);
 
         $this->passAt(self::HEAD_A);
         $this->passAt(self::HEAD_A);
 
         self::assertSame([[], 1, 2], [$this->world->posted, $this->linesOf(LedgerEventKind::OwnerAsked), $this->world->contentReads]);
+    }
+
+    // Because one reading can take 30 seconds of tag lookups while every other pull request waits, and an update too large for them never gets further.
+    public function testAHeadThatStaysUnreadIsNotReadAgainOnTheNextPass(): void
+    {
+        $this->world->isReadable = false;
+        $reads = [];
+        foreach ([0, 60, UnreadHeads::SECONDS - 61, 1] as $seconds) {
+            $this->clock->sleep($seconds);
+            $this->passAt(self::HEAD_A);
+            $reads[] = $this->world->contentReads;
+        }
+        $this->passAt(self::HEAD_B);
+
+        self::assertSame([[1, 1, 1, 2], 3, []], [$reads, $this->world->contentReads, $this->world->posted]);
+    }
+
+    public function testTheWaitOfAnUnreadHeadDoesNotHoldThePublicationOfItsReview(): void
+    {
+        $this->world->isReadable = false;
+        $this->passAt(self::HEAD_A);
+        $this->world->isReadable = true;
+
+        $this->asks()->askAbout(new ListedHead('alpha', self::PULL, self::HEAD_A));
+
+        self::assertSame([2, 2], [$this->world->contentReads, count($this->world->posted)]);
     }
 
     public function testAPassThatFindsTheChangesPublicationRunningLeavesTheHeadToTheNextOne(): void
@@ -263,13 +298,19 @@ final class EarlyOwnerAsksTest extends TestCase
         $this->ledger = new DashboardLedger();
         $this->world = new QuestionWorld();
         $this->landing = new ShownLandingBoard();
+        $this->clock = new MockClock('2026-12-20T10:00:00+00:00');
+        $this->unread = new ArrayAdapter(clock: $this->clock);
         $this->append(LedgerEventKind::ChangeHandedToIntakt, self::HEAD_A);
     }
 
     private function passAt(string $head): void
     {
-        $asks = new EarlyOwnerAsks(new HandedOverChanges($this->ledger), $this->heads(), new DecisionReadings($this->heads(), $this->world, $this->world, $this->landing, $this->ledger), $this->world, $this->publications, new OwnerAskText(), $this->world, $this->world);
-        $asks->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-20T10:00:00+00:00')));
+        $this->asks()->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-20T10:00:00+00:00')));
+    }
+
+    private function asks(): EarlyOwnerAsks
+    {
+        return new EarlyOwnerAsks(new HandedOverChanges($this->ledger), $this->heads(), new DecisionReadings($this->heads(), $this->world, $this->world, $this->landing, $this->ledger, new UnreadHeads($this->unread, $this->clock)), $this->world, $this->publications, new OwnerAskText(), $this->world, $this->world);
     }
 
     private function heads(): WatchedHeads

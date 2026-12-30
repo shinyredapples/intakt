@@ -28,10 +28,17 @@ final readonly class DecisionReadings
         private HeadBases $bases,
         private LandingBoards $landing,
         private Ledger $ledger,
+        private UnreadHeads $unread,
     ) {
     }
 
-    // None for a head that cannot be read yet, which the next pass reads again.
+    // For the watcher's pass alone, because the publication of a review reads the head whatever the wait says: the owner would otherwise be asked about a routine change as an unread one.
+    public function isDueAt(ListedHead $listed): bool
+    {
+        return $this->unread->isDue($listed);
+    }
+
+    // None for a head that cannot be read yet, which a later pass reads again.
     /**
      * @return list<ShownDecision>
      *
@@ -55,6 +62,8 @@ final readonly class DecisionReadings
 
         $content = $this->content->of($listed->project, $listed->head, $this->bases->newestMainIn($listed->project, $change, $head)->hash);
         if (!$content instanceof HeadDecisionContent) {
+            $this->unread->wait($listed);
+
             return [];
         }
 
