@@ -243,6 +243,27 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
     }
 
+    // The question covers the replacement head too, but it judges none, so only a review of that head may move it on.
+    public function testAReplacementHeadThatKeepsAnAskedDecisionIsInReviewUntilItsOwnReviewIsPublished(): void
+    {
+        $decision = ['decisions' => [['decision' => 'protected_paths:one']]];
+        $this->ownerRound(HeadStatus::Pending, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+        $this->watcherLine(LedgerEventKind::OwnerDecisionsShown, self::PULL, ['head' => self::HEAD_A, ...$decision]);
+        $this->watcherLine(LedgerEventKind::OwnerAsked, self::PULL, ['head' => self::HEAD_A, 'decision' => 'protected_paths:one']);
+        $statuses = [$this->latestStatus()->of('alpha', self::PULL)];
+        $this->ownerDecides(OwnerDecisionKind::Approval, '12:00:00');
+        $statuses[] = $this->latestStatus()->of('alpha', self::PULL);
+
+        $this->listedAt(self::HEAD_B);
+        $this->watcherLine(LedgerEventKind::OwnerDecisionsShown, self::PULL, ['head' => self::HEAD_B, ...$decision]);
+        $statuses[] = $this->latestStatus()->of('alpha', self::PULL);
+        $this->ownerRound(HeadStatus::Pending, self::HEAD_B, OwnerFindings::None);
+        $statuses[] = $this->latestStatus()->of('alpha', self::PULL);
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::Approved, ReviewStatus::InReview, ReviewStatus::Approved], $statuses);
+    }
+
     public function testAPendingRoundWithoutARecordedAskIsInReview(): void
     {
         $this->ownerRound(HeadStatus::Pending, self::HEAD_A, OwnerFindings::None);
@@ -955,7 +976,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
 
     // Shaped as the watcher writes its state lines, because WatchedHeads reads the project and the pull request from the payload.
     /**
-     * @param array<string, string> $more
+     * @param array<string, mixed> $more
      */
     private function watcherLine(LedgerEventKind $kind, string $change = RoundFixture::CHANGE, array $more = []): void
     {

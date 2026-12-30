@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Override;
@@ -30,5 +31,17 @@ final readonly class GitHubPublishedAnswers implements PublishedAnswers
         $marked = [sprintf(GitHubForge::VERDICT_MARKER, $verdict->token->value) => [...$verdict->comments()]];
 
         return [] === $this->comments->bodiesNotYetPosted($address, $marked, $verdict->statusPublication) && [] === $this->statuses->notYetPublished($address, $verdict);
+    }
+
+    #[Override]
+    public function headAskedAbout(ChangeId $change, string $decision): ?CommitId
+    {
+        if (!$this->app->whenConfigured(static fn (): bool => true)) {
+            return null;
+        }
+
+        $posted = $this->comments->ownCommentWith(PullRequestAddress::of($change), new OwnerDecisionMarker($decision, 1)->marks(...));
+
+        return null === $posted ? null : OwnerDecisionMarker::headNamedIn($posted);
     }
 }

@@ -1336,11 +1336,15 @@ It then tries `PublicationHolds::tryToHold()` without waiting, the lock every pu
 
 `WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text, so a reader that hands it to a model must fence it, as the [builder prompt](builder-prompt.md) does ([Prompt assembly](prompt-assembly.md)).
 
-The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays, with its note, when its comment is edited or deleted; a later one replaces it.
+The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head. Another head has it only for the same owner decision (below). A decision once recorded stays, with its note, when its comment is edited or deleted; a later one replaces it.
 
 A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 
-A send-back recorded before a voided approval stands again. An approval line of an earlier release names no time, so any void takes it too; when the owner's comment still counts, the watcher records it anew.
+Heads that show the same owner decision share its answer, so a void on one of them, or on a head Intakt never read, also ends every approval of that decision up to that time on the others; an approval given later counts.
+
+An approval carries to a later head from the head the question named, and from a head first read after the question. When its own line stands does not matter there, so one recorded before the question carries too: the owner approved the same decision, and landing asks for an approval of the head itself. From any other head it counts for that head alone, and a send-back before it still ends the older approvals.
+
+A send-back recorded before an approval that was voided on the same head stands again. A void on another head leaves such a head open, not sent back, because a head listed again and a fresh head read the same. An approval line of an earlier release names no time, so any void takes it too; when the owner's comment still counts, the watcher records it anew.
 
 `WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose owner findings are open at that head, or null. The newest `owner_findings_published` line decides, so a later round or a withdrawal replaces the round before. A standing approval settles them all, also those published later; a send-back or a voided approval leaves them open.
 
@@ -1390,7 +1394,7 @@ It stays null when the forge took only an `Error` status for the round (a replay
 - `failure` (a request for changes, or a withdrawn review) is `ReviewStatus::WithBuilder`;
 - `pending` (an approved head that needs the owner, asked or not yet, [Handed to Intakt](handed-to-intakt.md)) says nothing alone: the ledger decides, as [below](#the-status-of-a-protected-head).
 
-<a id="the-status-of-a-protected-head"></a>**The status of a protected head (#4921, part 3 of #4889):** for a `pending` round, `StoredLatestRoundStatus` reads `WatchedHeads::protectedAskStateAt()` for the head the newest listing holds. The ask is the first `owner_asked` line of that head (the publisher records one per head), found by the head because the ask and the approval write the pull request address with different escaping.
+<a id="the-status-of-a-protected-head"></a>**The status of a protected head (#4921, part 3 of #4889):** for a `pending` round, `StoredLatestRoundStatus` reads `WatchedHeads::protectedAskStateAt()` for the head the newest listing holds. The ask is the first `owner_asked` line of that head (the publisher records one per head). It is found by the pull request address in both spellings, because the ask and the approval escape it differently.
 
 Neither an ask nor a decision on the listed head (a head not ready for the owner yet, a replacement head, or an ask the ledger never took) is `InReview`; an ask the owner has not answered is `WaitingOnYou`.
 
