@@ -12,6 +12,7 @@ enum OutcomeCause: string
     case ReviewCycles = 'review_cycles';
     case ProtectedPaths = 'protected_paths';
     case DependencyBot = 'dependency_bot';
+    case DependencyChange = 'dependency_change';
     case NoProgress = 'no_progress';
     case Ceiling = 'ceiling';
     case FailedChecks = 'failed_checks';

@@ -24,6 +24,9 @@ final class RecordedHandedOverPull
 
     public bool $mergeable = true;
 
+    // Set by the test, because GitHub names the newest commit of main the head holds as the merge base of its comparison.
+    public string $mainInHead = '';
+
     public string $author = RecordedTrust::OWN_IDENTITY;
 
     public DateTimeImmutable $updatedAt;
@@ -37,7 +40,7 @@ final class RecordedHandedOverPull
 
     public function __construct(
         private readonly RecordedTrust $trust,
-        private readonly string $head,
+        private string $head,
     ) {
         $this->updatedAt = new DateTimeImmutable('2026-11-25T08:30:00+00:00');
         $this->conversation = new RecordedStatusOfPullRequest(self::REPOSITORY.'/issues/4', RecordedTrust::OWN_IDENTITY);
@@ -53,11 +56,13 @@ final class RecordedHandedOverPull
         $address = new Uri(strtr($url, ['[' => '%5B', ']' => '%5D']));
         $path = $address->getPath();
         $body = is_string($options['body'] ?? null) ? $options['body'] : '';
+        $this->conversation->othersComments = $this->owner->comments;
 
         return match (true) {
             self::REPOSITORY === $path => $this->json(['default_branch' => 'main']),
             self::REPOSITORY.'/pulls' === $path => $this->json([$this->pull()]),
             self::REPOSITORY.'/pulls/4' === $path => $this->json($this->pull()),
+            self::REPOSITORY.'/compare/main...'.$this->head === $path => $this->json(['merge_base_commit' => ['sha' => $this->mainInHead]]),
             self::REPOSITORY.'/actions/runs' === $path => $this->json(['workflow_runs' => str_contains((string) $address->getQuery(), $this->head) ? [$this->run()] : []]),
             self::REPOSITORY.'/commits/'.$this->head.'/check-suites' === $path => $this->json(['check_suites' => []]),
             self::REPOSITORY.'/commits/'.$this->head.'/status' === $path => $this->json(['sha' => $this->head, 'statuses' => array_map(static fn (array $status): array => [...$status, 'context' => 'intakt/review'], array_slice($this->statuses, -1))]),
@@ -65,6 +70,14 @@ final class RecordedHandedOverPull
             $this->conversation->answers($path) => $this->conversation->answer($method, $path, $body),
             default => $this->owner->answer($path, (string) $address->getQuery(), $body) ?? $this->trust->answer($url, $options),
         };
+    }
+
+    // Both move, because a push changes the pull request's head and the branch's record.
+    public function pushed(string $head): void
+    {
+        $this->head = $head;
+        $this->owner->source['sha'] = $head;
+        $this->owner->pushes = [$this->owner->push($head, $this->updatedAt->format('Y-m-d\TH:i:s\Z')), ...$this->owner->pushes];
     }
 
     // The run as the watcher's recorded reads take it, so the watcher and the readiness check see one CI.

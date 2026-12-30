@@ -104,9 +104,9 @@ Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` h
 
 The mode filters no head: the watcher starts a round for every head the review lane admits of the project's open pull requests, as for any watched project, and `RunReviewRoundHandler` opens it like any other round. `RoundLedger::verdictReceived()` marks each `verdict_received` row `"mode":"reviewer-for-loop"`, and `VerdictsOfRoundHandler` counts its verdicts as a live project's, and the review page shows them without a mark.
 
-It writes the published verdict, with the open P2 section of an approval on a split vote, and the [`status:` label](forge-contract.md#status-label-from-the-round-state), with one restoration comment when someone changed that label. On a protected head of a pull request [handed to Intakt](handed-to-intakt.md) it also asks the owner, once the head needs nothing else.
+It writes the published verdict, with the open P2 section of an approval on a split vote, and the [`status:` label](forge-contract.md#status-label-from-the-round-state), with one restoration comment when someone changed that label. On a protected head of a pull request [handed to Intakt](handed-to-intakt.md) it also asks the owner: on the first head that shows the change, else once the head needs nothing else.
 
-Nothing calls `ForgeWrites::postReview()`, and `publishVerdict()` has five callers, `PublishVerdictHandler`, `PublishReviewCyclesHandOverHandler`, `PublishSizeHandOverHandler`, `PublishBootHandOverHandler` and the watcher's `CancelledHeadStatus` (below). So Intakt never merges, pushes or approves a protected head in this mode (D2), and the only label it sets is `status:`.
+Nothing calls `ForgeWrites::postReview()`, and `publishVerdict()` has six callers, `EarlyOwnerAsks`, `PublishVerdictHandler`, `PublishReviewCyclesHandOverHandler`, `PublishSizeHandOverHandler`, `PublishBootHandOverHandler` and the watcher's `CancelledHeadStatus` (below). So Intakt never merges, pushes or approves a protected head in this mode (D2), and the only label it sets is `status:`.
 
 **A cancelled head** (#4793, part 2 of #4748). A head whose CI run was cancelled and not replaced gets no round, so no verdict names it. `Watcher/UseCase/WatchPullRequests/CancelledHeadStatus` publishes one for it, through `SettleHead`, under the head's watcher lock.
 
@@ -144,7 +144,9 @@ A round not in the `judged` state (only a verdict step that failed for good publ
 
 On a head the owner was already asked about, the first kind is written only when one of its reviewers asked for changes, or when the head's newest published review or a review after it is marked stale, whether or not that withdrawal is published ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
-When every vote is `blocked`, that `Error` carries one comment from `LoopReviewComment::blockedTextOf()` with no `json` block: the heading, `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason (`StoredVerdicts::reasonOf()`, the words `intakt:review` prints), each redacted on its own line with `<!--` broken. A `blocked` decision beside a counted approval keeps the bare `Error`.
+When every vote is `blocked` and no dropped finding is the cause, that `Error` carries one comment from `LoopReviewComment::blockedTextOf()` with no `json` block: the heading, `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason (`StoredVerdicts::reasonOf()`, the words `intakt:review` prints), each redacted on its own line with `<!--` broken.
+
+When dropped findings are the cause, also beside a counted approval, the comment comes from `LoopReviewComment::allDroppedTextOf()` instead and names them ([When every finding is dropped](review-flow.md#when-every-finding-is-dropped)). Any other `blocked` decision beside a counted approval keeps the bare `Error`.
 
 Otherwise the status follows `LoopReviewComment::verdict()`, `approve` as `HeadStatus::Success` and `changes` as `Failure`, both with the comment, so the status and the comment cannot disagree.
 
@@ -194,7 +196,7 @@ The same test decodes the block's `reviewers` for a split round (`approve`/`null
 
 It also covers a round whose verdict step failed for good (and none queued while it will be retried), a round whose reviewer messages were all parked, a comment that trips the scan, an approved round of a replay project, a live project, a round reviewed before its project switched to `reviewer-for-loop`, a verdict step delivered again, a local branch, and a refused status and its retry, which posts no second comment.
 
-For a round whose every vote is `blocked` it asserts the comment naming each reviewer's reason (a cut approval and no tools, two parked reviewers, no reason recorded), no `json` block, one comment on a retry and the round left unpublished; a round with an approval but no quorum keeps the bare `Error`.
+For a round whose every vote is `blocked` it asserts the comment naming each reviewer's reason (a cut approval and no tools, two parked reviewers, no reason recorded), no `json` block, one comment on a retry and the round left unpublished; a round with an approval, a failed reviewer and no quorum keeps the bare `Error`.
 
 There the loop's `LoopReviewReader` reads the published comment as the verdict of that head. `tests/Core/Review/UseCase/DecideRound/VerdictStepPublicationTest.php`: the publication queued once for a verdict step that fails for good, and once for one that succeeds; a verdict step that is retried queues no publication.
 
@@ -202,7 +204,7 @@ There the loop's `LoopReviewReader` reads the published comment as the verdict o
 
 `tests/Core/Review/UseCase/PublishVerdict/LoopReviewCommentTest.php`: redactions with no end, also a header named in the file; a finding with an HTML comment opener and a quoted verdict marker; the block's `findings` entries for an owner finding, a developer finding beside an owner one in list order, and an empty list; the block's `reviewers` entries in the order given.
 
-The same test covers `blockedTextOf()`: a reason with a line break, a fence and a quoted verdict marker stays on its line with `<!--` broken, a token-shaped reason is redacted, and no reasons end the text at its sentence.
+The same test covers `blockedTextOf()`: a reason with a line break, a fence and a quoted verdict marker stays on its line with `<!--` broken, a token-shaped reason is redacted, and no reasons end the text at its sentence. For `allDroppedTextOf()` it covers the same protection of a dropped finding and its reason, and a redaction with no end that leaves the reason.
 
 Since #4609, an approval on a split vote (see [Review flow](review-flow.md)) also carries its open P2s (`PublishedVerdict::$openFindings`), scanned for secrets with the comment. `PullRequestOpenFindings` writes them into the pull request text between the comment and the status, only while the pull request's head is the verdict's head (see [Forge contract](forge-contract.md)). That write reads the head first; the comment and the status still read none, as they name the head they judge.
 

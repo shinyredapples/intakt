@@ -1,0 +1,3 @@
+## Symfony components
+
+| DependencyInjection service decoration (`decoration_on_invalid: ignore`, `#[AutowireDecorated]`) | the application decorates the round updates, so the board headline and the project cards move with a round, and the profiler storage; the test container decorates services such as the logger, the live-update hub and the HTTP client, and, for the journey of a task, the git services and the opening of a pull request, which stay the decorated ones unless the process names the journey's folder | in progress | #1433 (part #1478), #1434, #6301, `src/Core/Dashboard/Infrastructure/BoardHeadlineRoundUpdates.php`, `tests/Journeys/services.yaml` |

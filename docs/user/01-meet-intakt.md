@@ -50,9 +50,9 @@ Today Intakt reviews branches of a local git repository, from the dashboard, the
 
 It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. A changed label is put back by the next watcher pass that writes it successfully.
 
-However large your review history grows, each watcher pass looks up only the pull requests it is checking, and the **Projects** cards it refreshes add up usage a slice at a time, so neither runs out of memory.
+Watcher passes and the **Projects** cards read a large review history in parts, so it does not exhaust memory.
 
-`status:waiting-on-you` and the Waiting on you column mean you must act on its current version now: a protected change needs only your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version or send it back, or a later build clears the question, the label and the card move on at the next watcher pass.
+`status:waiting-on-you` and the Waiting on you column mean you must act now: a protected change needs only your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version or send it back, or a later build clears the question, the label and the card move on at the next watcher pass.
 
 A pull request waiting for its builder, CI or the merge stays `status:in-review`.
 
@@ -60,11 +60,13 @@ When main fails the dependency audit and a pull request a build of Intakt opened
 
 Intakt sees this in main's CI, or in two other pull requests failing the audit without touching dependency files or checks. Either way, it audits main and files one `blocker` issue, or records `unknown` if unable.
 
-While such a fix is open, a pull request whose only failure is that audit is not sent back to its builder: it waits, because its own change did not cause the failure.
+While such a fix is open, a pull request failing only that audit waits, because its own change did not cause it.
 
 Once the fix merges, `intakt:build:rework` merges main into the pull request, so its checks include it. If the fix closes unmerged or anything else fails, it goes back as usual.
 
 When only you can settle a finding, approve that version with a review or comment `approve <sha>`, also for later reviews. To send it back, request changes or comment `changes <sha>` with a note: it cannot land until you approve; the rework gets the note. For the Maintainer's own, `intakt:maintainer:sent-back` prints it. Edited comments never count.
+
+Protected changes and new outside packages are asked once first shown. Answer on that version or a newer one. Your answer, or taking an approval back, counts for newer versions while that part stays unchanged.
 
 Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-labelled-share.md)). You can check one first: Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)).
 

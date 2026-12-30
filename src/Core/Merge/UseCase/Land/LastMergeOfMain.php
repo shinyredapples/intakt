@@ -32,6 +32,7 @@ final readonly class LastMergeOfMain
     // The landing itself when the head already holds main, and the recorded merge when CI must run on it first. Null when the turn ended during the slow reads, because the slot then belongs to the next holder.
     /**
      * @throws ForgeRateLimited
+     * @throws OwnerAnswersNotRecorded
      */
     public function into(Land $land, DateTimeImmutable $readyAt): BranchMerge|string|LandingRefusal|null
     {
@@ -45,6 +46,7 @@ final readonly class LastMergeOfMain
 
     /**
      * @throws ForgeRateLimited
+     * @throws OwnerAnswersNotRecorded
      */
     private function mergedInto(Land $land, DateTimeImmutable $readyAt, BranchMerge $merge): BranchMerge|string|LandingRefusal|null
     {

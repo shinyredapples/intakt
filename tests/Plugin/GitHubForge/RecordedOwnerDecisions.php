@@ -118,7 +118,9 @@ final class RecordedOwnerDecisions
     {
         $heads = new OwnerApprovedHeads(new WatchedHeads($ledger), $this->reader(), new ChangePublications(new LockFactory(new InMemoryStore())), new WatcherLedger($ledger), $redactor, new OwnerDecisionReads(new ArrayAdapter(), new MockClock('2026-11-25 12:05:00')));
 
-        $heads->recordFor($this->project, new OpenChange(new ChangeId('https://github.com/'.$this->repository.'/pull/'.$this->number), new CommitId($listedHead ?? $this->head), new DateTimeImmutable('2026-11-25T12:00:00+00:00')));
+        $listed = new OpenChange(new ChangeId('https://github.com/'.$this->repository.'/pull/'.$this->number), new CommitId($listedHead ?? $this->head), new DateTimeImmutable('2026-11-25T12:00:00+00:00'));
+        $heads->recordFor($this->project, $listed);
+        $heads->recordEarlierFor($this->project, $listed);
     }
 
     public function answer(string $path, string $query, string $body): ?MockResponse

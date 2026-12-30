@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Domain;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Watcher\Contract\ListedHead;
 
 // What the ledger lines of one pull request say of the decisions its heads show, of the questions asked about them and of the owner's answers. In append order, because a head's approval counts for a decision only from the head its first question named on.
 final readonly class DecisionLines
@@ -19,6 +21,17 @@ final readonly class DecisionLines
     ) {
     }
 
+    // Null while the head was never read, because that differs from a head that shows nothing; the newest reading counts.
+    /**
+     * @return ?list<PayloadFields>
+     */
+    public function readAt(string $head): ?array
+    {
+        $reading = $this->readingOf($head);
+
+        return $reading instanceof RecordedEvent ? $this->entriesIn($reading) : null;
+    }
+
     /**
      * @return ?list<string>
      */
@@ -27,6 +40,24 @@ final readonly class DecisionLines
         $reading = $this->readingOf($head);
 
         return $reading instanceof RecordedEvent ? $this->shownIn($reading) : null;
+    }
+
+    // Null while the head was never read, because what it changes is then unknown.
+    /**
+     * @return ?list<string>
+     */
+    public function dependencyDecisionsAt(string $head): ?array
+    {
+        $shown = $this->shownAt($head);
+
+        return null === $shown ? null : array_values(array_filter($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':')));
+    }
+
+    public function isByDependencyBot(string $head): bool
+    {
+        $reading = $this->readingOf($head);
+
+        return $reading instanceof RecordedEvent && OutcomeCause::DependencyBot->value === PayloadFields::of($reading)->text('author');
     }
 
     public function isAsked(string $decision): bool
@@ -48,7 +79,7 @@ final readonly class DecisionLines
         return new OwnerDecisionLines(array_values(array_filter($this->lines, fn (RecordedEvent $line): bool => $head === $this->headOf($line))));
     }
 
-    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw, and landing asks for an approval of the head itself.
+    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw.
     /**
      * @return list<string>
      */
@@ -68,6 +99,25 @@ final readonly class DecisionLines
         ));
     }
 
+    // Every other head that ever showed a decision of this one the owner was asked about, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed. Null while this head itself is unread after any question, because only its reading shows which heads share a decision with it.
+    /**
+     * @return ?list<ListedHead>
+     */
+    public function otherHeadsSharing(ListedHead $listed): ?array
+    {
+        $shown = $this->shownAt($listed->head);
+
+        if (null === $shown) {
+            return array_any($this->lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerAsked === $line->event->kind) ? null : [];
+        }
+
+        $asked = array_values(array_filter($shown, $this->isAsked(...)));
+
+        $others = array_diff(array_unique(array_merge(...array_map($this->headsEverShowing(...), $asked))), [$listed->head]);
+
+        return array_map(static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head), array_values($others));
+    }
+
     // The heads whose send-back or void ends an older approval of the decision: every head that ever showed it, and every head Intakt never read, because what that one showed is unknown and an older approval must not carry past it.
     /**
      * @return list<string>
@@ -77,6 +127,14 @@ final readonly class DecisionLines
         $unread = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->endsApprovals($line) && !$this->readingOf($this->headOf($line)) instanceof RecordedEvent);
 
         return array_values(array_unique([...$this->headsEverShowing($decision), ...array_map($this->headOf(...), $unread)]));
+    }
+
+    public function isSentBackAfterItsQuestion(string $decision): bool
+    {
+        $from = $this->postedAt($decision);
+        $heads = $this->headsThatEndApprovals($decision);
+
+        return null !== $from && array_any($this->lines, fn (RecordedEvent $line, int $position): bool => $position > $from && LedgerEventKind::OwnerSentBackHead === $line->event->kind && in_array($this->headOf($line), $heads, true));
     }
 
     private function questionAbout(string $decision): ?RecordedEvent
@@ -130,11 +188,19 @@ final readonly class DecisionLines
     }
 
     /**
+     * @return list<PayloadFields>
+     */
+    private function entriesIn(RecordedEvent $line): array
+    {
+        return PayloadFields::of($line)->each('decisions');
+    }
+
+    /**
      * @return list<string>
      */
     private function shownIn(RecordedEvent $line): array
     {
-        return array_map(static fn (PayloadFields $entry): string => $entry->text('decision') ?? '', PayloadFields::of($line)->each('decisions'));
+        return array_map(static fn (PayloadFields $entry): string => $entry->text('decision') ?? '', $this->entriesIn($line));
     }
 
     private function asks(RecordedEvent $line, string $decision): bool

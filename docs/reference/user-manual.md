@@ -585,7 +585,7 @@ The title is the reviewer's short title, or, for a finding written without one, 
 
 The hub gets that and never the reviewer's raw answer, and the review page adds it to the reviewer's live text as a verdict line and one line per finding, or as the single note.
 
-The checks Intakt runs on a verdict it could read (a malformed tool call, a finding id reserved for failed reviews such as `reviewer-stopped`, an id that was not open, an id marked both resolved and repeated) come after that, so an answer they refuse still shows its verdict line and findings in the live log.
+The checks Intakt runs on a verdict it could read (a malformed tool call, a finding id reserved for failed reviews such as `reviewer-stopped`, an id never given for the change, an id marked both resolved and repeated) come after that, so an answer they refuse still shows its verdict line and findings in the live log.
 
 The reviewer is then asked once more (the second try's text replaces it, as below) or, on a second refused answer, fails, and the refused verdict never counts.
 
@@ -1150,6 +1150,8 @@ A canary that the review job's time limit cut short does not count as failed: th
 ## Walking the user journeys
 
 `bin/check --journeys` checks the product as a whole: for each journey in `tests/Journeys/` it boots a fresh instance with `bin/instance`, walks one path a user takes through the pages and the console, and checks what the user sees. The full list, with what each journey checks, is in [Journeys](../architecture/journeys.md); the main ones follow. First install and setup: the database is created, the board says "Nothing is running yet. Start the first review.", the projects page is empty, the sample project is seeded (a second seed keeps it), and the reviews page is empty. Live review progress on the dashboard: the watcher starts a review round on a recorded pull request of the sample project, the review page shows it in progress, every live update the round sends fits that page until the judge has ruled, the board headline sent once a reviewer started names the change and links to that round's review page, the page shows it judged, the page opened while the round ran, with those updates applied, shows the judge's call, the findings, the round's tokens and cost and the review's totals as that fresh load does, without any text asking for a reload, and the board then says "Nothing is running. Nothing needs you." (whether the browser subscribes to those updates is checked by a separate test). First run of the demo without a key: the demo starts without a key, `/` sends you to the setup wizard's Ready step, which opens on the recorded review with no start button yet, and step 3 offers the key form. First run of the demo with a key: the same start, then a placeholder Hugging Face token pasted on step 3 is kept, a restart gives the sample project its reviewers, **Start the first review** opens the live review page with "Started round 1.", and once the round has run that page shows it judged with its outcome. Second start from the dashboard: once the first review is judged, **Start round 2** on its review page shows "Started round 2.", and pressing the same start again shows "Round 2 was asked for, but the next round of this change is round 3." and starts no further round. They need no network and no real keys. Each journey has up to 240 seconds, and anything it leaves running is stopped with its instance.
+
+One more journey follows a task: Intakt picks a recorded issue, a scripted build passes, and the task's page shows its branch pushed and its pull request opened. It stops there, before any review or merge.
 
 The option runs alone (`--fast`, `--only`, `--skip`, `--base` and `--test-merge` are refused with exit code 2), and neither `bin/check` nor `bin/check --fast` runs the journeys. A passing run ends with `{"result":"pass","failed":[],"report":"var/check/report-<16 hex digits>.json"}` (see [Reading the whole report of `bin/check`](#reading-the-whole-report-of-bincheck)); a failing journey is one finding that names its file, the journey, the step that broke and the first line of the reason, for example `FirstInstallJourneyTest.php: journey "first install and setup" failed at step "open the reviews page": Failed asserting that ...`. The plain-words guide is [Checking the whole product](../guide/checking-the-whole-product.md).
 
@@ -2204,7 +2206,7 @@ The Technical writer is given only the changed Markdown pages under `docs/` and 
 
 A finding of it whose requirement starts with `Proposal:` (the user guide's structure, the docs gate's limits) is always stored as a P3 that only you can fix. The Code reviewers' verdict step can only make it a follow-up or reject it, so it never sends a change back.
 
-A repeat of an open proposal is accepted with or without the `Proposal:` marker and keeps its owner routing (P3, only you can fix it), whatever any reviewer writes. A repeat that names a proposal for any other open finding is refused as unreadable.
+A repeat of a proposal, open or closed, is accepted with or without the `Proposal:` marker and keeps its owner routing (P3, only you can fix it), whatever any reviewer writes. A repeat that names a proposal for any other finding is refused as unreadable.
 
 ### Reviewer-for-loop mode
 
@@ -2214,11 +2216,22 @@ With a `watch` section, Intakt reviews every new head of the project's open pull
 
 Once a round is judged, or its verdict step has failed for good (after the worker's retries, for example because the verdict step's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App. This is the whole contract with the loop:
 
-- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
+- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with an act-list finding, for example because reviewers failed or every finding was dropped, or the Code reviewers' verdict step failed for good);
 
   When no reviewer gave a verdict at all (every reviewer failed or was blocked), the `error` comes after one comment that says why: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, the line `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason, such as `- correctness reviewer blocked, <reason>`, in the words `intakt:review` prints.
 
-  The comment has no `json` block, so the loop reads no verdict from it, and a retry finds it and posts no second comment.
+  When the round has no verdict because every finding was [dropped](#sorting-findings-in-the-code-reviewers-verdict-step), the comment says that instead, also when another reviewer approved but the quorum was missed. Under the same heading it lists each dropped finding with its severity, place and text, and its reason below it:
+
+  ```text
+  Intakt dropped every finding the reviewers reported on this head, so this round has no verdict. The dropped findings, each with its reason:
+
+  - [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.
+    - Dropped: none of its 1 quoted code fragments is in the change
+  ```
+
+  When a reviewer also failed, its reason follows under `Reviewers without a verdict:`.
+
+  Neither comment has a `json` block, so the loop reads no verdict from it, and a retry finds it and posts no second comment.
 
   A verdict that was judged but not taken by GitHub (a refused comment or status, a worker that stopped, a restart) is posted again by itself. The round stores the time of its next attempt from the moment it opens, and every pass over an open pull request queues one retry once that time has come.
 
@@ -2281,7 +2294,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   The later of the two wins, and in the same second the send-back does. An approval stands for every later review of the same version, so you give it once; a new push needs a new one. On a fork Intakt cannot read, approve with a review.
 
-  An edited comment decides nothing, also when you edited it yourself: anyone with write access can edit your comment, and it still shows you as its author. To correct a note, write a new `changes` comment. A decision Intakt already recorded stays as it was before the edit.
+  An edited comment decides nothing, also when you edited it yourself: anyone with write access can edit your comment, and it still shows you as its author. To correct a note, write a new `changes` comment. A decision Intakt already recorded stays as it was before the edit, except an approval of [an earlier head](#pull-requests-handed-to-intakt).
 
   If one of your reviews of that version is dismissed, every approval you gave there up to that review no longer counts, also one Intakt already recorded, and the pull request waits on you again if it did before. Approve again. Recorded as `owner_approvals_voided`. A recorded send-back stays until you approve.
 
@@ -2682,9 +2695,21 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 - after the review comment, Intakt posts a second comment with `**Waiting for the owner** (head <full head>)`, the line "This head touches protected paths, so it merges only once the owner has approved this head.", and either "Protected paths:" with one `- <code>path</code>` line for every path (a line break, a backtick, HTML or markdown in a file name is shown escaped) or, when the paths cannot be read, "Intakt could not read which paths this head changes, so it counts as protected." without the reason; when the list is too long for one GitHub comment, it goes on in further comments headed `**Waiting for the owner** (head <full head>), continued`;
 - the status is `pending` with the description "Intakt approves this head; it touches protected paths and waits for the owner.", never `success`;
-- the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
+- for this request, the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
 
-Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
+For a change to protected paths, or a dependency change the policy sends to you, Intakt asks on the first pushed head that shows it, while CI and the reviews still run. The comment says what was found. Answer on that head, also after a later push, or on a later head that keeps the change, with an approving review or an `approve <full commit id>` comment.
+
+Each early question gets its own `owner_asked` event, with the change it asks about and without a round. Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again.
+
+To take back an approval you gave on an earlier head, dismiss your review there, or delete or edit your `approve` comment. The next look records it as `owner_approvals_voided`, and the newer head waits for you again without a second question. A deleted or edited comment on the head the pull request shows now is noticed only after the next push, or when a head with a dependency change you decide is about to land.
+
+When you sent an earlier head back and a rework keeps the change, you are asked once more, when the rework has green CI, approving reviews and no conflict with main. A dependency bot's pull request is never asked early.
+
+A send-back counts over an approval you gave before it, also when the branch moves back to the approved head. A newer approval of that change ends the wait, except on the head you sent back: approve that one itself.
+
+The request below is for what no early question covers. It names the protected paths and the dependency change, or says that Intakt could not read that change.
+
+Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
@@ -2702,7 +2727,9 @@ You are asked once per head. A later review of the same head asks nothing new, a
 
 A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names.
 
-A protected file name that would show a secret is never posted. Intakt notices it when it is about to ask you: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.
+A protected file name that would show a secret is never posted. An early question and its events show a credential this install holds, or text shaped like a key or token, as `[redacted]`.
+
+Any other secret Intakt notices when it is about to ask you: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.
 
 A pull request that is noted as handed over after the head it was noted at was already judged gets that head's review published then, shortly after the look that noted it; so does one noted as handed over by an earlier version of Intakt, once, on the first look after the upgrade.
 
@@ -2710,9 +2737,9 @@ When several rounds judged the same head, the verdict published is the one of th
 
 The one exception is a pull request whose only judged round of that head was kept under another letter case of its address by an older version of Intakt: when no round of the pull request's one numbering judged that head, that round's verdict is published.
 
-A head Intakt asks changes for, or could not review, asks nothing. Intakt reads your approval, but does not merge a protected head yet.
+A head Intakt asks changes for, or could not review, gets no request at the end; an early question may have been asked about it before. Intakt reads your approval, but does not merge a protected head yet.
 
-The `owner_asked` event also records the cause: `protected_paths`, or `dependency_bot` for a dependency bot's head without protected paths.
+The `owner_asked` event also records the cause: `protected_paths`, `dependency_change`, or `dependency_bot` for a dependency bot's head without protected paths.
 
 ## Job containers
 
@@ -3201,7 +3228,7 @@ After 4 hours, or when you press Ctrl-C, stop it (`SIGTERM`) or close its termin
 
 The command has no time limit, and its drain never ends by itself: no build starts and nothing merges however long the command runs. The command's process group and every process that keeps the deploy's mark end before the drain ends; a process the command detaches with a cleared environment is not tracked.
 
-When Intakt cannot confirm that they ended, or the deploy itself is stopped while the command runs or killed at any time, the drain stays: check what still runs, then run `intakt:undrain`. A drain that stays for more than two hours shows on [Waiting on you](#the-dashboard).
+The command may restart the database server: Intakt opens a new connection to lift the drain. When that lift fails, when Intakt cannot confirm that the processes ended, or when the deploy itself is stopped while the command runs or killed at any time, the drain stays: check what still runs, then run `intakt:undrain`. A drain that stays for more than two hours shows on [Waiting on you](#the-dashboard).
 
 Until you run `intakt:undrain`, or replace that drain with one of your own, another deploy is refused with exit code 1, `An earlier deploy ended without lifting its drain, so its command may still run`, and nothing changes. A deploy killed while it still waited started no command, so the next deploy simply takes over from it.
 
@@ -3285,11 +3312,11 @@ A reviewer gave an answer Intakt cannot read as a verdict when it does one of th
 
 - It keeps asking for tools without answering (30 rounds of requests, however many files one round asks for).
 - It makes a malformed tool request (a missing argument, a path that is not text, or a tool that does not exist).
-- It answers with something that is not a verdict. That includes a verdict that names finding ids that were not open, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`.
+- It answers with something that is not a verdict. That includes a verdict that names finding ids never given for the change, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`.
 
 Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit. When the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict", then a colon and what was wrong.
 
-Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were not open, finding ids kept for failed reviews, a blank field or a line number below 1). For example: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
+Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were never given, finding ids kept for failed reviews, a blank field or a line number below 1). For an id never given, it says: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
 
 Text from the model's answer is never shown, because it could hold a key. When the exact problem would repeat that text, one of these fixed texts follows the colon instead:
 
@@ -3566,19 +3593,43 @@ A model without a price, for example one you add to a tier later, still gives `c
 
 ## Finding ids across review rounds
 
-Intakt keeps a list of the findings of a change across its review rounds. Each new finding gets an id (`F1`, `F2`, ... in the order they first appear), and a finding reported again under that id in a later round keeps it, so the same problem has the same id in every round. When several reviewers report the same existing id in one round, it stays one finding. A finding marked resolved is closed: later rounds are not shown it, cannot mark it as a repeat, and the same problem reported again gets a new id. From round two on, every reviewer of a round is shown the open findings as they were when the round started, with their ids (marked as untrusted text in the prompt); the Technical writer, which reads only the docs pages, is shown only the open findings on docs pages. A reviewer lists the ids it finds fixed as resolved, and marks a finding that is still there as a repeat under the same id; any other finding gets a new id. A verdict that resolves or repeats an id that was not open, marks the same id both resolved and repeat, or names a finding with an id Intakt keeps for its own failed reviews, cannot be read as a verdict, like any answer that is not a valid verdict: it is asked for once more and then fails the reviewer. The list is kept in the database for each change and updated once every reviewer of a round is in; when one reviewer finds a finding fixed and another reports it again in the same round, it stays open. From round two on, a new finding that is P1 or P2 is lowered to P3 before the reviewer's verdict is stored, so the panel's decision and the list both see P3, unless the reviewer marked it a regression (the change broke something that worked before) or named a requirement it breaks; a finding reported again under its id keeps the severity it was first stored with, and round one is never lowered. A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's. When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again. When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
+Intakt keeps a list of the findings of a change across its review rounds. Each new finding gets an id (`F1`, `F2`, ... in the order they first appear), and a finding reported again under that id in a later round keeps it, so the same problem has the same id in every round. When several reviewers report the same existing id in one round, it stays one finding.
+
+A finding marked resolved is closed: later rounds do not list it with the open findings, and the same problem reported as a new finding gets a new id. A reviewer may still name the closed id, for example because it missed the round in which another reviewer resolved it.
+
+Marking a closed id as a repeat opens that finding again under its id. Listing it as resolved changes nothing, and the rest of the verdict counts.
+
+From round two on, every reviewer of a round is shown the open findings as they were when the round started, with their ids (marked as untrusted text in the prompt). The Technical writer, which reads only the docs pages, is shown only the open findings on docs pages.
+
+A reviewer lists the ids it finds fixed as resolved, and marks a finding that is still there as a repeat under the same id; any other finding gets a new id.
+
+A verdict cannot be read, like any answer that is not a valid verdict, when it resolves or repeats an id never given for the change, marks one id both resolved and repeat, or names a finding with an id Intakt keeps for its own failed reviews. For the Technical writer, an id of a finding outside the docs pages counts as never given. Such an answer is asked for once more and then fails the reviewer.
+
+The list is kept in the database for each change and updated once every reviewer of a round is in; when one reviewer finds a finding fixed and another reports it again in the same round, it stays open.
+
+From round two on, a new finding that is P1 or P2 is lowered to P3 before the reviewer's verdict is stored, so the panel's decision and the list both see P3, unless the reviewer marked it a regression (the change broke something that worked before) or named a requirement it breaks. A finding reported again under its id keeps the severity it was first stored with, and round one is never lowered.
+
+A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's.
+
+When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again.
+
+In the same way, a finding that was closed when the round started can be named by all its reviewers, even when the other round opens it again between them.
+
+When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
 
 ### A re-review sees what changed
 
 The first time a reviewer reviews a change, it is shown the whole diff. On a later round, a reviewer that gave a verdict of its own on an earlier head of the change is shown only the delta from the newest such head to the head under review, without what a merge of main brought in and without what main gained that the branch has not merged.
 
-It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text).
+It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text). Each finding stands under the change's id and says whether it is `open now` or `closed now`.
+
+The reviewer is shown the whole diff, without the earlier verdict, when Intakt cannot tell the change's id and state of every finding in it. That happens, for example, with a round that never completed.
 
 A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head.
 
 The reviewer is shown the whole diff again when the earlier head is not part of the new history (a rebase or a rewrite), when merging main into the earlier head conflicts, when the delta is empty or not shorter than the whole diff, or when git cannot compute it. The same holds when the delta touches a generated, vendored or lock file: a `vendor/`, `node_modules/` or `generated/` folder, a `.lock`, `.min.js`, `.min.css` or `.generated.` file, `package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`.
 
-After the reviewer's own approval, a new P2 it reports on a line the delta does not add is stored as a P3 (an unchanged line next to an added one counts as not added), so only a P1 reopens code it already approved; a repeat of an open finding, and a finding that names no file and line, keep their severity.
+After the reviewer's own approval, a new P2 it reports on a line the delta does not add is stored as a P3 (an unchanged line next to an added one counts as not added), so only a P1 reopens code it already approved; a repeated finding, and a finding that names no file and line, keep their severity.
 
 Each reviewer's verdict, the findings of a round and this list are kept in the database as JSON with snake_case field names (such as `fixable_by` and `follow_ups`). Verdicts and findings stored by an earlier version of Intakt use the same fields and read back with the values they were stored with (except `fixable_by` `builder`, which reads back as `developer`, below), so updating Intakt needs no step to convert them.
 
@@ -3662,7 +3713,7 @@ A finding that says more is kept too: one that quotes an error or a diagnostic, 
 
 A reviewer whose findings are all refuted (or P3 findings the verdict step set aside) counts as approving; a quote drop never counts that way.
 
-The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call.
+The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call. When the dropped findings are why such a round has no verdict, its published comment [names them](#reviewer-for-loop-mode).
 
 Each dropped finding is recorded with the round in the ledger, in the round's `judge_done` event, with the reason it was dropped (such as "none of its 1 quoted code fragments is in the change"). `bin/console intakt:ledger:events` prints that event. The MCP tool `review_status` returns the dropped findings, with their reasons, under `dropped` once the round is judged (see [Connecting an agent through MCP](mcp.md)).
 
@@ -3820,9 +3871,13 @@ composer_policy:
 
 Intakt looks up each tag once, for at most 10 seconds, and all tags of a change for at most 30 seconds together. After the first lookup that fails it tries no other, so run the command again when GitHub answers.
 
+For a pull request handed to Intakt, the watcher asks you nothing after a failed lookup and reads the head again after ten minutes.
+
 When the reason says that the lookups before a tag took too long, the update holds more packages than fit into the 30 seconds. Running the command again seldom helps then: decide the change yourself, or split it into smaller updates. The comparisons with main have a limit of 60 seconds, which only a very unusual history reaches.
 
-The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0. Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way. Holding the change for your approval is not built yet.
+The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0.
+
+Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way.
 
 ## Intakt's GitHub App
 
@@ -4538,6 +4593,8 @@ A head you hand over is ready at that moment. One Intakt hands over [at the roun
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the head was ready. Otherwise there is no task to read, so this part is skipped. Intakt reads the task and the pull request once more right before it moves main, so `hands-off`, a draft or your send-back in between still stops the landing. So does a review that ends in between and takes the head's `merge` back.
 
+For a dependency change you decide, Intakt also reads your answers on GitHub at each of these looks, on this head and on earlier ones with the same change. So an approval you take back stops the landing at once. While Intakt is publishing something on the pull request or recording your answer there, the head keeps the slot and Intakt looks again a minute later.
+
 A head that passes has main merged into its branch; one that already holds main needs no merge. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
 These heads are refused, and nothing is pushed:
@@ -4547,6 +4604,7 @@ These heads are refused, and nothing is pushed:
 - `branch_unavailable`: the pull request comes from another repository.
 - `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself; Intakt will merge such pull requests later.
 - `pull_request_draft`: the pull request is a draft, which is how you park one. Mark it ready for review and hand it over again.
+- `dependency_change`: the head changes dependencies in a way you decide, and your newest answer to that change is no approval: you never gave one, took it back, or sent a head with that change back. Your approval of an earlier head counts while the change stays the same. Or Intakt has not read the change yet, and then only an approval of this head counts. Approve the commit the pull request shows and hand it over again.
 - `owner_sent_back`: your newest recorded [decision on that head](#reviewing-a-branch) is a send-back, or you sent back the head Intakt merged main into to make it. To land it after all, approve the commit the pull request shows now, wait for the watcher pass that records it (`owner_approved_head`), and hand that commit over. After Intakt pushed its merge, that commit is the merge; an approval of the commit before it is not recorded.
 - `review_changed`: the head was reviewed again on the same commit after it was ready to land, and the newest review no longer says `merge`, or says `hand_over` ([the round budget](#reviewing-a-branch)). Read that review. To land the head all the same, hand it over with `intakt:lanes:land`: your hand-over after the review counts. When Intakt can no longer find that review's result, it refuses the head too, also after your hand-over; have the commit reviewed again first.
 - `protected_paths`: the head, or its merge with main, changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it; landing your approved heads comes later.

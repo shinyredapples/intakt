@@ -62,7 +62,7 @@ Since #4609, `publishVerdict()` also takes `openFindings`, an optional non-blank
 
 It sends the body-only `PATCH` only when the text changes. The section is recognized only by its start marker `<!-- intakt-open-findings -->` and its end marker `<!-- /intakt-open-findings -->`, each on a line of its own and outside a fenced code block (backticks or tildes) and outside a multi-line HTML comment or `<pre>`, `<script>`, `<style>` or `<textarea>` block, with the end marker after the last start marker before it.
 
-Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`. The [review cycle](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) and [boot](boot-step.md#the-published-boot-hand-over) hand-overs, further callers of `publishVerdict()`, use it. `Never` posts no status: it is for a question about an owner decision, whose comment `askedDecision` marks by the decision instead of the head (issue #6245; nothing asks one yet).
+Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`. The [review cycle](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) and [boot](boot-step.md#the-published-boot-hand-over) hand-overs, further callers of `publishVerdict()`, use it. `Never` posts no status: it is for a question about an owner decision, whose comment `askedDecision` marks by the decision instead of the head (`EarlyOwnerAsks`).
 
 Since #6087 `PublishVerdictHandler` uses it for two verdicts without a comment: the corrected status of [a head not asked about yet](handed-to-intakt.md#intakts-review-counts), and the `error` in place of a text that holds a secret. For such a verdict, `GitHubForge` asks `PublishedStatuses` under the verdict lock, after the comment markers and before the pull request's state, and skips the status `POST` when the head already shows it.
 
@@ -136,9 +136,13 @@ GitHub does not say what a dismissed review decided. So a dismissed review of th
 
 The void is part of the answer, apart from "no decision", so the watcher also takes back an approval it recorded before the dismissal ([Review flow](review-flow.md#owner-approvals)).
 
-`GitHubHeadPushes` reads the push time from the activity of the head's own repository, never from commit dates, and only when an approve comment exists. When GitHub shows no push of the head (the branch moved on, a deleted or hidden fork, a push not listed yet), such a comment counts for nothing; an approving review still does.
+`GitHubHeadPushes` reads the push time from the activity of the head's own repository, never from commit dates, and only when an approve comment exists. When GitHub shows no push of the head (a deleted or hidden fork, a push not listed yet or no longer among the newest 100, and for the listed head a branch that moved on), such a comment counts for nothing; an approving review still does.
 
-A refused read, or an answer that cannot be read, is `ForgeReadFailed`, never an approval. Tests: `GitHubOwnerApprovalsTest`, `GitHubCommentEditsTest`, `OwnerSendBackTest` and `OwnerHeadDecisionTest`, and `OwnerDecisionsRecordedOverGitHubTest` from the recorded answers to the ledger lines.
+`newestDecisionsOnEarlier(project, change, heads)` (issue #6294) gives the same by commit id for heads the pull request showed before, in one read of the comments and reviews. Landing asks it about the head it lands too ([Merge](merge.md#a-dependency-change-the-owner-decides)). GitHub keeps no trace of a deleted comment, so the answer also holds `approvalsShown`, the time of every approval still on the head, counting or not. `NewestOwnerDecision::comparedWith()` voids an approval recorded before the read that is missing there. An edited comment is missing too.
+
+An approving review whose commit GitHub no longer names is in `unplacedApprovals` instead, for every head asked about. It keeps a recorded approval only when both name the same review (`OwnerHeadDecision::$review`, GitHub's review id). The time alone proves nothing, because a review of another head can share the second of a deleted comment. An approval recorded without its review, as releases before #6294 did, counts as withdrawn then.
+
+A refused read, or an answer that cannot be read, is `ForgeReadFailed`, never an approval. Tests: `GitHubOwnerApprovalsTest`, `GitHubCommentEditsTest`, `OwnerSendBackTest`, `OwnerHeadDecisionTest` and `NewestOwnerDecisionTest`, and `OwnerDecisionsRecordedOverGitHubTest` from the recorded answers to the ledger lines.
 
 ### References to other projects
 
@@ -684,9 +688,9 @@ After the listing's flush, `SeenListings::record()` clears the moment of each pu
 <a id="what-the-watcher-last-read"></a>**What the watcher last read** (#6113). Two more columns say how far the watcher's knowledge of an open pull request goes (migration `Version20261227090000`, both empty until the first tick after it):
 
 - `listed_at`: when the newest listing began. The tick stamps every open pull request of the project in the listing's transaction, also when the listing was unchanged (HTTP 304).
-- `owner_read_updated_at`: the update time up to which the status pass knows the owner's decision on the listed head. `StatusMirrors` writes it when `OwnerApprovedHeads::recordFor()` answers true, never after a failed read or a busy lock.
+- `owner_read_updated_at`: the update time up to which the status pass knows the owner's decisions on the listed head and on the [earlier heads that share one with it](review-flow.md#answers-on-earlier-heads). `StatusMirrors` writes it when `OwnerApprovedHeads::recordEarlierFor()` answers true, never after a failed read, a busy lock or a failed question step.
 
-`recordFor()` answers true only for a read that began `QUIET_SECONDS` (120 seconds) or more after the listed update. GitHub's update times hold whole seconds, so a send-back posted later in the listed second changes no time; an earlier read could miss it and nothing would show it. The 120 seconds also cover a clock of Intakt's that runs up to about two minutes ahead of the forge's. A decision an earlier read finds is still recorded.
+`recordEarlierFor()` answers true only when its read and that of `recordFor()` began `QUIET_SECONDS` (120 seconds) or more after the listed update. GitHub's update times hold whole seconds, so a send-back posted later in the listed second changes no time; an earlier read could miss it and nothing would show it. The 120 seconds also cover a clock of Intakt's that runs up to about two minutes ahead of the forge's. A decision an earlier read finds is still recorded.
 
 The column is a time and not a flag, because a listing that shows a later update makes the read stale without a write, also under the release before after a rollback. A new head clears it, because a push can share the update time of the head before. The write names the head and the update time it read, so an older pass that ends last changes nothing.
 
@@ -945,9 +949,11 @@ The watcher's tick calls the step for every open pull request with a round (issu
 
 For every open pull request, with a round or not, the same pass first records the owner's newest decision on its head (`OwnerApprovedHeads::recordFor()`, issues #5040 and #6023, see [Review flow](review-flow.md#owner-approvals)), apart from the label, and then reconciles the label, so a decision moves the label on in the pass that reads it, at the same head (issue #5128).
 
+Between the two it asks about the decisions the head shows ([the early question](handed-to-intakt.md#intakts-review-counts)) and then reads the owner's words on earlier heads that share one (`OwnerApprovedHeads::recordEarlierFor()`, issue #6294). When the question step fails, that second read waits for the next pass, because the earlier heads may not be known yet, and the pull request does not count as read.
+
 A failure of one is logged (`The owner decision on {change} of {project} was not read`) and costs the other nothing, and the first failure is rethrown at the end like a label's.
 
-A head costs its comment and review reads, and the edit read of a send-back comment, only when `OwnerDecisionReads` says it is due. A comment or review moves the pull request's update time, so a head read at its listed time is read again only when that time moves, or after `SETTLED_SECONDS` (600 seconds).
+A head costs its comment and review reads, and the edit read of a send-back comment, only when `OwnerDecisionReads` says it is due. A comment or review moves the pull request's update time, so a head read at its listed time is read again only when that time moves, or after `SETTLED_SECONDS` (600 seconds). The read of the earlier heads has a due time of its own, and is also due when another earlier head joins them.
 
 A head whose read began less than `QUIET_SECONDS` (120 seconds) after its update stays due, because two decisions can share one second. So does one whose decision met a busy lock. The due times are in the cache pool `intakt.watcher.owner_decision_reads` (`cache.app`); a cleared pool only reads each head once more. The ledger is read only when the forge gives a decision or a void.
 

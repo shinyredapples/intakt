@@ -15,11 +15,11 @@ final readonly class GoalpostRule
 
     // Applied before the verdict is stored, so the panel counts the same severities the ledger records.
     /**
-     * @param list<Finding> $open
+     * @param list<Finding> $earlier
      */
-    public function applyToVerdict(int $round, Verdict $verdict, array $open): Verdict
+    public function applyToVerdict(int $round, Verdict $verdict, array $earlier): Verdict
     {
-        $byId = array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $open), 1, 0);
+        $byId = array_column(array_map(static fn (Finding $finding): array => [$finding->id, $finding], $earlier), 1, 0);
 
         return $verdict->withFindings(array_map(
             fn (Finding $finding): Finding => $finding->repeat && isset($byId[$finding->id])

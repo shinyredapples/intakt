@@ -6,7 +6,9 @@ namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OwnerHoldEnd;
@@ -29,6 +31,7 @@ use Intakt\Core\Build\Contract\RunningBuildClaims;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\RestartableDatabaseServer;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -80,6 +83,10 @@ final class DrainedDeployTest extends KernelTestCase
 
     private DeployReviewAdmissionMark $admission;
 
+    private Connection $deploysConnection;
+
+    private DeployReviewAdmissionMark $deploysAdmission;
+
     private string $directory;
 
     private BufferedOutput $output;
@@ -118,38 +125,47 @@ final class DrainedDeployTest extends KernelTestCase
         self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:02Z'), $this->waiting->now());
     }
 
-    // The command goes on only once its first output moved the clock, so the time passes while it surely runs; it gives up after about a minute, so output that never arrives fails the test instead of hanging it.
     public function testTheDrainHoldsHoweverLongTheCommandRunsAndIsLiftedAfterIt(): void
     {
         $heldWhileItRan = null;
-        $this->output = new class(function () use (&$heldWhileItRan): void {
+
+        $exit = $this->deployACommandDuringWhich(function () use (&$heldWhileItRan): void {
             $this->wall->sleep(400 * self::DAY);
             $heldWhileItRan = $this->holds->inEffect(SharedHold::Drain);
-            new Filesystem()->touch($this->directory.'/time-has-passed');
-        }) extends BufferedOutput {
-            /**
-             * @param Closure(): void $commandRuns
-             */
-            public function __construct(private readonly Closure $commandRuns)
-            {
-                parent::__construct();
-            }
-
-            protected function doWrite(string $message, bool $newline): void
-            {
-                parent::doWrite($message, $newline);
-
-                if (str_contains($message, 'the command runs')) {
-                    ($this->commandRuns)();
-                }
-            }
-        };
-
-        $exit = $this->deploy(['sh', '-c', 'echo "the command runs"; tries=0; until [ -e "$1" ]; do tries=$((tries + 1)); [ "$tries" -lt 6000 ] || exit 1; sleep 0.01; done', 'sh', $this->directory.'/time-has-passed']);
+        });
 
         self::assertTrue($heldWhileItRan);
         self::assertSame(Command::SUCCESS, $exit, $this->printed());
         $this->assertNothingIsHeldBack();
+    }
+
+    public function testACommandThatRestartsTheDatabaseServerStillEndsAsDeployedWithTheDrainLifted(): void
+    {
+        $server = $this->deployOnARestartableServer();
+
+        $exit = $this->deployACommandDuringWhich($server->restart(...));
+
+        self::assertSame(Command::SUCCESS, $exit, $this->printed());
+        self::assertStringContainsString('the deploy\'s drain is lifted', $this->printed());
+        $this->assertNothingIsHeldBack();
+    }
+
+    public function testALiftThatStillFailsAfterTheCommandKeepsTheDrainAndReviewsHeldBackAndSaysHowToLiftIt(): void
+    {
+        $server = $this->deployOnARestartableServer();
+
+        try {
+            $this->deployACommandDuringWhich($server->stop(...));
+            self::fail('A deploy whose drain could not be lifted was reported as done.');
+        } catch (RuntimeException $failed) {
+            self::assertStringContainsString(RestartableDatabaseServer::GONE, $failed->getMessage());
+        }
+
+        self::assertStringContainsString('The deploy\'s command succeeded', $this->printed());
+        self::assertStringContainsString('lift it with intakt:undrain', $this->printed());
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
+        self::assertTrue($this->admission->closedByADeploy());
+        self::assertFalse($this->ownership()->isTaken());
     }
 
     /**
@@ -344,12 +360,15 @@ final class DrainedDeployTest extends KernelTestCase
         $this->waiting = new MockClock('2026-12-15T10:00:00Z');
         $this->holds = new OwnerHolds($connection, $this->wall);
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->admission = new DeployReviewAdmissionMark($this->directory, $this->holds, $this->ownership(), $this->locks);
+        $this->admission = $this->admissionOver($this->holds);
+        $this->deploysConnection = $connection;
+        $this->deploysAdmission = $this->admission;
         $this->output = new BufferedOutput();
     }
 
     protected function tearDown(): void
     {
+        $this->deploysConnection->close();
         new Filesystem()->remove($this->directory);
         parent::tearDown();
     }
@@ -359,6 +378,52 @@ final class DrainedDeployTest extends KernelTestCase
         return $this->directory.'/review-admission-closed';
     }
 
+    // The command goes on only once its first output ran the step, so the step surely comes while it runs; it gives up after about a minute, so output that never arrives fails the test instead of hanging it.
+    /**
+     * @param Closure(): void $step
+     */
+    private function deployACommandDuringWhich(Closure $step): int
+    {
+        $this->output = new class(function () use ($step): void {
+            $step();
+            new Filesystem()->touch($this->directory.'/step-taken');
+        }) extends BufferedOutput {
+            /**
+             * @param Closure(): void $commandRuns
+             */
+            public function __construct(private readonly Closure $commandRuns)
+            {
+                parent::__construct();
+            }
+
+            protected function doWrite(string $message, bool $newline): void
+            {
+                parent::doWrite($message, $newline);
+
+                if (str_contains($message, 'the command runs')) {
+                    ($this->commandRuns)();
+                }
+            }
+        };
+
+        return $this->deploy(['sh', '-c', 'echo "the command runs"; tries=0; until [ -e "$1" ]; do tries=$((tries + 1)); [ "$tries" -lt 6000 ] || exit 1; sleep 0.01; done', 'sh', $this->directory.'/step-taken']);
+    }
+
+    // Only the deploy goes through this server, so the test still reads the drain when the deploy no longer can.
+    private function deployOnARestartableServer(): RestartableDatabaseServer
+    {
+        $server = new RestartableDatabaseServer();
+        $this->deploysConnection = DriverManager::getConnection($this->deploysConnection->getParams(), new Configuration()->setMiddlewares([$server]));
+        $this->deploysAdmission = $this->admissionOver(new OwnerHolds($this->deploysConnection, $this->wall));
+
+        return $server;
+    }
+
+    private function admissionOver(OwnerHolds $holds): DeployReviewAdmissionMark
+    {
+        return new DeployReviewAdmissionMark($this->directory, $holds, $this->ownership(), $this->locks);
+    }
+
     /**
      * @param non-empty-list<string> $command
      */
@@ -366,9 +431,10 @@ final class DrainedDeployTest extends KernelTestCase
     {
         $deploy = new DrainedDeploy(
             $this->ownership(),
-            $this->admission,
+            $this->deploysAdmission,
             $idle ?? $this->idle(static fn (): bool => false),
             new DeployProcesses($cleanup ?? new DeployGroupCleanup(processTable: $this->directory.'/proc')),
+            $this->deploysConnection,
         );
 
         return $deploy->run($command, new SymfonyStyle(new ArrayInput([]), $this->output));
@@ -389,7 +455,7 @@ final class DrainedDeployTest extends KernelTestCase
         $running = self::createStub(RunningBuildClaims::class);
         $running->method('isRunning')->willReturnCallback($buildRuns);
 
-        return new DeployIdle($claims, $running, $locks ?? $this->locks, $this->admission, $this->waiting);
+        return new DeployIdle($claims, $running, $locks ?? $this->locks, $this->deploysAdmission, $this->waiting);
     }
 
     private function started(): string

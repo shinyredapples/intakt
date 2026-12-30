@@ -104,6 +104,74 @@ final readonly class WatchedHeads
         return ProtectedAskState::Open === $state && !$this->isAskedAbout($lines, $head) ? null : $state;
     }
 
+    // Whether the owner answered a question about a decision of the head by sending back another head that showed it, and nothing newer, because that answer covers no later head and the question alone would leave this one waiting for good.
+    public function isSentBackSinceTheQuestion(ListedHead $listed): bool
+    {
+        return new DecisionAnswers($this->decisionLinesOf($listed->project, $listed->change))->isSentBackSinceTheQuestion($listed->head);
+    }
+
+    // Read beside the listed head, because the owner may still answer on these, or take an answer back there, and it then counts for this one too. Null while nobody can tell which they are, and told by the same ledger read as the list, because another pass may record the missing reading between two.
+    /**
+     * @return ?list<ListedHead>
+     */
+    public function otherHeadsSharingItsDecisions(ListedHead $listed): ?array
+    {
+        return $this->decisionLinesOf($listed->project, $listed->change)->otherHeadsSharing($listed);
+    }
+
+    // Whether the owner approved the dependency change the head shows, there or on another head that shows the same one. What the owner said on the head itself comes first, because that is about the whole head. The head's other decisions are left out of an approval from another head, because one still open there says nothing about this one. As the ledger holds it, so a caller that acts on it asks OwnerAnswers instead.
+    public function isDependencyChangeApproved(ListedHead $listed): bool
+    {
+        $lines = $this->decisionLinesOf($listed->project, $listed->change);
+        $own = $lines->answersOn($listed->head);
+
+        if ($own->askState() instanceof ProtectedAskState) {
+            return OwnerDecisionKind::Approval === $own->standing()?->kind && ProtectedAskState::Approved === $this->askStateIn($lines, $listed->head);
+        }
+
+        return new DecisionAnswers($lines)->areApproved($lines->dependencyDecisionsAt($listed->head) ?? []);
+    }
+
+    // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, or every decision it shows has its question or the request at the end.
+    public function areOwnerDecisionsSettledAt(ListedHead $listed): bool
+    {
+        $lines = $this->decisionLinesOf($listed->project, $listed->change);
+        $shown = $lines->shownAt($listed->head);
+
+        return null !== $shown && (
+            [] === $shown
+            || $lines->areAllAsked($shown)
+            || $lines->isByDependencyBot($listed->head)
+            || $this->involvesOwner($lines, $listed->head)
+        );
+    }
+
+    // Whether the head needs no question of its own, because the owner decided on it or already has the request at the end about the whole head.
+    public function isOwnerInvolvedAt(ListedHead $listed): bool
+    {
+        return $this->involvesOwner($this->decisionLinesOf($listed->project, $listed->change), $listed->head);
+    }
+
+    // What the first reading of the head recorded of each decision, or null while it was never read, because a later pass must not repeat that reading.
+    /**
+     * @return ?list<PayloadFields>
+     */
+    public function ownerDecisionsReadAt(ListedHead $listed): ?array
+    {
+        return $this->decisionLinesOf($listed->project, $listed->change)->readAt($listed->head);
+    }
+
+    public function isOwnerDecisionAsked(ListedHead $listed, string $decision): bool
+    {
+        return $this->decisionLinesOf($listed->project, $listed->change)->isAsked($decision);
+    }
+
+    // False for a head that was never read, because what it changes is then unknown.
+    public function showsNoDependencyDecision(ListedHead $listed): bool
+    {
+        return [] === $this->decisionLinesOf($listed->project, $listed->change)->dependencyDecisionsAt($listed->head);
+    }
+
     // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because only few lines name one head; the ask is found by the pull request's address, in both spellings.
     private function ownerLinesOf(ListedHead $listed, LedgerEventKind ...$others): OwnerDecisionLines
     {
@@ -125,6 +193,13 @@ final readonly class WatchedHeads
         );
 
         return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change))));
+    }
+
+    private function involvesOwner(DecisionLines $lines, string $head): bool
+    {
+        $own = $lines->answersOn($head);
+
+        return $own->standing() instanceof OwnerHeadDecision || $own->ask() instanceof ProtectedAsk;
     }
 
     private function isAskedAbout(DecisionLines $lines, string $head): bool

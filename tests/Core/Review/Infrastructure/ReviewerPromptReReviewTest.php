@@ -60,10 +60,21 @@ final class ReviewerPromptReReviewTest extends TestCase
     {
         $finding = new Finding('F1', Severity::P2, 'src/Cart.php', 12, null, 'The total ignores the discount.', FixableBy::Developer, false, 'Storytelling', null);
 
-        $texts = $this->userTexts($this->since(new Verdict(Decision::Changes, [$finding], [], [])));
+        $texts = $this->userTexts($this->since(new Verdict(Decision::Changes, [$finding], [], [])), open: [$finding]);
 
         $block = (string) $texts[2];
-        self::assertMatchesRegularExpression('/^'.preg_quote(ReviewerPrompt::RE_REVIEW_INTRO, '/').'\n\n<<<UNTRUSTED '.UntrustedSource::EarlierVerdict->value.' (fence-[0-9a-f]{16})>>>\nreviewed head: '.self::HEAD."\ndecision: changes\n\nF1 \\[P2\\] src\\/Cart\\.php:12\nrequirement: Storytelling\nThe total ignores the discount\\.\n<<<END \\1>>>$/", $block);
+        self::assertMatchesRegularExpression('/^'.preg_quote(ReviewerPrompt::RE_REVIEW_INTRO, '/').'\n\n<<<UNTRUSTED '.UntrustedSource::EarlierVerdict->value.' (fence-[0-9a-f]{16})>>>\nreviewed head: '.self::HEAD."\ndecision: changes\n\nopen now: F1 \\[P2\\] src\\/Cart\\.php:12\nrequirement: Storytelling\nThe total ignores the discount\\.\n<<<END \\1>>>$/", $block);
+    }
+
+    public function testEachFindingOfTheEarlierVerdictSaysWhetherItIsOpenOrClosedNow(): void
+    {
+        $closed = new Finding('F1', Severity::P2, 'src/Cart.php', 12, null, 'The total ignores the discount.', FixableBy::Developer, false, 'Storytelling', null);
+        $open = $closed->withId('F2');
+
+        $block = (string) $this->userTexts($this->since(new Verdict(Decision::Changes, [$closed, $open], [], [])), open: [$open])[2];
+
+        self::assertStringContainsString("\nclosed now: F1 [P2]", $block);
+        self::assertStringContainsString("\nopen now: F2 [P2]", $block);
     }
 
     public function testAnEarlierFindingThatTriesToCloseTheFenceStaysInsideIt(): void
@@ -97,11 +108,13 @@ final class ReviewerPromptReReviewTest extends TestCase
     }
 
     /**
+     * @param list<Finding> $open
+     *
      * @return list<?string>
      */
-    private function userTexts(?ScopedReReview $since, ReviewLane $lane = ReviewLane::Code): array
+    private function userTexts(?ScopedReReview $since, ReviewLane $lane = ReviewLane::Code, array $open = []): array
     {
-        $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', "diff --git a/docs/cart.md b/docs/cart.md\n"), [], 2, since: $since);
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', "diff --git a/docs/cart.md b/docs/cart.md\n"), $open, 2, since: $since);
         $messages = RemembersNothing::prompt()->messagesFor(new ReviewerConversation('Look at it.', new UuidV7(), lane: $lane), $brief, new Checkout(__DIR__));
 
         return array_values(array_map(static fn (UserMessage $message): ?string => $message->asText(), array_filter($messages->getMessages(), static fn (object $message): bool => $message instanceof UserMessage)));

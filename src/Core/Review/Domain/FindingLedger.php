@@ -50,7 +50,7 @@ final class FindingLedger
         }
     }
 
-    // Unlike recordRound, only a finding marked repeat keeps an id: the reviewer was shown the open ids and says which ones came back. Returns the ledger ids the verdict's findings were tracked under, in its order, so the round can record which reviewer reported which finding.
+    // Unlike recordRound, only a finding marked repeat keeps an id: the reviewer was shown ids of earlier findings and says which ones are still there or came back, a closed one included. Returns the ledger ids the verdict's findings were tracked under, in its order, so the round can record which reviewer reported which finding.
     /**
      * @return list<string>
      */
@@ -74,6 +74,14 @@ final class FindingLedger
     public function openForReviewers(): array
     {
         return array_map($this->underItsId(...), $this->open());
+    }
+
+    /**
+     * @return list<Finding>
+     */
+    public function closedForReviewers(): array
+    {
+        return array_values(array_map($this->underItsId(...), array_filter($this->tracked, static fn (TrackedFinding $tracked): bool => !$tracked->isOpen())));
     }
 
     // The open findings a round reported last, under the ledger's ids, because two reviewers can give different findings the same id of their own.

@@ -9,6 +9,10 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\BranchCleanup\Infrastructure\CleanupPolicies;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -30,6 +34,7 @@ use Intakt\Core\Merge\UseCase\FinishLanding\LandedBranch;
 use Intakt\Core\Merge\UseCase\FinishLanding\LandedTask;
 use Intakt\Core\Merge\UseCase\FinishLanding\LandingUnfinished;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
+use Intakt\Core\Merge\UseCase\Land\DependencyDecisionOpen;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
@@ -41,15 +46,24 @@ use Intakt\Core\Merge\UseCase\Land\NewerJudgment;
 use Intakt\Core\Merge\UseCase\Land\SentBackWork;
 use Intakt\Core\Merge\UseCase\Land\TurnEnd;
 use Intakt\Core\Merge\UseCase\Land\TurnPush;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\HeadJudgments;
 use Intakt\Core\Review\Contract\LandingCatchUps;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\OwnerAnswers;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -84,6 +98,9 @@ final class LandingRig implements MessageBusInterface
 
     // Null takes the application's, because only a test of a refused or unreadable catch-up needs one of its own.
     public ?LandingCatchUps $catchUps = null;
+
+    // Null reads them from the landing's world, because only a test on a migrated install follows them through the application's own forge adapter.
+    public ?OwnerAnswers $ownerAnswers = null;
 
     public readonly MockClock $clock;
 
@@ -244,7 +261,17 @@ final class LandingRig implements MessageBusInterface
 
     public function readiness(): LandingReadiness
     {
-        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots(), new SentBackWork($this->ledger, new WatchedHeads($this->ledger)), $this->newerJudgment($this->slots()));
+        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots(), new SentBackWork($this->ledger, new WatchedHeads($this->ledger)), $this->newerJudgment($this->slots()), new DependencyDecisionOpen(new HandedOverChanges($this->ledger), new WatchedHeads($this->ledger), $this->ownerAnswers ?? $this->answersOfTheWorld()));
+    }
+
+    // Real git on the bare remote in place of the scripted answers, for a test that must see where main ended up.
+    public function landOnTheRemoteOf(MergeScenario $scenario): void
+    {
+        $this->world->pullBranch = 'intakt/task';
+        $this->world->mainTip = static fn (): string => $scenario->tipOf('main');
+        $this->world->preparing = static fn (BranchMerge $merge): PreparedMerge|MainConflicts => $scenario->merges()->prepare($merge, $scenario->remote);
+        $this->world->publishing = static fn (PreparedMerge $merge) => $scenario->merges()->publish($merge, $scenario->remote);
+        $this->world->movingMain = static fn (BranchMerge $landing): MainStanding => $scenario->advances()->advance($landing, $scenario->remote);
     }
 
     public function newerJudgment(LandingSlots $slots): NewerJudgment
@@ -303,6 +330,11 @@ final class LandingRig implements MessageBusInterface
         }
 
         return $lines;
+    }
+
+    private function answersOfTheWorld(): OwnerAnswers
+    {
+        return new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->world, new ChangePublications($this->lockFactory), new WatcherLedger($this->ledger), $this->container->get(Redactor::class), new OwnerDecisionReads(new ArrayAdapter(), $this->clock));
     }
 
     private function catchUps(): LandingCatchUps

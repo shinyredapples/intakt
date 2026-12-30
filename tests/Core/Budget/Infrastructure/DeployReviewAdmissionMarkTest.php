@@ -172,6 +172,23 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
         self::assertTrue($this->holds->inEffect(SharedHold::Drain));
     }
 
+    public function testADeploysLiftWithTheTokenOfADrainALaterDeployReplacedChangesNothing(): void
+    {
+        $stale = $this->mark()->placeTheDeploysDrain($this->later('+1 hour'));
+        $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+2 hours')));
+
+        $this->assertALiftChangesNothing($stale);
+    }
+
+    public function testADeploysLiftWithTheTokenOfADrainTheOwnerReplacedChangesNothing(): void
+    {
+        $stale = $this->mark()->placeTheDeploysDrain($this->later('+1 hour'));
+        $this->mark()->close($stale);
+        $this->mark()->placeAnOwnersDrain($this->later('+2 hours'));
+
+        $this->assertALiftChangesNothing($stale);
+    }
+
     public function testADeployReplacesAClosedMarkWhoseDrainIsNoLongerInEffect(): void
     {
         $this->mark()->close($this->mark()->placeTheDeploysDrain($this->later('+1 hour')));
@@ -584,6 +601,20 @@ final class DeployReviewAdmissionMarkTest extends KernelTestCase
     private function markOver(OwnerHolds $holds): DeployReviewAdmissionMark
     {
         return new DeployReviewAdmissionMark($this->directory, $holds, $this->ownership(), $this->locks);
+    }
+
+    // The replacing drain ends at two hours, so a drain still held one second before that end is the later one with its own end.
+    private function assertALiftChangesNothing(string $stale): void
+    {
+        $before = (string) file_get_contents($this->file());
+
+        self::assertFalse($this->mark()->liftTheDeploysDrain($stale));
+
+        self::assertStringEqualsFile($this->file(), $before);
+        $this->clock->sleep(2 * 3600 - 1);
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
+        $this->clock->sleep(1);
+        self::assertFalse($this->holds->inEffect(SharedHold::Drain));
     }
 
     private function assertReplacedBy(string $drain): void

@@ -13,7 +13,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 
-// The owner's own submitted reviews of one head. GitHub ties a review to the commit it was given on, so no push time is needed to tell whether the head existed.
+// The owner's own submitted reviews of single heads. GitHub ties a review to the commit it was given on, so no push time is needed to tell whether the head existed.
 final readonly class GitHubOwnerReviews
 {
     private const string PERSON = 'User';
@@ -29,21 +29,56 @@ final readonly class GitHubOwnerReviews
     ) {
     }
 
+    // By the head's commit id, from one listing. Beside each head's own the approving reviews whose commit is gone, because such a review still stands on a head nobody can name any more.
     /**
-     * @return array{decisions: list<OwnerHeadDecision>, dismissed: list<DateTimeImmutable>}
+     * @param non-empty-list<CommitId> $heads
+     *
+     * @return array<string, array{decisions: list<OwnerHeadDecision>, dismissed: list<DateTimeImmutable>, unplaced: list<OwnerHeadDecision>}>
      *
      * @throws ChangeNotFound
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
      */
-    public function on(ChangeId $change, CommitId $head, string $owner): array
+    public function onEach(ChangeId $change, array $heads, string $owner): array
+    {
+        $listed = array_map(static fn (mixed $review): array => is_array($review) ? $review : throw new ForgeReadFailed('GitHub listed a review that is not an object.'), $this->reads->listed(PullRequestAddress::of($change)->pullRequestPath().'/reviews', $change));
+        $unplaced = $this->unplacedIn($listed, $owner);
+        $reviews = [];
+
+        foreach ($heads as $head) {
+            $reviews[$head->hash] = [...$this->on($head, $listed, $owner), 'unplaced' => $unplaced];
+        }
+
+        return $reviews;
+    }
+
+    /**
+     * @param list<array<mixed>> $listed
+     *
+     * @return list<OwnerHeadDecision>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function unplacedIn(array $listed, string $owner): array
+    {
+        $unplaced = array_filter($listed, fn (array $review): bool => array_key_exists('commit_id', $review) && null === $review['commit_id'] && self::APPROVED === ($review['state'] ?? null) && null !== ($review['user'] ?? null) && $this->isThePerson($review['user'], $owner));
+
+        return array_values(array_map($this->approvalBy(...), $unplaced));
+    }
+
+    /**
+     * @param list<array<mixed>> $listed
+     *
+     * @return array{decisions: list<OwnerHeadDecision>, dismissed: list<DateTimeImmutable>}
+     *
+     * @throws ForgeReadFailed
+     */
+    private function on(CommitId $head, array $listed, string $owner): array
     {
         $decisions = [];
         $dismissed = [];
 
-        foreach ($this->reads->listed(PullRequestAddress::of($change)->pullRequestPath().'/reviews', $change) as $listed) {
-            $review = is_array($listed) ? $listed : throw new ForgeReadFailed('GitHub listed a review that is not an object.');
-
+        foreach ($listed as $review) {
             if (!$this->isTheOwnersOn($review, $head, $owner)) {
                 continue;
             }
@@ -51,7 +86,7 @@ final readonly class GitHubOwnerReviews
             $state = $review['state'] ?? null;
 
             match (true) {
-                self::APPROVED === $state => $decisions[] = new OwnerHeadDecision(OwnerDecisionKind::Approval, $this->submittedAt($review)),
+                self::APPROVED === $state => $decisions[] = $this->approvalBy($review),
                 self::CHANGES_REQUESTED === $state => $decisions[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->submittedAt($review), $this->noteOf($review)),
                 self::DISMISSED === $state => $dismissed[] = $this->submittedAt($review),
                 in_array($state, self::UNDECIDED, true) => null,
@@ -97,6 +132,19 @@ final readonly class GitHubOwnerReviews
         }
 
         return self::PERSON === $type && 0 === strcasecmp($login, $owner);
+    }
+
+    // With GitHub's id of the review, because that alone still names it once its commit is gone.
+    /**
+     * @param array<mixed> $review
+     *
+     * @throws ForgeReadFailed
+     */
+    private function approvalBy(array $review): OwnerHeadDecision
+    {
+        $id = $review['id'] ?? null;
+
+        return is_int($id) ? new OwnerHeadDecision(OwnerDecisionKind::Approval, $this->submittedAt($review), '', (string) $id) : throw new ForgeReadFailed('GitHub listed an approving review without its id.');
     }
 
     /**

@@ -81,7 +81,9 @@ A blocker waits for a head that already holds the slot. The landing step below n
 
 `UseCase\Land\LandHandler` receives the project, change, head and turn through `async`. It takes the Symfony lock keyed by the project hash via `Infrastructure\LandingJobLocks`. A busy lock raises `LandingJobBusy` for retry in five seconds.
 
-`UseCase\Land\LandingReadiness::mergeOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, the owner's recorded decision on the head, [the head's newest judgment](#a-head-a-newer-judgment-no-longer-merges), and main again. CI comes first so a task or pull request edit made while it is read is still seen.
+`UseCase\Land\LandingReadiness::mergeOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, the owner's recorded decision on the head, [the head's newest judgment](#a-head-a-newer-judgment-no-longer-merges), the owner's answers to [its dependency change](#a-dependency-change-the-owner-decides), and main again.
+
+CI comes first so a task or pull request edit made while it is read is still seen.
 
 The task and the pull request must not have an update time after the head's `ready_at`: a later one is `task_edited` or `pull_request_edited`. A comment, a label and a rewritten text all move the pull request's time.
 
@@ -150,6 +152,24 @@ The check comes before the one for an edit, because the owner's comment also mov
 Only the owner's later approval lifts the refusal: of the head sent back, or of a merge Intakt made of it. The watcher records decisions on the listed commit only, so once the merge is listed, the owner decides on the merge. An approval of the approved head never lifts a send-back of its merge, and no approval lifts anything else: a protected head stays `protected_paths`.
 
 The head has left the queue by then, so a person hands it over again with `intakt:lanes:land`: the hand-over at the round budget settles each round once and does not repeat. That hand-over asks about the listed commit only, so it can queue a merge of a sent-back head, which landing then refuses.
+
+### A dependency change the owner decides
+
+A handed-over head that shows a dependency change the owner decides is `dependency_change` until the owner approved that change (#6295). An approval of the head itself counts, and so does one [carried from an earlier head](review-flow.md#answers-on-earlier-heads) that shows the same change. A head whose dependency change was never read needs an approval of its own.
+
+`LandingReadiness` asks `UseCase\Land\DependencyDecisionOpen` at every read of the pull request, always about the approved head and not about landing's merge of it. It calls `Watcher\Contract\OwnerAnswers::isDependencyChangeApprovedNow()`, which asks the forge again, on that head and on every other head sharing a decision with it, and records what is new. Then `WatchedHeads::isDependencyChangeApproved()` decides from the ledger.
+
+All of this runs under the change's publication lock, from choosing the heads to the decision. The watcher and every publication write what a head shows, the questions and the owner's answers under that lock. So no line recorded meanwhile can make an approval count on a head the forge was not asked about; the next look sees it.
+
+So a review dismissed, a comment deleted or a later send-back on the earlier head stops the landing without a watcher pass in between, also while git prepares the merge or CI runs on it. An answer given after the last read before the push is not seen.
+
+- **The forge does not answer:** before the merge is recorded the head is refused as `unreadable`; after that the job comes back in a minute, as for its other reads. A rate limit keeps the head in its turn until the reset.
+- **A publication or a watcher pass holds that lock:** the forge is not asked, also when the owner said nothing new, and `OwnerAnswersNotRecorded` brings the job back in a minute and the head keeps its turn.
+- **What the owner said on the head itself comes first.** Without that, every dependency change the head shows needs its newest answer to be an approval.
+- **A dependency bot's head** is never asked about early, so no approval carries to it.
+- **A protected path** is judged apart: the head stays `protected_paths`, whatever was approved.
+
+Nothing here approves on a timer. A changed dependency change is another decision with its own question, so the old approval does not cover it.
 
 ### A head a newer judgment no longer merges
 
@@ -314,6 +334,10 @@ It also lands a marked blocker before an urgent head that was ready first, and l
 The same test hands over a green head the owner sent back: main stays, and the head lands after a later approval. It also records a send-back while git prepares the merge, and one of the approved head or of its merge while CI runs, each with the edit the owner's comment makes.
 
 It hands over the merge of a sent-back head in a later turn, before and after the owner approves that merge. `SentBackWorkTest` covers which merges and approvals count.
+
+`FinalAskOnMigratedInstallTest` lands a rework on the approval of its first head: the container's watcher and GitHub reader run over recorded answers, and the landing job over a bare remote. It dismisses the review, deletes the comment and sends the first head back, each before the landing, while git prepares the merge and while CI runs on it.
+
+It also changes one part of the dependency and adds a protected path. `DependencyDecisionOpenTest` covers which answers count, a forge that does not answer and a busy lock.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 

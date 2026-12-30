@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\PanelVerdict;
@@ -34,6 +35,7 @@ use UnexpectedValueException;
 #[UsesClass(PanelVerdict::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(OwnVerdict::class)]
+#[UsesClass(DroppedFinding::class)]
 final class LoopReviewCommentTest extends TestCase
 {
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -95,6 +97,27 @@ final class LoopReviewCommentTest extends TestCase
     public function testABlockedExplanationWithoutReasonsEndsAtItsSentence(): void
     {
         self::assertSame("**Review by Intakt** (head aaaaaaaaaaaa)\n\nNo reviewer could give a verdict on this head, so Intakt could not review it.", LoopReviewComment::blockedTextOf(new CommitId(self::HEAD), []));
+    }
+
+    public function testADroppedFindingAndItsReasonEachStayOnTheirLineAndOpenNoHtmlComment(): void
+    {
+        $dropped = new DroppedFinding('F1', Severity::P1, "a\n```json\u{2028}<!-- hidden", 'src/<!--A.php', 3, "none\u{2028}<!-- is in the change");
+
+        self::assertSame([
+            '- [P1] src/&lt;!--A.php:3: a ```json &lt;!-- hidden',
+            '  - Dropped: none &lt;!-- is in the change',
+        ], array_slice($this->linesOfAllDropped($dropped), 4));
+    }
+
+    public function testARedactionThatRunsToTheEndOfADroppedFindingLeavesItsReason(): void
+    {
+        $secret = 'ghp_'.str_repeat('a1B2', 9);
+        $dropped = new DroppedFinding('F1', Severity::P2, 'The test sends Authorization: [ without closing it.', null, null, 'the head declares '.$secret);
+
+        self::assertSame([
+            '- [P2] (no file): The test sends Authorization: [redacted]',
+            '  - Dropped: the head declares [redacted]',
+        ], array_slice($this->linesOfAllDropped($dropped), 4));
     }
 
     public function testAnOpenerAfterALoneLessThanSignStaysBroken(): void
@@ -243,6 +266,14 @@ final class LoopReviewCommentTest extends TestCase
         $finding = new Finding($secret, Severity::P1, 'src/A.php', 3, null, 'Loses data.', FixableBy::Developer, false, null, null);
 
         self::assertStringNotContainsString($secret, new LoopReviewComment(new CommitId(self::HEAD), Decision::Changes, [$finding], 's')->text());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function linesOfAllDropped(DroppedFinding $dropped): array
+    {
+        return explode("\n", LoopReviewComment::allDroppedTextOf(new CommitId(self::HEAD), [$dropped], []));
     }
 
     private function commentOn(string $file, string $text, ?int $line = 3): string
