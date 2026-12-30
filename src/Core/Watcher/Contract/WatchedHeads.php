@@ -117,9 +117,7 @@ final readonly class WatchedHeads
      */
     public function otherHeadsSharingItsDecisions(ListedHead $listed): ?array
     {
-        $others = $this->decisionLinesOf($listed->project, $listed->change)->otherHeadsSharing($listed->head);
-
-        return null === $others ? null : array_map(static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head), $others);
+        return $this->decisionLinesOf($listed->project, $listed->change)->otherHeadsSharing($listed);
     }
 
     // Whether the owner's approval of this very head stands, because an approval of an earlier head that shows the same decision may have been withdrawn there since.

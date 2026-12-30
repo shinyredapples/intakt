@@ -8,6 +8,7 @@ use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Watcher\Contract\ListedHead;
 
 // What the ledger lines of one pull request say of the decisions its heads show, of the questions asked about them and of the owner's answers. In append order, because a head's approval counts for a decision only from the head its first question named on.
 final readonly class DecisionLines
@@ -89,11 +90,11 @@ final readonly class DecisionLines
 
     // Every other head that ever showed a decision of this one the owner was asked about, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed. Null while this head itself is unread after any question, because only its reading shows which heads share a decision with it.
     /**
-     * @return ?list<string>
+     * @return ?list<ListedHead>
      */
-    public function otherHeadsSharing(string $head): ?array
+    public function otherHeadsSharing(ListedHead $listed): ?array
     {
-        $shown = $this->shownAt($head);
+        $shown = $this->shownAt($listed->head);
 
         if (null === $shown) {
             return array_any($this->lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerAsked === $line->event->kind) ? null : [];
@@ -101,7 +102,9 @@ final readonly class DecisionLines
 
         $asked = array_values(array_filter($shown, $this->isAsked(...)));
 
-        return array_values(array_diff(array_unique(array_merge(...array_map($this->headsEverShowing(...), $asked))), [$head]));
+        $others = array_diff(array_unique(array_merge(...array_map($this->headsEverShowing(...), $asked))), [$listed->head]);
+
+        return array_map(static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head), array_values($others));
     }
 
     // The heads whose send-back or void ends an older approval of the decision: every head that ever showed it, and every head Intakt never read, because what that one showed is unknown and an older approval must not carry past it.
