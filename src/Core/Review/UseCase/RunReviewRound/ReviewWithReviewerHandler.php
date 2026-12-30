@@ -168,7 +168,7 @@ final readonly class ReviewWithReviewerHandler
 
         try {
             $answered = $this->vendor->review($round->project(), $reviewer->tier(), $request);
-            $review = $answered->withVerdict($this->withoutWhatTheWriterMayNotSay($lane, $brief, $answered->verdict));
+            $review = $answered->withVerdict($this->checked($lane, $brief, $answered->verdict));
         } catch (LockedBeforeTheCall $locked) {
             // Only the vendor's own word, because a lock it throws as it is may follow a paid call.
             throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $locked);
@@ -315,15 +315,18 @@ final readonly class ReviewWithReviewerHandler
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.
-    private function withoutWhatTheWriterMayNotSay(ReviewLane $lane, ReviewBrief $brief, Verdict $verdict): Verdict
+    private function checked(ReviewLane $lane, ReviewBrief $brief, Verdict $verdict): Verdict
     {
-        if (ReviewLane::Docs !== $lane || $verdict->isIntakts()) {
+        if ($verdict->isIntakts()) {
             return $verdict;
         }
 
         $checked = $this->ids->checkedAgainst($brief, $verdict);
-        $this->refuseFindingsOffThePages($checked);
-        $this->refuseRepeatedProposals($checked, $brief->earlier());
+
+        if (ReviewLane::Docs === $lane) {
+            $this->refuseFindingsOffThePages($checked);
+            $this->refuseRepeatedProposals($checked, $brief->earlier());
+        }
 
         return $checked;
     }

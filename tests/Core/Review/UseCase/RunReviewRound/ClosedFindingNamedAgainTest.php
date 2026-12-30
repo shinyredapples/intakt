@@ -105,6 +105,25 @@ final class ClosedFindingNamedAgainTest extends KernelTestCase
         self::assertSame([], $this->fixture->findingStore()->resolvedIdsOf($round));
     }
 
+    // VerdictPerRole hands back a verdict itself, so no reviewer agent checks its ids.
+    public function testAVerdictAVendorAnswersItselfOnCodeDoesNotClaimTheClosedFinding(): void
+    {
+        $head = $this->whereTheOtherReviewerClosedF1();
+
+        $round = $this->reviewedAt($head, new VerdictPerRole([self::MISSED_A_ROUND => new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], [])]));
+
+        self::assertSame([], $this->verdictsOf($round)[self::MISSED_A_ROUND]->resolved);
+    }
+
+    public function testAVerdictAVendorAnswersItselfOnCodeMayNotNameAnIdNeverIssued(): void
+    {
+        $head = $this->whereTheOtherReviewerClosedF1();
+
+        $round = $this->reviewedAt($head, new VerdictPerRole([self::MISSED_A_ROUND => new Verdict(Decision::Approve, [], [new ResolvedFinding('F9')], [])]));
+
+        self::assertSame('the reviewer\'s answer could not be read as a verdict: the verdict names ids that were not open: F9.', $this->failuresOf($round)[self::MISSED_A_ROUND]);
+    }
+
     public function testTheReviewerThatMissedTheRoundIsToldThatItsFindingIsClosedNow(): void
     {
         $head = $this->whereTheOtherReviewerClosedF1();
