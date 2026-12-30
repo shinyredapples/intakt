@@ -286,9 +286,11 @@ If the round's confirming scan reads processes of such a session, it remembers t
 
 The check is conservative: if every process the cleanup knew ended between two rounds and left a new child behind, that child gets no signal, and the end is `not_cleaned_up` unless the child ends by itself in time. The same holds for the group's `SIGKILL` while the process table cannot be listed.
 
-**A group id reused after the group was found empty** (issue #5389). A live process that then shows the group's id is in a new group. That group gets no signal, but while the process stays, the end is `not_cleaned_up`, also when an unrelated program started it.
+**A group id reused after the group was found empty** (issue #5389). Linux can then give the id to a new process, which starts a session or leads a group with it. The new group gets no group signal, and what happens to its live processes depends on their session:
 
-The rule stays, because the new group can be the deploy's: a child of a detached process can get the freed id as its pid and start a session with it. The cleanup reads no marker in a session with the deploy's id, so it cannot tell that child from a stranger. Reporting `succeeded` could leave it running. The false end is rare: Linux must hand out that one id again within the 10 seconds.
+- In a new session with the deploy's id, the end is `not_cleaned_up` while one of them stays, also when an unrelated program started it. The new session can be the deploy's: a child of a detached process can get the freed id as its pid and start a session with it. The cleanup reads no marker in a session with the deploy's id, so it cannot tell that child from a stranger, and reporting `succeeded` could leave it running.
+- In another session, a process with this run's marker is a detached one. It is stopped by its pid, as above, and the end can then be `succeeded`.
+- In another session, a process whose readable environment lacks the marker is a stranger, but the end is still `not_cleaned_up` while it stays. This false end is accepted: the check of the id (above) takes any process of another session with the id as its pid or group for a reuse, without asking about the marker. A second rule for the time after the group was found empty is not worth it, because Linux must hand out that one id again within the 10 seconds.
 
 The result is conservative:
 
@@ -359,7 +361,7 @@ A process that forks after the listing in both scans of the first round, and is 
 
 A new session that has the deploy's id in the round after the last outsider's `SIGKILL` gets no signal and ends `not_cleaned_up`: with its leader, with only a child left, or with that child first hidden by a process gone at its read. A job of another session whose group took the group's id gets no `SIGKILL`. A new session leader elsewhere costs an empty session one round.
 
-A group that takes the id once the group's `SIGKILL` found no process gets no signal and ends `not_cleaned_up` at the deadline. The tests bring it before the confirming scan and in a later round, in a new session and in another one, and as the child of a marked process.
+A group that takes the id once the group's `SIGKILL` found no process gets no signal and ends `not_cleaned_up` at the deadline: before the confirming scan and in a later round, in a new session and in another one, also when a marked process's child leads a new session with it. Such a child in another session gets `SIGTERM` and `SIGKILL` by its pid and ends `succeeded`.
 
 Synthetic processes of another session cover the marker. A marked one gets `SIGTERM` and, 1 second later, `SIGKILL`, also when the confirming scan finds it first or another group has the deploy's id; a pid taken before either signal gets none. Another run's marker, a longer value or name, session 0 and a zombie cost neither a signal nor time.
 

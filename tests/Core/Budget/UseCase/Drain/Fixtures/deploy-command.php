@@ -241,13 +241,16 @@ if ('fake-members' === $mode) {
     $older = static fn (int $pid, int $start, string $state = 'S'): string => $statLine($pid, $state, 4194305, 4194305, 1, $start);
     $member = ['/4242' => [$older(4242, 300)]];
     // A later process with the deploy's group id, in a session that has the same id or in another one. It comes with the group's SIGKILL, which finds no process, or a second later with the SIGKILL that ends the last process the cleanup knew, because only then is the id surely reused after the group was found empty.
-    $ofTheReusedGroup = static fn (int $session): string => $statLine(4242, 'S', (int) getmypid(), $session, 1, 300);
+    $ofTheReusedGroup = static fn (int $session, int $pid = 4242): string => $statLine($pid, 'S', (int) getmypid(), $session, 1, 300);
+    // A marked process's child that got the freed id as its pid and leads the group under it, in a session of the same id or still in its parent's.
+    $markedChild = static fn (int $session): array => ['/4240' => [$elsewhere(4240), $marked."\0"], '/.on-4240-9/'.getmypid() => [$ofTheReusedGroup($session, (int) getmypid()), $marked."\0"]];
     $detached = match ($arguments[3]) {
         'group-id-reused-at-the-group-kill' => ['/.on-group-9/4242' => [$ofTheReusedGroup((int) getmypid())]],
         'group-id-reused-elsewhere-at-the-group-kill' => ['/.on-group-9/4242' => [$ofTheReusedGroup($anotherSession)]],
         'group-id-reused-in-a-later-round' => ['/4240' => [$outsider(4240)], '/.on-4240-9/4242' => [$ofTheReusedGroup((int) getmypid())]],
         'group-id-reused-elsewhere-in-a-later-round' => ['/4240' => [$outsider(4240)], '/.on-4240-9/4242' => [$ofTheReusedGroup($anotherSession)]],
-        'group-id-reused-by-a-marked-child' => ['/4240' => [$elsewhere(4240), $marked."\0"], '/.on-4240-9/4242' => [$ofTheReusedGroup((int) getmypid()), $marked."\0"]],
+        'group-id-reused-by-a-marked-child' => $markedChild((int) getmypid()),
+        'group-id-reused-elsewhere-by-a-marked-child' => $markedChild($anotherSession),
         'unreadable-in-an-older-session' => [...$member, '/4243' => [$older(4243, 400), null]],
         'empty-in-an-older-session' => [...$member, '/4243' => [$older(4243, 400), '']],
         'unreadable-in-an-older-session-of-a-zombie' => ['/4242' => [$older(4242, 300, 'Z'), ''], '/4243' => [$older(4243, 400), null]],

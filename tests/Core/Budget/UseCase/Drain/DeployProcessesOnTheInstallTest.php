@@ -381,7 +381,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         yield 'a new session of a marked process\'s child' => ['group-id-reused-by-a-marked-child', '4240:15 4240:9'];
     }
 
-    // The group's SIGKILL finds no process (ESRCH) before a new group takes its id, so a cleanup that signals the group again reaches 4242, and one that takes every later process with the id for a stranger ends succeeded, also while a child of a marked process runs.
+    // The group's SIGKILL finds no process (ESRCH) before a new group takes its id, so a cleanup that signals the group again reaches the new one, and one that takes every later process with the id for a stranger ends succeeded, also while a child of a marked process runs.
     #[DataProvider('groupsThatTookTheIdOnceTheGroupWasFoundEmpty')]
     public function testAGroupThatReusesTheIdOfTheEmptyGroupGetsNoSignalAndEndsAsNotCleanedUp(string $group, string $signals): void
     {
@@ -391,6 +391,16 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame($signals, $this->signalsTo($deploy));
         self::assertSame('1', $this->matched('/^group kills (\d+)$/m', $deploy)[1], 'Only the SIGKILL that found the group empty should go to its id.');
         self::assertSame('10000', $this->clockMoved($deploy));
+    }
+
+    public function testAMarkedProcessThatReusesTheIdInAnotherSessionIsStoppedByItsMarkerAndEndsAsSucceeded(): void
+    {
+        $deploy = $this->fakeTable('group-id-reused-elsewhere-by-a-marked-child', '--cleanup-synthetic=4240');
+
+        [$end, $group] = $this->deployed($deploy);
+        self::assertSame(DeployEnd::Succeeded->value, $end);
+        self::assertSame(sprintf('4240:15 4240:9 %1$d:15 %1$d:9', $group), $this->signalsTo($deploy));
+        self::assertSame('1', $this->matched('/^group kills (\d+)$/m', $deploy)[1], 'The marked process should be signaled by its pid, not by its group.');
     }
 
     // The process takes every signal and stays until the mock clock reaches the deadline, so the first scan that finds it gone comes after it.
