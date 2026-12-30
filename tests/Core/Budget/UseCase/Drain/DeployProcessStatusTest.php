@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\UseCase\Drain;
 
 use Intakt\Core\Budget\UseCase\Drain\DeployProcessStatus;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ProcessStatLine;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -79,7 +80,7 @@ final class DeployProcessStatusTest extends TestCase
 
     public function testTheLastFieldOfALineIsReadAsTheThreadCount(): void
     {
-        $line = substr($this->statLine('php', 'Z', 2), 0, -strlen(" 0 4711 0\n"));
+        $line = rtrim(new ProcessStatLine(4242, 'php', 'Z', 77, 78, 2, 4711)->lineWithoutAStartTime());
 
         self::assertFalse(DeployProcessStatus::ofStatLine($line)?->isZombie());
     }
@@ -96,14 +97,14 @@ final class DeployProcessStatusTest extends TestCase
 
     public function testALineWithSessionMinusOneIsOfAProcessBeingReaped(): void
     {
-        self::assertTrue(DeployProcessStatus::ofStatLine("4242 (php) X 0 -1 -1 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 4711 0\n")?->isBeingReaped());
+        self::assertTrue(DeployProcessStatus::ofStatLine(new ProcessStatLine(4242, 'php', 'X', -1, -1, 0, 4711)->line())?->isBeingReaped());
         self::assertFalse(DeployProcessStatus::ofStatLine($this->statLine('php', 'Z', 1))?->isBeingReaped());
     }
 
     public function testAProcessInTheSameSessionWithTheSameStartTimeIsTheSameProcessAlsoInAnotherGroup(): void
     {
-        $found = DeployProcessStatus::ofStatLine("4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4711 0\n");
-        $now = DeployProcessStatus::ofStatLine("4242 (php) S 1 79 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4711 0\n");
+        $found = DeployProcessStatus::ofStatLine($this->statLine('php', 'S', 1));
+        $now = DeployProcessStatus::ofStatLine(new ProcessStatLine(4242, 'php', 'S', 79, 78, 1, 4711)->line());
         self::assertInstanceOf(DeployProcessStatus::class, $found);
         self::assertInstanceOf(DeployProcessStatus::class, $now);
 
@@ -115,9 +116,9 @@ final class DeployProcessStatusTest extends TestCase
      */
     public static function otherProcesses(): iterable
     {
-        yield 'the same start time in another session' => ["4242 (php) S 1 4242 4242 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4711 0\n"];
-        yield 'another start time in the same session' => ["4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4712 0\n"];
-        yield 'no start time in the same session' => ["4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1\n"];
+        yield 'the same start time in another session' => [new ProcessStatLine(4242, 'php', 'S', 4242, 4242, 1, 4711)->line()];
+        yield 'another start time in the same session' => [new ProcessStatLine(4242, 'php', 'S', 77, 78, 1, 4712)->line()];
+        yield 'no start time in the same session' => [new ProcessStatLine(4242, 'php', 'S', 77, 78, 1, 4711)->lineWithoutAStartTime()];
     }
 
     #[DataProvider('otherProcesses')]
@@ -133,6 +134,6 @@ final class DeployProcessStatusTest extends TestCase
 
     private function statLine(string $command, string $state, int $threads): string
     {
-        return sprintf("4242 (%s) %s 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 4711 0\n", $command, $state, $threads);
+        return new ProcessStatLine(4242, $command, $state, 77, 78, $threads, 4711)->line();
     }
 }

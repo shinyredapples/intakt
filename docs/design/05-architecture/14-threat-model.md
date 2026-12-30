@@ -314,6 +314,10 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
   For a round the watcher starts, the task opens with the pull request's title and description (a description too long for the reviewers' ceiling is split around the instruction, and the verdict step reads it all) only when its author is trusted (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
+  A P3 finding that plain code marks as about an unchanged line, because it quotes code of a file the change does not touch, is act only when the change makes that line wrong, else defer.
+
+  The marker is one fixed word pair on the finding's first line inside the fence. Plain code sets it by comparing the file and the quotes of the finding with the diff and the head, so a reviewer cannot just claim it. A finding's text that imitates it can at most turn a P3 into a follow-up.
+
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
 
   Its mark for a P1 or P2 is not applied: plain code (`DecidedFindings::of`) puts every P1 and P2 the verdict step was given on the act list whatever the verdict step marked, and the prompt and the answer schema say so (`VerdictStepPrompt`, `DecidedFinding`).
@@ -329,9 +333,11 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
   Plain code merges linked findings only when the whole group, with the findings that share its lines, stays in one file and within five lines (`OnePerPlace`), so links cannot be chained past that bound.
 
   A merged entry keeps the higher severity and the merged ids, so a steered verdict step cannot drop a finding's id or severity, and cannot fold a defect more than five lines away into another entry. Within that window it can: the entry keeps the first finding's text only.
-- **Before it:** plain code, not a model, drops a finding before the verdict step sees it only when the finding quotes code and none of its quoted code is in the change (`QuotesInChange`); a finding without a quote, or with any quote found in the change, reaches the verdict step. A dropped finding is on no list, whatever its severity.
+- **Before it:** plain code, not a model, drops a finding before the verdict step sees it only when the finding quotes code and none of its quoted code is in the change (`QuotesInChange`), nor, for a P3, in the file it names at the head; a finding without a quote, or with any quote found, reaches the verdict step. A dropped finding is on no list, whatever its severity.
 
-  The risk: a real finding that quotes only code absent from the change (a name the fix still has to add, written without any name the change holds) is dropped and does not reach the Developer.
+  For that P3 lookup plain code reads only the one file the finding names, in the round's checkout and with the bounds of the declaration check: a path outside the checkout, in the git directory, through a link or to anything but a regular file is not read. The file's content goes into no prompt, only the marker does.
+
+  The risk: a real finding that quotes only code absent from the change (a name the fix still has to add, written without any name the change holds) is dropped and does not reach the Developer. A P3 is the exception when the file it names holds a quote at the head: it reaches the verdict step.
 
   Its reason is recorded with the round (`dropped` in `judge_done`), with the changed lines nearest to each quote (`NearestChangedLines`, plain code, at most three short lines per quote), so the drop can be seen and checked. Those lines are code of the change and go into no prompt of Intakt's.
 

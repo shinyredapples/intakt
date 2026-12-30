@@ -1,0 +1,2 @@
+## Symfony AI Agent
+| Agent with tools and tool effect hints | one agent per reviewer role, with read-only repository tools, and one without tools for the Code reviewers' verdict step, which also judges P3 findings marked as about an unchanged line | in progress | T7 (#12), T12 (#17, part #445), #6276, `src/Core/Review/Infrastructure/ReviewerAgent.php`, `src/Core/Review/Infrastructure/VerdictStepAgent.php`, `src/Core/Review/Infrastructure/VerdictStepPrompt.php`, `src/Core/Review/Infrastructure/Repository/` |

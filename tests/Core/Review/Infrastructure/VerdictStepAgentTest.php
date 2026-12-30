@@ -113,6 +113,24 @@ final class VerdictStepAgentTest extends KernelTestCase
         self::assertStringContainsString('needs its own design or tests, or files outside the change', $this->sent[0]);
     }
 
+    public function testOnlyAFindingAboutAnUnchangedLineCarriesTheMarkerInsideTheFence(): void
+    {
+        $unchanged = $this->finding('F2', 'src/B.php');
+
+        $this->ask(new VerdictStepRequest('Add a cart.', [$this->finding('F1', 'src/A.php'), $unchanged], new UuidV7(), new Paths('src/A.php'), [$unchanged]), '{"marks":[{"id":"F1","mark":"act"},{"id":"F2","mark":"defer"}]}');
+
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED findings to judge (fence-[0-9a-f]{16})>>>\\\\nF1 \[P3\] src.*F2 \[P3, unchanged line\] src.*<<<END \1>>>/s', $this->sent[0]);
+    }
+
+    public function testThePromptKeepsAFindingAboutAnUnchangedLineOnlyWhenTheChangeMakesTheLineWrong(): void
+    {
+        $this->decide(['F1' => Severity::P3], '{"marks":[{"id":"F1","mark":"defer"}]}');
+
+        self::assertMatchesRegularExpression('/marked \[P3, unchanged line\] quotes code of a file that the change does not touch\.[^:]+:\\\\n- act: only when the change makes that line wrong[^\\\\]+\\\\n- defer: [^\\\\]+the change does not affect[^\\\\]+unsure[^\\\\]+\\\\n- reject: /', $this->sent[0]);
+        $schema = new ReflectionProperty(DecidedFinding::class, 'mark')->getAttributes(Schema::class)[0]->newInstance();
+        self::assertStringContainsString('A P3 finding marked as about an unchanged line is act only when the change makes that line wrong; it is defer when it is an old defect the change does not affect, and also when you are unsure whether the change makes the line wrong.', (string) $schema->description);
+    }
+
     public function testAMarkOutsideActDeferAndRejectMakesEveryBlockingFindingAct(): void
     {
         $call = $this->decide(['F1' => Severity::P1, 'F2' => Severity::P3], '{"marks":[{"id":"F1","mark":"ignore"},{"id":"F2","mark":"reject"}]}');
