@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -66,21 +65,20 @@ final class BuildSlotsCaseInsensitiveMarkTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         if ($this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
             $this->comparingProjectsWithoutCase();
         }
     }
 
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
-    }
-
     private function connection(): Connection
     {
         return $this->manager()->getConnection();
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
     }
 
     private function comparingProjectsWithoutCase(): void

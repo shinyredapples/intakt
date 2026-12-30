@@ -13,7 +13,6 @@ use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
 use Intakt\Core\Lanes\Domain\HeadLook;
@@ -196,8 +195,7 @@ final class ReviewLaneLostTransactionTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
     }
 

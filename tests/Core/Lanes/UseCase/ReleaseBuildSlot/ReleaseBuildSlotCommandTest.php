@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
@@ -87,9 +86,8 @@ final class ReleaseBuildSlotCommandTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
+        EmptyDatabase::rowsIn(self::getContainer());
         $manager = self::getContainer()->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         $tasks = new LaneTasks($manager);
         $tasks->record('demo', 7);
         $tasks->record('other', 8);

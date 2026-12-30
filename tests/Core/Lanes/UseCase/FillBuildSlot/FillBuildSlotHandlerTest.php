@@ -9,7 +9,6 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
@@ -773,8 +772,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->builds = new QueuedBuilds($this->connection());
     }
 

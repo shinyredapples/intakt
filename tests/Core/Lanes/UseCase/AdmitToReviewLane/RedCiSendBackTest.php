@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\HeldBaseWhen;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\CiRerun;
@@ -740,9 +739,7 @@ final class RedCiSendBackTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        $manager = self::getContainer()->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
         $this->ledger = self::getContainer()->get(Ledger::class);
         $this->result = new FailedJobsResult(self::FAILED_JOBS, null, []);

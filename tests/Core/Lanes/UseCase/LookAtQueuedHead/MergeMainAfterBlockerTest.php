@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Build\Contract\InterruptedMerges;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
@@ -180,8 +179,7 @@ final class MergeMainAfterBlockerTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->notices = [];
         $this->ledger = new InMemoryLedger();
         $this->pushedHere();
