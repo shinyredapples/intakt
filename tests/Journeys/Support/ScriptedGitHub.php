@@ -67,6 +67,11 @@ final readonly class ScriptedGitHub
         return $writes;
     }
 
+    private function unrecorded(string $method, string $address): LogicException
+    {
+        return new LogicException(sprintf('The scripted GitHub has no recorded answer to %s %s.', $method, $address));
+    }
+
     /**
      * @param array<mixed> $answer
      */
@@ -75,7 +80,7 @@ final readonly class ScriptedGitHub
         return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR), ['http_code' => $status, 'response_headers' => ['content-type' => 'application/json']]);
     }
 
-    // Refused by git itself when the branch moved off the commit named, as GitHub refuses the same mutation.
+    // Deleted with the commit it must still be at, because GitHub too refuses to delete a branch that moved.
     /**
      * @param array<mixed> $sent
      *
@@ -248,10 +253,5 @@ final readonly class ScriptedGitHub
     private function remote(): TaskRemote
     {
         return new TaskRemote(TaskInstall::remoteIn($this->folder));
-    }
-
-    private function unrecorded(string $method, string $address): LogicException
-    {
-        return new LogicException(sprintf('The scripted GitHub has no recorded answer to %s %s.', $method, $address));
     }
 }

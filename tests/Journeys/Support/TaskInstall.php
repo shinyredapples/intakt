@@ -106,6 +106,34 @@ final readonly class TaskInstall
         ];
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function recordedTask(): array
+    {
+        return [
+            'number' => self::ISSUE,
+            'title' => self::ISSUE_TITLE,
+            'body' => 'Charge shipping by the weight of the parcel.',
+            'labels' => [['name' => 'intakt']],
+            'user' => ['login' => 'maintainer'],
+            'updated_at' => self::RECORDED_AT,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> ...$items
+     */
+    private function recordItems(array ...$items): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/issues.json', json_encode($items, JSON_THROW_ON_ERROR));
+    }
+
+    private function watcherRecording(): string
+    {
+        return $this->folder.'/pull-requests.json';
+    }
+
     // An App of the journey's own, because Intakt publishes a verdict and lands a pull request only as its configured App.
     /**
      * @return array<string, string>
@@ -120,34 +148,6 @@ final readonly class TaskInstall
             'GITHUB_APP_PRIVATE_KEY' => (string) file_get_contents($this->folder.'/app_key.pem'),
             'GITHUB_APP_PERMISSIONS' => implode(',', array_map(static fn (string $name, string $level): string => $name.':'.$level, array_keys($permissions), $permissions)),
             'GITHUB_APP_REPOSITORIES' => ScriptedGitHub::REPOSITORY,
-        ];
-    }
-
-    private function watcherRecording(): string
-    {
-        return $this->folder.'/pull-requests.json';
-    }
-
-    /**
-     * @param array<string, mixed> ...$items
-     */
-    private function recordItems(array ...$items): void
-    {
-        new Filesystem()->dumpFile($this->folder.'/issues.json', json_encode($items, JSON_THROW_ON_ERROR));
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function recordedTask(): array
-    {
-        return [
-            'number' => self::ISSUE,
-            'title' => self::ISSUE_TITLE,
-            'body' => 'Charge shipping by the weight of the parcel.',
-            'labels' => [['name' => 'intakt']],
-            'user' => ['login' => 'maintainer'],
-            'updated_at' => self::RECORDED_AT,
         ];
     }
 }

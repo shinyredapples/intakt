@@ -58,7 +58,7 @@ final class ScriptedGitHubTest extends TestCase
         new Filesystem()->remove($this->install->folder.'/opened-pull-requests.jsonl');
 
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('no recorded answer to GET '.self::PULL_REQUEST);
+        $this->expectExceptionMessageMatches('#no recorded answer to GET '.self::PULL_REQUEST.'#');
 
         $this->asked('GET', self::PULL_REQUEST);
     }
@@ -149,7 +149,7 @@ final class ScriptedGitHubTest extends TestCase
             $this->asked('POST', '/graphql', $this->deletionAt(str_repeat('a', 40)));
             self::fail('the moved branch was deleted');
         } catch (ProcessFailedException) {
-            self::assertSame($this->head, $this->asked('GET', self::REPOSITORY.'/branches/intakt/issue-7')['commit']['sha'] ?? null);
+            self::assertSame(['sha' => $this->head], $this->asked('GET', self::REPOSITORY.'/branches/intakt/issue-7')['commit']);
         }
     }
 

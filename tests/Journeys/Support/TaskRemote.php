@@ -16,7 +16,7 @@ final readonly class TaskRemote
     public const string TITLE = 'feat(shop): charge shipping by weight';
     public const int PULL_REQUEST = 8;
     private const string PULL_REQUEST_HEAD = 'refs/pull/'.self::PULL_REQUEST.'/head';
-    private const string SAMPLE =__DIR__.'/../../../fixtures/sample-repository';
+    private const string SAMPLE = __DIR__.'/../../../fixtures/sample-repository';
     // Because a machine's own git settings (commit signing, hooks) must not reach the repositories a journey makes.
     private const array GIT_ENVIRONMENT = ['GIT_CONFIG_GLOBAL' => '/dev/null', 'GIT_CONFIG_NOSYSTEM' => '1'];
     private const array IDENTITY = ['-c', 'user.name=Builder', '-c', 'user.email=builder@example.com'];
@@ -72,7 +72,7 @@ final readonly class TaskRemote
         return $this->lines('rev-parse', '--verify', self::PULL_REQUEST_HEAD)[0];
     }
 
-    // As GitHub tells it: a pull request is merged once its base holds its head, whoever pushed it there.
+    // Asked of main alone, because GitHub calls a pull request merged once its base holds its head, whoever pushed it there.
     public function holdsPullRequestOnMain(): bool
     {
         return [] !== $this->lines('for-each-ref', '--contains='.$this->pullRequestHead(), 'refs/heads/main');
