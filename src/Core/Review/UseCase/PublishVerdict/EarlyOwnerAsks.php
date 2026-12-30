@@ -82,7 +82,7 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
 
         $decisions = $this->readings->at($listed);
 
-        // Not asked about a head the owner already decided, because an approval given before any question covers that head alone, nor about one that already has its request at the end, because one answer is enough.
+        // Not once the owner decided on the head or has its request at the end, because one answer to a head is enough.
         if ([] === $decisions || $this->heads->isOwnerInvolvedAt($listed)) {
             return;
         }

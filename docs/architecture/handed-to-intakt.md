@@ -112,7 +112,7 @@ A question lists its protected paths or the policy's findings. The request at th
 
 `DecisionReadings` leaves unread, and asks nothing about, a head whose newest main the mirror lacks, a head with a tag lookup that failed, and landing's own merge of main during its turn. The watcher reads the first two again after ten minutes (`UnreadHeads`), because one reading can take 30 seconds of lookups. The publication of an approved head does not wait.
 
-A send-back of a head Intakt never read stops every older approval from carrying, because nobody knows what that head showed. An approval carries only from the head the question named and from heads first read after the question.
+A send-back of a head Intakt never read stops every older approval from carrying, because nobody knows what that head showed.
 
 Then follow `Intakt could not read which paths this head changes, so it counts as protected.` for an unreadable answer (git's reason is not posted, as it may name folders of the host) and `Protected paths:` with `- <code>path</code>` for every path.
 

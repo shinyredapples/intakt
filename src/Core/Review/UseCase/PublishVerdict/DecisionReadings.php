@@ -59,7 +59,7 @@ final readonly class DecisionReadings
         }
 
         [$change, $head] = [new ChangeId($listed->change), new CommitId($listed->head)];
-        // Never the merge of main a landing turn made, because the owner answers on the head it was made of, and a question's comment would end the landing as an edit. A merge that turn left unlanded is a head like any other.
+        // Never the merge of main a landing turn made, because the owner answers on the head it was made of, and a question's comment would end the landing as an edit.
         if (!$this->landing->of($listed->project)->reviewedHeadOf($change, $head)->equals($head)) {
             return [];
         }

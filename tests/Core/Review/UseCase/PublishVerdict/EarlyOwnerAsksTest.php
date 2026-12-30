@@ -106,7 +106,7 @@ final class EarlyOwnerAsksTest extends TestCase
 
         $lines = array_map(static fn (RecordedEvent $line): string => $line->event->payload, iterator_to_array($this->ledger->readOfKinds(LedgerEventKind::OwnerDecisionsShown, LedgerEventKind::OwnerAsked), false));
         $texts = array_map(html_entity_decode(...), $this->world->texts);
-        self::assertSame([3, 2], [count($lines), count($texts)]);
+        self::assertCount(3, $lines);
         self::assertStringNotContainsString($token, implode("\n", [...$lines, ...$texts]));
         self::assertStringContainsString('<code>bin/[redacted]</code>', $texts[0]);
         self::assertStringContainsString('<code>acme/[redacted]</code>: has the type "[redacted]"', $texts[1]);

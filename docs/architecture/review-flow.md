@@ -1070,7 +1070,7 @@ The success path is unchanged: the `judge` transition queues `PublishVerdict` (`
 
 **Retrying an unpublished verdict** (issue #5351, part 1 of #5193). The same listener also calls `ReviewRound::armPublicationRetry()` in the judging transaction, so the round stores `publication_retry_at` (the clock plus 5 minutes) and `publication_retries` (0) with its judgement; migration `Version20261220110000` adds both columns, and a round judged before it has no deadline and reads as due.
 
-Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label, the [early owner question](handed-to-intakt.md#intakts-review-counts) and the three hand-over recoveries, so one failure stops none of the others).
+Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label, the early owner question and the three hand-over recoveries, so one failure stops none of the others).
 
 `RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` without a recorded request to the owner is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until that request is recorded or a later round of the head is marked stale ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
@@ -1400,8 +1400,7 @@ Neither an ask nor a decision on the listed head (a head not ready for the owner
 
 Once the head's standing decision is an approval, given before or after the ask or without one, it is `Approved`, like any approval, unless a newer send-back is the newest answer on a decision the head shows; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
 
-A decision without an ask, and a question about a decision the head shows, count only once a review of that head is published as `pending`, so a replacement head never uses the review of the head before. Only the request at the end proves that review by itself.
-
+A decision without an ask, and a question about a decision the head shows, count only once a review of that head is published as `pending`, so a replacement head never uses the review of the head before.
 A later review that ended without a judgment (it failed for good or passed its wait ceiling, `UnjudgedRounds::endedUnjudged()`) no longer keeps an asked or answered head in review. The newest decided round of the listed head then gives the status, open owner findings and red CI included, when it was published as `pending` (`ReviewRounds::judgedPublicationAt()`).
 
 The head stays `InReview` while any later round of the change can still be judged, when it was neither asked about nor answered, and when that round was published as `success` or `failure`, the published withdrawal of the review the owner was asked about included. `ofRound()` still takes the newest round's id.
