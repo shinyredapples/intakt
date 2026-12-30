@@ -3582,7 +3582,9 @@ From round two on, a new finding that is P1 or P2 is lowered to P3 before the re
 
 A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's.
 
-When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again. In the same way, a finding that was closed when the round started can be named by all its reviewers, even when the other round opens it again between them.
+When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again.
+
+In the same way, a finding that was closed when the round started can be named by all its reviewers, even when the other round opens it again between them.
 
 When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
 

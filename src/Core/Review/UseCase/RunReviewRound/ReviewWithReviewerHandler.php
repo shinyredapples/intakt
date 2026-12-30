@@ -238,9 +238,8 @@ final readonly class ReviewWithReviewerHandler
     {
         $round = $reviewer->round();
         $recorded = $this->rounds->recordedFindingsBefore($round);
-        $openInRound = $this->rounds->openFindingsOf($round);
-        $open = $this->onTheLane($lane, $openInRound);
-        $closed = $this->onTheLane($lane, $this->closedOf($round, $recorded, $openInRound));
+        $open = $this->onTheLane($lane, $this->rounds->openFindingsOf($round));
+        $closed = $this->onTheLane($lane, $this->rounds->closedFindingsOf($round));
         // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
         [$scoped, $backInScope] = $this->scopedOf($round, $recorded);
@@ -259,21 +258,6 @@ final readonly class ReviewWithReviewerHandler
     private function onTheLane(ReviewLane $lane, array $findings): array
     {
         return ReviewLane::Docs === $lane ? array_values(array_filter($findings, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $findings;
-    }
-
-    // Closed as of the round's start, because an overlapping round may open a finding again between two reviewers of this one, and both must be able to name it. A finding open in the ledger now counts only when an earlier round started with it open: without that, the overlapping round may have recorded it first, after this round started.
-    /**
-     * @param list<TrackedFinding> $recorded
-     * @param list<Finding>        $open
-     *
-     * @return list<Finding>
-     */
-    private function closedOf(ReviewRound $round, array $recorded, array $open): array
-    {
-        $openEarlier = $this->rounds->findingsOpenInRoundsBefore($round);
-        $closed = array_filter(array_map(static fn (TrackedFinding $tracked): ?Finding => $tracked->isOpen() ? $openEarlier[$tracked->id] ?? null : $tracked->latest->withId($tracked->id), $recorded));
-
-        return array_values(array_udiff($closed, $open, static fn (Finding $one, Finding $other): int => $one->id <=> $other->id));
     }
 
     // Judged on the round's whole diff on every lane, because the docs lane's part lacks the code that would add the caller; the earlier rounds' task and diff too, so whether the scope lowered a claim is read from the rounds already stored rather than stored again.

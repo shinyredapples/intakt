@@ -369,28 +369,19 @@ final readonly class ReviewRounds
     }
 
     /**
+     * @return list<Finding>
+     */
+    public function closedFindingsOf(ReviewRound $round): array
+    {
+        return $this->findings->closedFor($round);
+    }
+
+    /**
      * @return list<TrackedFinding>
      */
     public function recordedFindingsBefore(ReviewRound $round): array
     {
         return $this->findings->recordedBefore($round);
-    }
-
-    // By id, each as the newest of those rounds started with it. All of them were in the ledger before this round started, because a round takes its open findings and its number in one step.
-    /**
-     * @return array<string, Finding>
-     */
-    public function findingsOpenInRoundsBefore(ReviewRound $round): array
-    {
-        $open = [];
-
-        foreach ($this->ofChange($round) as $earlier) {
-            if ($earlier->number() < $round->number()) {
-                $open = [...$open, ...array_column($this->openFindingsOf($earlier), null, 'id')];
-            }
-        }
-
-        return $open;
     }
 
     // The task and the whole diff each stored round of the change before this one reviewed, by its number, so the scope a round applied can be worked out again without storing it; the first of a number, as ofChange() orders them.
