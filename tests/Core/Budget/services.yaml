@@ -3,3 +3,7 @@ services:
     test.intakt.start_guard:
         alias: Intakt\Core\Budget\Contract\StartGuard
         public: true
+    # Public under a test name, because a test of the whole deploy command replaces it with one that reads an empty process table.
+    test.intakt.deploy_group_cleanup:
+        alias: Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup
+        public: true

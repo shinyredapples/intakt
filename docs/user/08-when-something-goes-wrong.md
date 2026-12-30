@@ -86,25 +86,25 @@ You updated Intakt last night. This morning no review starts, and a red banner s
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with this reason.
-- **Why:** the round did not end within its upper wait. Usually no background worker was running.
+- **Why:** the round outlasted its upper wait. Usually no background worker was running.
   Rarely, its verdict step failed and was parked behind over 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
 ## The cost reads "unknown"
 
 - **What you see:** "Cost: unknown, no price for" and a model name.
-- **Why:** you set no price for that model.
+- **Why:** that model has no price.
 - **What to do:** add it under `budget.prices` ([chapter 7](07-keys-providers-and-costs.md#reading-the-cost)).
 
 ## A finding you expected is not on the list
 
-- **What you see:** a problem a reviewer mentioned is not under To fix.
-- **Why:** it quoted code outside the change, called a declared name, file or test missing, or the owl dropped a P3.
-- **What to do:** look for its card: **Quote not found in the code**, **Refuted by the head's code** or **Dropped**.
+- **What you see:** a reported problem is not under To fix.
+- **Why:** its quoted code was not in the change (for a P3, nor the file it names), it called a declared name, file or test missing, or the owl dropped a P3.
+- **What to do:** find its card: **Quote not found in the code**, **Refuted by the head's code** or **Dropped**.
 
 ## Your agent cannot start a review
 
-- **What you see:** an MCP error when your agent calls `start_review`.
+- **What you see:** an MCP error from `start_review`.
 - **Why:** the token is missing or wrong, or writes are off.
 - **What to do:** on the demo, export `INTAKT_MCP_TOKEN` again ([chapter 5](05-let-your-agent-drive.md)). On your own install, set `MCP_OWNER_ACCESS=mcp_tool_write` and `MCP_OWNER_TOKEN` in `.env.local`.
 

@@ -33,6 +33,11 @@ final readonly class VerdictStepPrompt
         - defer: the finding is real but needs its own design or tests, or files outside the change; it becomes a follow-up. Never defer a small local edit in a file the change already touches.
         - reject: the finding is wrong, a matter of taste, or against a non-goal of the task.
 
+        A finding whose first line is marked [P3, unchanged line] quotes code of a file that the change does not touch. For it, these rules replace the ones above and the one for an unsure P3 below:
+        - act: only when the change makes that line wrong, for example because the change alters what the line calls, reads or describes. The finding must say what in the change does so.
+        - defer: the finding is real but the defect was there before and the change does not affect it, or you are unsure whether the change makes the line wrong; it becomes a follow-up, also when the fix would be a small local edit.
+        - reject: the finding is wrong, a matter of taste, or against a non-goal of the task.
+
         Mark every finding you were given, once, with exactly the id you were given, and mark no other id. When unsure about a P3 finding, choose act. When you doubt a P1 or P2 finding, mark it defer or reject and say why in note: it stays on the act list either way.
 
         Two findings have the same cause when they report one change in the same file and the same part of the diff (for example the same comparison flagged by two reviewers). Give the later of them same_cause_as with the id of the earlier one; give every other finding same_cause_as null. A finding is never its own cause.
@@ -51,7 +56,7 @@ final readonly class VerdictStepPrompt
             $this->assembly->system(self::INSTRUCTIONS),
             $this->assembly->user('The task of the change:', $this->fence->wrap(UntrustedSource::Task, $request->task)),
             $this->assembly->user('The files the change touches:', $this->fence->wrap(UntrustedSource::ChangedFiles, $this->fileListOf($request->changedFiles))),
-            $this->assembly->user('The findings to judge:', $this->fence->wrap(UntrustedSource::FindingsToJudge, $this->listOf($request->findings))),
+            $this->assembly->user('The findings to judge:', $this->fence->wrap(UntrustedSource::FindingsToJudge, $this->listOf($request))),
         );
     }
 
@@ -68,22 +73,21 @@ final readonly class VerdictStepPrompt
         ));
     }
 
-    /**
-     * @param list<Finding> $findings
-     */
-    private function listOf(array $findings): string
+    // The marker stands on the line plain code writes, before the finding's own text, because only plain code knows where the quotes were found.
+    private function listOf(VerdictStepRequest $request): string
     {
         return implode("\n\n", array_map(
             static fn (Finding $finding): string => sprintf(
-                "%s [%s] %s:%s\nrequirement: %s\n%s",
+                "%s [%s%s] %s:%s\nrequirement: %s\n%s",
                 $finding->id,
                 $finding->severity->value,
+                in_array($finding, $request->aboutUnchangedLines, true) ? ', unchanged line' : '',
                 $finding->file ?? '-',
                 $finding->line ?? '-',
                 $finding->requirement ?? '-',
                 $finding->text,
             ),
-            $findings,
+            $request->findings,
         ));
     }
 }

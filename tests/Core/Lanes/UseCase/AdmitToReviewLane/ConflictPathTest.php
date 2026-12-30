@@ -261,7 +261,7 @@ final class ConflictPathTest extends KernelTestCase
         $this->conflicting = [$this->head('1')];
         $this->builtIssue = null;
         $this->duringComparison = function (): void {
-            $this->conflictReadFailure = new ForgeReadFailed('GitHub holds pull request #7 on another head than the one asked about, so whether it conflicts with its base is not known.');
+            $this->conflictReadFailure = new ForgeReadFailed('GitHub holds pull request #7 on another head than the one asked about, so this read says nothing about that one.');
         };
 
         $this->admit(1);

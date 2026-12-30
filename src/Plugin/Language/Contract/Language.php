@@ -14,6 +14,10 @@ interface Language
      */
     public function dependencyFiles(): array;
 
+    // One decision about the head's files against those of every merge base, asked together so that the lookups it needs share one limit. The bases are read one by one, and none after the first comparison that could not be made.
+    /**
+     * @param iterable<DependencyFiles> $bases
+     */
     #[NoDiscard]
-    public function decideDependencies(DependencyFiles $old, DependencyFiles $new): DependencyDecision;
+    public function decideDependencies(iterable $bases, DependencyFiles $new): DependencyDecision;
 }

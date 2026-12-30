@@ -112,7 +112,7 @@ Decided in #5984: the login never enters the container the model's commands run 
 - **A build that changes its vendor** (#6239): each session is a job with a proxy of its own, which gets the login of that session's account alone. So no command of either session can read either login (`CodexBuildOnSqliteTest`). What the stopped session said then reaches the other vendor's model, redacted and fenced as above.
   - Plain code picks the next account and its model (#6242): the project's tier map says which vendors fit and on which model, and the ranking orders their accounts by the usage readings and pauses Intakt stored. No model output names either, so a steered session cannot move its task to a weaker model.
   - The task records each change of vendor in its build job's ledger row (#6240). The orchestrator writes it from the models it started the sessions with: provider, model name and tier, with no account name, login or word of a session. So a session cannot forge or hide the change.
-- **Not proven for Codex:** a session with the real vendor, and that this one request is enough for it. The tests use a made-up login and local stand-ins for the CLI and the vendor; the pinned CLI itself ran only against a local stand-in, without a login.
+- **Not proven for Codex:** a session with the real vendor, and that this one request is enough for it. The tests use a made-up login and local stand-ins for the CLI and the vendor; the CLI itself (Codex 0.179.0) ran only against a local stand-in, without a login.
 
 The points below were written for Claude Code; where they name its host or requests, those above hold for Codex.
 - **Where it is:** `RunBuildJob` hands it to the job's egress proxy container, which runs nothing of the model. The gateway there (`docker/egress-proxy/login-gateway.mjs`) signs the CLI's requests in and sends them over TLS to `api.anthropic.com` alone. The CLI gets the gateway's address and a random pass that ends with the job.
@@ -254,7 +254,7 @@ The rule is the build job's: the commands the model runs cannot read the login o
 - **Claude Code:** closed with [the build's gateway](#the-login-of-a-build). `ReviewJob` hands the login to the job's proxy container, and the CLI gets the gateway's address and a pass that ends with the job. The model has no command that could send a request with it.
 - **Codex:** not closed by a boundary. The CLI needs its `auth.json`, which holds the refresh token too, so the login is in the job, readable by the CLI's user. A review job does not use the gateway that signs in a [Codex build](#the-login-of-a-build).
 - **What keeps a Codex model from it:** the CLI's shell and every tool that shows a file are switched off, and its two MCP servers, the diff reader and the probe tool, take no path to read. A CLI that ignored a switch, or a new tool that is on by default, would open it.
-- **`apply_patch`** is one the pinned Codex still offers. It opens the file a patch names, refuses every change in a review job and returns no content. Its error tells whether a whole line the model guessed is in the file, and a token is too long to guess.
+- **`apply_patch`** is one Codex 0.179.0 still offers. It opens the file a patch names, refuses every change in a review job and returns no content. Its error tells whether a whole line the model guessed is in the file, and a token is too long to guess.
 - **Probes:** a probe runs in Intakt's sandbox and not in the job. The sandbox gets no variable that holds a login, sees no other process and has the install's folder covered.
 - **If a login leaks in the job:** it can leave only to the job's one vendor host or in what the job hands back, where its value is redacted. The owner can revoke it.
 - **Not proven:** a review signed in with a real login. Nothing in the code holds a review job back, so the [owner's check](../../architecture/job-containers.md#the-owners-check) comes before an install that reviews in jobs takes this version, and so does the question of the vendor's terms. A gateway that does not work fails the review; it never falls back to a login in the job.
@@ -322,6 +322,10 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
   For a round the watcher starts, the task opens with the pull request's title and description (a description too long for the reviewers' ceiling is split around the instruction, and the verdict step reads it all) only when its author is trusted (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
+  A P3 finding that plain code marks as about an unchanged line, because it quotes code of a file the change does not touch, is act only when the change makes that line wrong, else defer.
+
+  The marker is one fixed word pair on the finding's first line inside the fence. Plain code sets it by comparing the file and the quotes of the finding with the diff and the head, so a reviewer cannot just claim it. A finding's text that imitates it can at most turn a P3 into a follow-up.
+
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
 
   Its mark for a P1 or P2 is not applied: plain code (`DecidedFindings::of`) puts every P1 and P2 the verdict step was given on the act list whatever the verdict step marked, and the prompt and the answer schema say so (`VerdictStepPrompt`, `DecidedFinding`).
@@ -337,9 +341,11 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
   Plain code merges linked findings only when the whole group, with the findings that share its lines, stays in one file and within five lines (`OnePerPlace`), so links cannot be chained past that bound.
 
   A merged entry keeps the higher severity and the merged ids, so a steered verdict step cannot drop a finding's id or severity, and cannot fold a defect more than five lines away into another entry. Within that window it can: the entry keeps the first finding's text only.
-- **Before it:** plain code, not a model, drops a finding before the verdict step sees it only when the finding quotes code and none of its quoted code is in the change (`QuotesInChange`); a finding without a quote, or with any quote found in the change, reaches the verdict step. A dropped finding is on no list, whatever its severity.
+- **Before it:** plain code, not a model, drops a finding before the verdict step sees it only when the finding quotes code and none of its quoted code is in the change (`QuotesInChange`), nor, for a P3, in the file it names at the head; a finding without a quote, or with any quote found, reaches the verdict step. A dropped finding is on no list, whatever its severity.
 
-  The risk: a real finding that quotes only code absent from the change (a name the fix still has to add, written without any name the change holds) is dropped and does not reach the Developer.
+  For that P3 lookup plain code reads only the one file the finding names, in the round's checkout and with the bounds of the declaration check: a path outside the checkout, in the git directory, through a link or to anything but a regular file is not read. The file's content goes into no prompt, only the marker does.
+
+  The risk: a real finding that quotes only code absent from the change (a name the fix still has to add, written without any name the change holds) is dropped and does not reach the Developer. A P3 is the exception when the file it names holds a quote at the head: it reaches the verdict step.
 
   Its reason is recorded with the round (`dropped` in `judge_done`), with the changed lines nearest to each quote (`NearestChangedLines`, plain code, at most three short lines per quote), so the drop can be seen and checked. Those lines are code of the change and go into no prompt of Intakt's.
 

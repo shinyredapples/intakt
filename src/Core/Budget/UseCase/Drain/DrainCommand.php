@@ -13,25 +13,40 @@ use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
+use Intakt\Core\Platform\Contract\ReportableFailure;
 use RuntimeException;
-use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:drain', description: 'Drain the whole install until a time: free build slots take no task and no approved head merges, while running builds finish and reviews go on')]
+#[AsCommand(name: 'intakt:drain', description: 'Drain the whole install until a time, or for a deploy with --wait: free build slots take no task and no approved head merges, while running builds finish and reviews go on', usages: ['"+2 hours"', '--wait -- <command>'])]
 final readonly class DrainCommand
 {
     public function __construct(
         private DeployReviewAdmissionMark $admission,
         private OwnerHoldEnd $ends,
         private DeployOwnership $deploys,
+        private DrainedDeploy $deploy,
     ) {
     }
 
-    // The end is required, because every owner control carries an expiry; undrain ends it early.
-    public function __invoke(SymfonyStyle $io, #[Argument('When the drain ends by itself: a UTC time such as 2026-12-09T08:00, or a span from now such as "+2 hours"')] string $until): int
+    public function __invoke(SymfonyStyle $io, InputInterface $typed, #[MapInput] DrainInput $input): int
+    {
+        try {
+            return $input->wait
+                ? $this->deploy->run($input->commandAfterTheSeparator($typed), $io)
+                : $this->drainUntil($input->manualEnd(), $io);
+        } catch (ReportableFailure $refused) {
+            $io->error(OutputFormatter::escape($refused->getMessage()));
+
+            return Command::FAILURE;
+        }
+    }
+
+    private function drainUntil(string $until, SymfonyStyle $io): int
     {
         try {
             $end = $this->ends->read(SharedHold::Drain, $until);

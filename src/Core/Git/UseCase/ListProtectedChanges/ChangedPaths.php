@@ -90,6 +90,16 @@ final readonly class ChangedPaths
         }
     }
 
+    // False for a commit the repository lacks too, because git then exits with an error.
+    /**
+     * @throws ChangeNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function isHeldBy(string $repository, string $main, string $commit): bool
+    {
+        return $this->run($repository, ['merge-base', '--is-ancestor', $commit, $main])->isSuccessful();
+    }
+
     /**
      * @return list<ChangedPath>
      *
