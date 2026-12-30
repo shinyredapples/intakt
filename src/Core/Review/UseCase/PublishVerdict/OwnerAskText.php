@@ -30,15 +30,15 @@ final readonly class OwnerAskText
     private const string MARKUP = '/[&<>"\'`\\\\*_#\[\]~|!()]/';
 
     // With what the policy found when Intakt could read the dependency change, also beside protected paths, because one approval of the head answers both.
-    public function of(CommitId $head, ProtectedChanges $changes, OutcomeCause $cause, ?ShownDecision $dependencies = null): CommentBodies
+    public function of(CommitId $head, ProtectedChanges $changes, ?ShownDecision $dependencies): CommentBodies
     {
-        $lines = [sprintf(self::HEADING, $head->hash), '', match ($cause) {
-            OutcomeCause::DependencyBot => self::BOT,
-            OutcomeCause::DependencyChange => $dependencies instanceof ShownDecision ? self::DEPENDENCY : self::DEPENDENCY_UNREAD,
-            default => self::PROTECTED,
+        $lines = [sprintf(self::HEADING, $head->hash), '', match (true) {
+            $changes->touchesProtectedPaths() => self::PROTECTED,
+            $dependencies instanceof ShownDecision => self::DEPENDENCY,
+            default => self::DEPENDENCY_UNREAD,
         }];
 
-        if ($dependencies instanceof ShownDecision && OutcomeCause::DependencyChange !== $cause) {
+        if ($dependencies instanceof ShownDecision && $changes->touchesProtectedPaths()) {
             $lines = [...$lines, '', self::DEPENDENCY_TOO];
         }
 
@@ -53,6 +53,12 @@ final readonly class OwnerAskText
         ]);
     }
 
+    // Without what the head shows, because a dependency bot's one approval is asked for whatever that is.
+    public function ofDependencyBot(CommitId $head): CommentBodies
+    {
+        return new CommentBodies(implode("\n", [sprintf(self::HEADING, $head->hash), '', self::BOT]));
+    }
+
     // Apart from the request at the end, because a question names one decision and carries to later heads.
     public function question(CommitId $head, ShownDecision $decision): CommentBodies
     {
@@ -62,6 +68,11 @@ final readonly class OwnerAskText
         $entries = $isDependency ? array_map($this->findingLineOf(...), $decision->findings) : array_map($this->pathLineOf(...), [...$decision->paths]);
 
         return $this->listing($head, $lines, $this->under($isDependency ? self::FOUND : self::LISTED, $entries));
+    }
+
+    private function pathLineOf(string $path): string
+    {
+        return '- '.$this->spelled($path);
     }
 
     // In one piece with the first entry, so no part ends on a heading.
@@ -75,9 +86,10 @@ final readonly class OwnerAskText
         return [] === $entries ? [] : ["\n".$heading."\n".$entries[0], ...array_slice($entries, 1)];
     }
 
-    private function pathLineOf(string $path): string
+    // The whole reason, because the owner approves by it. It never holds a failed lookup's or git's own message: a head with one shows no decision.
+    private function findingLineOf(DependencyFinding $finding): string
     {
-        return '- '.$this->spelled($path);
+        return '- '.$this->spelled($finding->subject).': '.$this->escaped($finding->reason);
     }
 
     /**
@@ -106,12 +118,6 @@ final readonly class OwnerAskText
         }
 
         return new CommentBodies(...[...$parts, $part]);
-    }
-
-    // Only up to the first colon of the reason, because what follows it is a tool's own message, which may name folders of the machine Intakt runs on.
-    private function findingLineOf(DependencyFinding $finding): string
-    {
-        return '- '.$this->spelled($finding->subject).': '.$this->escaped(explode(': ', $finding->reason, 2)[0]);
     }
 
     private function spelled(string $name): string

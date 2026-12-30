@@ -91,6 +91,18 @@ final class EarlyOwnerAsksTest extends TestCase
         self::assertStringContainsString('- <code>acme/tool</code>: is not from a trusted vendor', $dependency);
     }
 
+    // Because the type and the key are the pull request's own words, and the owner would approve a shortened reason unseen.
+    #[TestWith(['has the package type "a: b", which is not allowed', 'has the package type &#34;a: b&#34;, which is not allowed'])]
+    #[TestWith(['has the key "a: <!--", which the policy does not judge', 'has the key &#34;a: &#60;&#33;--&#34;, which the policy does not judge'])]
+    public function testAReasonThatHoldsAColonIsShownWholeAndEscaped(string $reason, string $shown): void
+    {
+        $this->world->reason = $reason;
+
+        $this->passAt(self::HEAD_A);
+
+        self::assertStringEndsWith('- <code>acme/tool</code>: '.$shown, $this->world->texts[1]);
+    }
+
     public function testAnAuthorTheForgeDoesNotNameRepeatsNoReadingOfTheHead(): void
     {
         $this->world->namesTheAuthor = false;

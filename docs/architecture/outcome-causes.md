@@ -4,7 +4,9 @@ Issues #4434 and #4435, parts 1 and 2 of #1571. Every outcome that is not a merg
 
 ## The cause
 
-`Build/Contract/OutcomeCause` is a backed enum: `no_progress`, `ceiling`, `failed_checks`, `conflict`, `question`, `review_cycles`, `review_budget`, `split_tier`, `blocker_merge`, `protected_paths`, and `dependency_bot` (an `owner_asked` row of a bot's head). A build-step cause is written as the `cause` key of a `build_step_ended` row, through `UseCase/BuildTask/EndedStep::$cause` and `BuildRun::stepPayload()`; the others are the `cause` key of a `task_needs_person`, `owner_asked`, `review_cycles_handed_over` or `task_handed_over` row. The key is absent from a row with no cause, and `stop_cause` keeps its meaning beside it. The owner ask also uses `dependency_change`.
+`Build/Contract/OutcomeCause` is a backed enum: `no_progress`, `ceiling`, `failed_checks`, `conflict`, `question`, `review_cycles`, `review_budget`, `split_tier`, `blocker_merge`, `protected_paths`, and `dependency_bot` (an `owner_asked` row of a bot's head). A build-step cause is written as the `cause` key of a `build_step_ended` row, through `UseCase/BuildTask/EndedStep::$cause` and `BuildRun::stepPayload()`; the others are the `cause` key of a `task_needs_person`, `owner_asked`, `review_cycles_handed_over` or `task_handed_over` row. The key is absent from a row with no cause, and `stop_cause` keeps its meaning beside it.
+
+The owner ask also uses `dependency_change`.
 
 ## Producers
 
