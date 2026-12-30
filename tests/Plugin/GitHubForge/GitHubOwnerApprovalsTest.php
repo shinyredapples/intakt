@@ -10,6 +10,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\GitHubForge\Domain\OwnerSendBack;
@@ -24,6 +25,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -32,6 +34,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(GitHubHeadPushes::class)]
 #[UsesClass(GitHubCommentEdits::class)]
 #[UsesClass(GitHubIssueComments::class)]
+#[UsesClass(NewestOwnerDecision::class)]
 #[UsesClass(OwnerHeadDecision::class)]
 #[UsesClass(OwnerSendBack::class)]
 #[UsesClass(PullRequestAddress::class)]
@@ -296,6 +299,106 @@ final class GitHubOwnerApprovalsTest extends TestCase
         yield 'a push at a time that is no moment' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = [$pull->push(self::HEAD, 'yesterday')]; }];
     }
 
+    public function testWordsOnHeadsTheBranchMovedPastAreReadTogetherEachForItsOwnHead(): void
+    {
+        $this->movedTo('4444444444444444444444444444444444444444');
+        $this->pull->pushes[] = $this->pull->push(self::OTHER, '2026-11-25T07:00:00Z');
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T11:00:00Z');
+        $this->pull->commented(self::OWNER, 'changes '.self::OTHER.' Stop.', '2026-11-25T11:10:00Z');
+
+        self::assertSame([self::HEAD => 'approval 11:00:00 ', self::OTHER => 'changes 11:10:00 Stop.'], array_map($this->said(...), $this->onEarlier(self::HEAD, self::OTHER)));
+        self::assertSame(['comments', 'reviews', 'pull', 'pushes', 'edits'], $this->pull->read);
+    }
+
+    /**
+     * @param Closure(RecordedOwnerDecisions): void $given
+     */
+    #[DataProvider('approvalsOfAnEarlierHeadThatDoNotCount')]
+    public function testAnApproveCommentOnAnEarlierHeadCountsOnlyAfterItsLastPushButIsStillShown(Closure $given): void
+    {
+        $this->movedTo(self::OTHER);
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T11:00:00Z');
+        $given($this->pull);
+
+        $newest = $this->onEarlier(self::HEAD)[self::HEAD];
+
+        self::assertSame([null, ['11:00:00']], [$newest->decision, $this->shownIn($newest)]);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(RecordedOwnerDecisions): void}>
+     */
+    public static function approvalsOfAnEarlierHeadThatDoNotCount(): iterable
+    {
+        yield 'the branch was on the head again since' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = [$pull->push(self::HEAD, '2026-11-25T11:00:00Z'), ...$pull->pushes]; }];
+        yield 'the push is not on the page GitHub answers' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = [$pull->push(self::OTHER, '2026-11-25T10:00:00Z')]; }];
+        yield 'the fork was deleted' => [static function (RecordedOwnerDecisions $pull): void { $pull->source['repo'] = null; }];
+        yield 'the fork is hidden from the App' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['pushes'] = 404; }];
+    }
+
+    /**
+     * @param Closure(RecordedOwnerDecisions): void $left
+     * @param list<string>                         $shown
+     */
+    #[DataProvider('whatIsLeftOfAnApproval')]
+    public function testAnEarlierHeadShowsEveryApprovalThatWasNotWithdrawn(Closure $left, array $shown): void
+    {
+        $this->movedTo(self::OTHER);
+        $left($this->pull);
+
+        self::assertSame($shown, $this->shownIn($this->onEarlier(self::HEAD)[self::HEAD]));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(RecordedOwnerDecisions): void, list<string>}>
+     */
+    public static function whatIsLeftOfAnApproval(): iterable
+    {
+        $at = '2026-11-25T09:00:00Z';
+        yield 'nothing, because the comment was deleted' => [static function (): void {}, []];
+        yield 'an approving review' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $at), ['09:00:00']];
+        yield 'an approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $at, ['commit_id' => null]), ['09:00:00']];
+        yield 'a dismissed review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('DISMISSED', $at, ['commit_id' => null]), []];
+        yield 'another account\'s approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $at, ['commit_id' => null, 'user' => ['login' => RecordedTrust::WRITER, 'type' => 'User']]), []];
+        yield 'a dismissed review' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('DISMISSED', $at), []];
+        yield 'a review requesting changes' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', $at), []];
+        yield 'an edited comment' => [static fn (RecordedOwnerDecisions $pull) => $pull->editedOwnerComment('approve '.self::HEAD, $at, '2026-11-25T09:00:05Z'), []];
+        yield 'an approval of another head' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $at, ['commit_id' => self::OTHER]), []];
+    }
+
+    // Because an answer that is not whole would show an approval as withdrawn that still stands.
+    #[TestWith(['comments', 403])]
+    #[TestWith(['reviews', 502])]
+    #[TestWith(['pushes', 403])]
+    public function testARefusedReadOfEarlierHeadsFailsInsteadOfShowingNoApproval(string $refused, int $status): void
+    {
+        $this->movedTo(self::OTHER);
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T11:00:00Z');
+        $this->pull->statuses[$refused] = $status;
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->onEarlier(self::HEAD);
+    }
+
+    public function testAnInstallThatNamesNoOwnerSaysNothingOfTheApprovalsOfEarlierHeads(): void
+    {
+        $newest = $this->pull->reader('')->newestDecisionsOnEarlier('alpha', new ChangeId(self::PULL), [new CommitId(self::HEAD)]);
+
+        self::assertSame([[self::HEAD], null, []], [array_keys($newest), $newest[self::HEAD]->approvalsShown, $this->pull->read]);
+    }
+
+    public function testEarlierHeadsOfAPullRequestOutsideTheProjectsRepositoryAreRefusedBeforeAnyRead(): void
+    {
+        $this->expectException(ChangeNotFound::class);
+
+        try {
+            $this->pull->reader()->newestDecisionsOnEarlier('alpha', new ChangeId('https://github.com/acme/other/pull/8'), [new CommitId(self::HEAD)]);
+        } finally {
+            self::assertSame([], $this->pull->read);
+        }
+    }
+
     public function testAnInstallThatNamesNoOwnerReadsNothingAndDecidesNothing(): void
     {
         $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T09:00:00Z');
@@ -322,7 +425,12 @@ final class GitHubOwnerApprovalsTest extends TestCase
     // The kind, the time of day and the note in one line, so a test names all three at once.
     private function newest(): ?string
     {
-        $decision = $this->pull->reader()->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD))->decision;
+        return $this->said($this->pull->reader()->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD)));
+    }
+
+    private function said(NewestOwnerDecision $newest): ?string
+    {
+        $decision = $newest->decision;
 
         return $decision instanceof OwnerHeadDecision ? $this->inOneLine($decision->kind, $decision->decidedAt, $decision->note) : null;
     }
@@ -330,5 +438,27 @@ final class GitHubOwnerApprovalsTest extends TestCase
     private function inOneLine(OwnerDecisionKind $kind, DateTimeImmutable $decidedAt, string $note): string
     {
         return sprintf('%s %s %s', $kind->value, $decidedAt->format('H:i:s'), $note);
+    }
+
+    private function movedTo(string $head): void
+    {
+        $this->pull->source['sha'] = $head;
+        $this->pull->pushes = [$this->pull->push($head, '2026-11-25T10:00:00Z'), $this->pull->push(self::HEAD, RecordedOwnerDecisions::PUSHED_AT)];
+    }
+
+    /**
+     * @return array<string, NewestOwnerDecision>
+     */
+    private function onEarlier(string $head, string ...$more): array
+    {
+        return $this->pull->reader()->newestDecisionsOnEarlier('alpha', new ChangeId(self::PULL), array_map(static fn (string $hash): CommitId => new CommitId($hash), [$head, ...array_values($more)]));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function shownIn(NewestOwnerDecision $newest): array
+    {
+        return array_map(static fn (DateTimeImmutable $shown): string => $shown->format('H:i:s'), $newest->approvalsShown ?? self::fail('The approvals were read.'));
     }
 }

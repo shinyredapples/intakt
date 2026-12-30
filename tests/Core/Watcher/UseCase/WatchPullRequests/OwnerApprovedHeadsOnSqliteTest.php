@@ -244,10 +244,10 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $heads = $this->approvedHeads();
         $held = new ChangePublications($this->locks)->tryToHold('alpha', self::PULL);
         self::assertNotNull($held);
-        $whileHeld = $heads->recordFor('alpha', $this->openAt('12:00:00'));
+        $whileHeld = $this->isReadBy($heads);
         $held->release();
 
-        $afterwards = $heads->recordFor('alpha', $this->openAt('12:00:00'));
+        $afterwards = $this->isReadBy($heads);
 
         self::assertSame([false, true, ['owner_approved_head 09:00:00']], [$whileHeld, $afterwards, $this->decisions()]);
     }
@@ -263,7 +263,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         };
         $heads = $this->approvedHeads();
 
-        $answers = [$heads->recordFor('alpha', $this->openAt('12:00:00')), $heads->recordFor('alpha', $this->openAt('12:00:00'))];
+        $answers = [$this->isReadBy($heads), $this->isReadBy($heads)];
 
         self::assertSame([[false, true], 2, ['owner_approved_head 09:00:00']], [$answers, $this->reads, $this->decisions()]);
     }
@@ -404,6 +404,14 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     private function pass(): void
     {
         $this->approvedHeads()->recordFor('alpha', $this->openAt('12:00:00'));
+    }
+
+    // Both steps of a pass, because only the second says whether the pull request counts as read.
+    private function isReadBy(OwnerApprovedHeads $heads): bool
+    {
+        $heads->recordFor('alpha', $this->openAt('12:00:00'));
+
+        return $heads->recordEarlierFor('alpha', $this->openAt('12:00:00'));
     }
 
     private function approvedHeads(): OwnerApprovedHeads
