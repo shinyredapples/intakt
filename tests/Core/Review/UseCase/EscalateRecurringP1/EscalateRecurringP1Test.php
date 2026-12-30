@@ -1141,9 +1141,10 @@ final class EscalateRecurringP1Test extends KernelTestCase
         return [$a, $this->fixture->escalations->messages[0]];
     }
 
+    // Without a repeat, because the first round's brief holds no finding its reviewers could name.
     private function judgedAfterAll(string $round): void
     {
-        $this->judged($this->delivered($round, new Verdict(Decision::Changes, [$this->repeated($this->keyedP1())], [], [])));
+        $this->judged($this->delivered($round, new Verdict(Decision::Changes, [$this->keyedP1()], [], [])));
     }
 
     private function escalateQueued(ScriptedEscalations $escalations): void
