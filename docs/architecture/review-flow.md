@@ -67,7 +67,7 @@ flowchart TD
     verdictStep -->|failed for good| failed[("DispatchOnFailureStamp: RecordFailedVerdictStep, round stays complete")]
     failed --> outFailed["intakt:review ends blocked: the judging failed"]
     wait -->|upper wait passed| outLate["intakt:review ends blocked: no outcome in time"]
-    verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App or once the pull request is merged or closed); an approved protected head handed to Intakt is pending and asks the owner once it needs nothing else"]
+    verdictStep --> publish["PublishVerdict: a reviewer-for-loop round, or one of a pull request handed to Intakt, publishes its status and comment on the head (nothing without a GitHub App or once the pull request is merged or closed); an approved head handed to Intakt that needs the owner is pending, and the owner is asked on the first head that shows the decision, else once it needs nothing else"]
 ```
 
 A built head reaches this flow only after its hand-back round ([Hand-back checks](hand-back.md#the-round)): `intakt:hand-back:check` checks the bundle and the pull request text, and a refusal goes back to the builder once with its fixed reason (`hand_back_sent_back`) and hands the task over the second time in a row (`hand_back_handed_over`), so no review is spent on it. Today nothing connects the two: the build lane (T56) will run the round, push an accepted head and send the reason to the builder or the hand-over to the maintainer agent. Before a push, `intakt:build:task` updates the project's mirror again, then runs the pre-push [check job](check-job.md) on the head merged into current main whenever main moved since the branch last merged it, with main as the first parent as in CI's merge. Current main is the mirror's `HEAD` when the job clones the mirror: the commit that update fetched, or a newer one when another update of the same mirror ran between that update and the clone. So while main stays at the commit the job cloned, the pre-push check and CI check the same merged tree; main that moves after the clone (while the check runs, or before CI starts) is not in the check, and CI checks the merge with the newer main. A conflict with current main ends the build at that check, and so does a merge that fails without git reporting a conflict, with a reason of its own.
@@ -1121,15 +1121,15 @@ The success path is unchanged: the `judge` transition queues `PublishVerdict` (`
 
 **Retrying an unpublished verdict** (issue #5351, part 1 of #5193). The same listener also calls `ReviewRound::armPublicationRetry()` in the judging transaction, so the round stores `publication_retry_at` (the clock plus 5 minutes) and `publication_retries` (0) with its judgement; migration `Version20261220110000` adds both columns, and a round judged before it has no deadline and reads as due.
 
-Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the three hand-over recoveries, so one failure stops none of the others).
+Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label, the early owner question and the three hand-over recoveries, so one failure stops none of the others).
 
-`RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` without a recorded request to the owner is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until the owner is asked or a later round of the head is marked stale ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+`RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` without a recorded request to the owner is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until that request is recorded or a later round of the head is marked stale ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and any other round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
 
 Two passes at one deadline therefore queue one retry, and a crash leaves either both the entry and the next deadline or neither.
 
-`PublishVerdictHandler` drops a retry (a command with a retry number, `PublishVerdict::isRetry()`) under the change's publication lock when the round's publication is recorded and owes the owner no request (`OwnerAsks::isStillOwedFor()`), or when `ListedHeads::headOf()` no longer names the round's head, besides the `judgedAfter()` guard every publication has.
+`PublishVerdictHandler` drops a retry (a command with a retry number, `PublishVerdict::isRetry()`) under the change's publication lock when the round's publication is recorded and its wait for the owner needs no further look (`OwnerAsks::isStillOwedFor()`), or when `ListedHeads::headOf()` no longer names the round's head, besides the `judgedAfter()` guard every publication has.
 
 The check runs once, on entry: the re-publication that follows a stale mark committed during the write skips it, because it would see the publication that write just recorded and leave the approval on the forge.
 
@@ -1449,9 +1449,9 @@ It stays null when the forge took only an `Error` status for the round (a replay
 
 Neither an ask nor a decision on the listed head (a head not ready for the owner yet, a replacement head, or an ask the ledger never took) is `InReview`; an ask the owner has not answered is `WaitingOnYou`.
 
-Once the head's standing decision is an approval, given before or after the ask or without one, it is `Approved`, like any approval; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
+Once the head's standing decision is an approval, given before or after the ask or without one, it is `Approved`, like any approval, unless a newer send-back is the newest answer on a decision the head shows; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
 
-A decision without an ask counts only once a review of that head is published as `pending`, so an answer on a replacement head never uses the review of the head before.
+A decision without an ask, and a question about a decision the head shows, count only once a review of that head is published as `pending`, so a replacement head never uses the review of the head before.
 
 A later review that ended without a judgment (it failed for good or passed its wait ceiling, `UnjudgedRounds::endedUnjudged()`) no longer keeps an asked or answered head in review. The newest decided round of the listed head then gives the status, open owner findings and red CI included, when it was published as `pending` (`ReviewRounds::judgedPublicationAt()`).
 

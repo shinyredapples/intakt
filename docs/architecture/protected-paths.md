@@ -4,7 +4,7 @@ Which protected paths a head touches (plan task T54, design: [Merge](../design/0
 
 Other modules ask through `Contract/ProtectedHeads::of(project, head)`, implemented by `UseCase/ListProtectedChanges/ProtectedHeadsOfMirrors`, which the command uses too (`checked()`, which throws the refusals); `of()` answers a refused project name, head or list entry as `ProtectedChanges::unreadable()` (`Contract/ProtectedChanges`), so a refusal counts as protected. It reads the mirror as it stands and does not update it, so a head the mirror does not hold yet is unreadable.
 
-`Contract/DecisionHeads::of(project, head, newest main in it)` also gives a digest of the head's protected diff (`ListProtectedChanges::diffOf()`) beside its dependency decision, for the question on the first head that shows one, which is not built yet (#6088). The forge names that newest main (`HeadBases::newestMainIn()`): while the mirror's main lacks that commit the head stays unread, because main's own changes would count as the head's.
+`Contract/DecisionHeads::of(project, head, newest main in it)` also gives a digest of the head's protected diff (`ListProtectedChanges::diffOf()`) beside its dependency decision, for [the question on the first head](handed-to-intakt.md#intakts-review-counts) that shows one. The forge names that newest main (`HeadBases::newestMainIn()`): while the mirror's main lacks that commit the head stays unread, because main's own changes would count as the head's.
 
 `ListProtectedChanges::againstMain()` makes that check and reads main once, as a `ComparedHead`; both the protected diff and the dependency decision use that commit, so a mirror update meanwhile changes neither.
 

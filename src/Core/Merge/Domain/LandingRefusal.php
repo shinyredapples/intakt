@@ -13,6 +13,8 @@ enum LandingRefusal: string
     case NotOpenedByIntakt = 'not_opened_by_intakt';
     // Parked until the owner's approval of a protected head is built, so no such head lands before it is (docs/plan.md, T62 and T64).
     case ProtectedPaths = 'protected_paths';
+    // Apart from the protected paths, because the owner's approval of the head already lands this one.
+    case DependencyChange = 'dependency_change';
     case MainConflicts = 'main_conflicts';
     case MergeNotPrepared = 'merge_not_prepared';
     case MergeNotPublished = 'merge_not_published';

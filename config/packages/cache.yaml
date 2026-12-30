@@ -51,6 +51,9 @@ framework:
             # On this host's filesystem, so every worker's tick knows when a project's main was last checked for a failed audit; a cleared cache only checks each main once more.
             !php/const Intakt\Core\Maintainer\Contract\MaintainerServices::MAIN_AUDIT_LOOKS:
                 adapter: cache.app
+            # On this host's filesystem, so every worker's tick knows when a head whose owner decisions could not be read is tried again; a cleared cache only reads each such head once more.
+            !php/const Intakt\Core\Review\Contract\ReviewServices::UNREAD_HEADS:
+                adapter: cache.app
             # On this host's filesystem, so a scheduler consumer started again goes on from the last run of each schedule; a cleared cache only starts every interval afresh.
             !php/const Intakt\Core\Platform\Contract\PlatformServices::SCHEDULE_CHECKPOINTS:
                 adapter: cache.app
@@ -91,6 +94,9 @@ when@test:
                     adapter: cache.adapter.array
                 # In memory, so no look at main silences the next test's.
                 !php/const Intakt\Core\Maintainer\Contract\MaintainerServices::MAIN_AUDIT_LOOKS:
+                    adapter: cache.adapter.array
+                # In memory, so no unread head of one test waits in the next.
+                !php/const Intakt\Core\Review\Contract\ReviewServices::UNREAD_HEADS:
                     adapter: cache.adapter.array
                 # In memory, so no checkpoint outlives the test whose consumer wrote it.
                 !php/const Intakt\Core\Platform\Contract\PlatformServices::SCHEDULE_CHECKPOINTS:

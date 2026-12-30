@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\BootHandOverRecovery;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\EarlyOwnerAskRecovery;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingTag;
@@ -675,6 +676,8 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     private function readByTheWatcherAfterItsVerdict(): void
     {
         $this->publishedAtTheBudget();
+        // The watcher's own reading of the head, because landing refuses a handed-over head whose dependency change nobody read.
+        $this->appendOfTheHead(LedgerEventKind::OwnerDecisionsShown, ['decisions' => []]);
         $world = $this->rig->world;
         $world->pullHeads[self::PULL] = LandingRig::THIRD;
         $world->taskUpdatedAt = $this->review->clock->now()->modify('-1 hour');
@@ -701,7 +704,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $rounds = new StartedRounds($entities, new PendingHeads($entities, $clock), new DiscardedRounds(new RecordingCommandBus(), $logger));
         $find = new FindChangedPullRequests(self::createStub(OpenChanges::class), new SeenListings($entities, new LockFactory(new InMemoryStore())), $logger);
 
-        return new StatusMirrors($find, $rounds, new RoundStatusMirror(self::createStub(LatestRoundStatus::class), new LockFactory(new InMemoryStore()), $logger), $approvals, self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
+        return new StatusMirrors($find, $rounds, new RoundStatusMirror(self::createStub(LatestRoundStatus::class), new LockFactory(new InMemoryStore()), $logger), $approvals, self::createStub(EarlyOwnerAskRecovery::class), self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
     }
 
     // One whole pass, because only the real order of the listing and the read of the owner's decision shows what the read can miss.
@@ -809,7 +812,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, string> $fields
+     * @param array<string, string|list<string>> $fields
      */
     private function appendOfTheHead(LedgerEventKind $kind, array $fields): void
     {

@@ -39,6 +39,11 @@ final readonly class DecisionAnswers
         });
     }
 
+    public function isSentBackSinceTheQuestion(string $head): bool
+    {
+        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestOn($decision)?->kind && $this->decisions->isSentBackAfterItsQuestion($decision));
+    }
+
     private function isApproved(string $decision): bool
     {
         return OwnerDecisionKind::Approval === $this->newestOn($decision)?->kind;
