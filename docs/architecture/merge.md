@@ -157,12 +157,14 @@ The head has left the queue by then, so a person hands it over again with `intak
 
 A handed-over head that shows a dependency change the owner decides is `dependency_change` until the owner approved that change (#6295). An approval of the head itself counts, and so does one [carried from an earlier head](review-flow.md#answers-on-earlier-heads) that shows the same change. A head whose dependency change was never read needs an approval of its own.
 
-`LandingReadiness` asks `UseCase\Land\DependencyDecisionOpen` at every read of the pull request, always about the approved head and not about landing's merge of it. It first calls `Watcher\Contract\OwnerAnswers::recordNewestFor()`, which asks the forge again, on that head and on every other head sharing a decision with it, and records what is new. Then `WatchedHeads::isDependencyChangeApproved()` decides from the ledger.
+`LandingReadiness` asks `UseCase\Land\DependencyDecisionOpen` at every read of the pull request, always about the approved head and not about landing's merge of it. It calls `Watcher\Contract\OwnerAnswers::isDependencyChangeApprovedNow()`, which asks the forge again, on that head and on every other head sharing a decision with it, and records what is new. Then `WatchedHeads::isDependencyChangeApproved()` decides from the ledger.
+
+All of this runs under the change's publication lock, from choosing the heads to the decision. The watcher and every publication write what a head shows, the questions and the owner's answers under that lock. So no line recorded meanwhile can make an approval count on a head the forge was not asked about; the next look sees it.
 
 So a review dismissed, a comment deleted or a later send-back on the earlier head stops the landing without a watcher pass in between, also while git prepares the merge or CI runs on it. An answer given after the last read before the push is not seen.
 
 - **The forge does not answer:** before the merge is recorded the head is refused as `unreadable`; after that the job comes back in a minute, as for its other reads. A rate limit keeps the head in its turn until the reset.
-- **A publication of the pull request holds its lock:** the answer cannot be recorded, so `OwnerAnswersNotRecorded` brings the job back in a minute and the head keeps its turn.
+- **A publication or a watcher pass holds that lock:** the forge is not asked, also when the owner said nothing new, and `OwnerAnswersNotRecorded` brings the job back in a minute and the head keeps its turn.
 - **What the owner said on the head itself comes first.** Without that, every dependency change the head shows needs its newest answer to be an approval.
 - **A dependency bot's head** is never asked about early, so no approval carries to it.
 - **A protected path** is judged apart: the head stays `protected_paths`, whatever was approved.

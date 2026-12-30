@@ -119,7 +119,7 @@ final readonly class WatchedHeads
         return $this->decisionLinesOf($listed->project, $listed->change)->otherHeadsSharing($listed);
     }
 
-    // Whether the owner approved the dependency change the head shows, there or on another head that shows the same one. What the owner said on the head itself comes first, because that is about the whole head. The head's other decisions are left out of an approval from another head, because one still open there says nothing about this one. As the ledger holds it, so a caller that acts on it asks OwnerAnswers first.
+    // Whether the owner approved the dependency change the head shows, there or on another head that shows the same one. What the owner said on the head itself comes first, because that is about the whole head. The head's other decisions are left out of an approval from another head, because one still open there says nothing about this one. As the ledger holds it, so a caller that acts on it asks OwnerAnswers instead.
     public function isDependencyChangeApproved(ListedHead $listed): bool
     {
         $lines = $this->decisionLinesOf($listed->project, $listed->change);

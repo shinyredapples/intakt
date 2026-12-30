@@ -160,6 +160,10 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     // Set to fail the owner's answers alone, because every other read of the landing would fail it before.
     public ForgeReadFailed|ForgeRateLimited|null $ownerUnread = null;
 
+    // Runs while the forge is asked for the owner's answers, because a watcher pass that overlaps the landing can try to record what it read there.
+    /** @var (Closure(): mixed)|null */
+    public ?Closure $whileOwnerIsRead = null;
+
     public function __construct()
     {
         $this->movingMain = static fn (): MainStanding => MainStanding::Landed;
@@ -193,6 +197,8 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         if (null !== $this->ownerUnread) {
             throw $this->ownerUnread;
         }
+
+        ($this->whileOwnerIsRead ?? static fn (): null => null)();
 
         $hashes = array_column($heads, 'hash');
 

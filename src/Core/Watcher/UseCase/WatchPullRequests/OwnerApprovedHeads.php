@@ -18,7 +18,6 @@ use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
-use NoDiscard;
 use Symfony\Component\Lock\LockInterface;
 
 // Records the owner's newest decision on each open head, approval or send-back, whether or not a review ran there, because the owner may approve early and no review or CI round voids it. Once per decision, so what it settles is read from the ledger and not from the forge on every view.
@@ -80,13 +79,23 @@ final readonly class OwnerApprovedHeads implements OwnerAnswers
         return true;
     }
 
-    // Past the read marks, because they tell when a pass last looked and the caller needs what the owner says now. The head itself is compared with its record as the others are, because an approval deleted there must not let it through either.
-    #[NoDiscard]
-    public function recordNewestFor(string $project, OpenChange $change): bool
+    // Held from choosing the heads to the decision, because every line it is made from is written under this lock: one written in between could count an approval on a head the forge was not asked about. Past the read marks, because they tell when a pass last looked and the caller needs what the owner says now. The head itself is compared with its record as the others are, because an approval deleted there must not let it through either.
+    public function isDependencyChangeApprovedNow(string $project, OpenChange $change): ?bool
     {
-        $listed = $this->listed($project, $change);
+        $lock = $this->holds->tryToHold($project, $change->id->value);
 
-        return $this->recordUnderThePublicationLock($project, $change, $this->answersOn($project, $change, [$listed, ...$this->heads->otherHeadsSharingItsDecisions($listed) ?? []]));
+        if (!$lock instanceof LockInterface) {
+            return null;
+        }
+
+        try {
+            $listed = $this->listed($project, $change);
+            $this->record($project, $change, $this->answersOn($project, $change, [$listed, ...$this->heads->otherHeadsSharingItsDecisions($listed) ?? []]));
+
+            return $this->heads->isDependencyChangeApproved($listed);
+        } finally {
+            $lock->release();
+        }
     }
 
     /**
@@ -121,9 +130,7 @@ final readonly class OwnerApprovedHeads implements OwnerAnswers
      */
     private function recordUnderThePublicationLock(string $project, OpenChange $change, array $answers): bool
     {
-        $said = array_filter($answers, static fn (NewestOwnerDecision $newest): bool => $newest->decision instanceof OwnerHeadDecision || $newest->approvalsVoidedUntil instanceof DateTimeImmutable);
-
-        if ([] === $said) {
+        if (!array_any($answers, static fn (NewestOwnerDecision $newest): bool => $newest->decision instanceof OwnerHeadDecision || $newest->approvalsVoidedUntil instanceof DateTimeImmutable)) {
             return true;
         }
 
@@ -134,16 +141,24 @@ final readonly class OwnerApprovedHeads implements OwnerAnswers
         }
 
         try {
-            foreach ($said as $head => $newest) {
-                $answered = new OpenChange($change->id, new CommitId($head), $change->updatedAt);
-                // The void first, because a decision older than the approval it voids counts again only without that approval.
-                $this->recordVoid($project, $answered, $newest->approvalsVoidedUntil);
-                $this->recordDecision($project, $answered, $newest->decision);
-            }
+            $this->record($project, $change, $answers);
 
             return true;
         } finally {
             $lock->release();
+        }
+    }
+
+    /**
+     * @param array<string, NewestOwnerDecision> $answers
+     */
+    private function record(string $project, OpenChange $change, array $answers): void
+    {
+        foreach ($answers as $head => $newest) {
+            $answered = new OpenChange($change->id, new CommitId($head), $change->updatedAt);
+            // The void first, because a decision older than the approval it voids counts again only without that approval.
+            $this->recordVoid($project, $answered, $newest->approvalsVoidedUntil);
+            $this->recordDecision($project, $answered, $newest->decision);
         }
     }
 

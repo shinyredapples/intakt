@@ -4591,7 +4591,7 @@ A head you hand over is ready at that moment. One Intakt hands over [at the roun
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the head was ready. Otherwise there is no task to read, so this part is skipped. Intakt reads the task and the pull request once more right before it moves main, so `hands-off`, a draft or your send-back in between still stops the landing. So does a review that ends in between and takes the head's `merge` back.
 
-For a dependency change you decide, Intakt also reads your answers on GitHub at each of these looks, on this head and on earlier ones with the same change. So an approval you take back stops the landing at once. While Intakt is publishing something on the pull request, the head keeps the slot and Intakt looks again a minute later.
+For a dependency change you decide, Intakt also reads your answers on GitHub at each of these looks, on this head and on earlier ones with the same change. So an approval you take back stops the landing at once. While Intakt is publishing something on the pull request or recording your answer there, the head keeps the slot and Intakt looks again a minute later.
 
 A head that passes has main merged into its branch; one that already holds main needs no merge. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 

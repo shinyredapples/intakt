@@ -41,10 +41,9 @@ final readonly class DependencyDecisionOpen
             return false;
         }
 
-        if (!$this->answers->recordNewestFor($land->project, new OpenChange(new ChangeId($land->change), new CommitId($land->head), $updatedAt))) {
-            throw OwnerAnswersNotRecorded::of($land->project);
-        }
+        $isApproved = $this->answers->isDependencyChangeApprovedNow($land->project, new OpenChange(new ChangeId($land->change), new CommitId($land->head), $updatedAt))
+            ?? throw OwnerAnswersNotRecorded::of($land->project);
 
-        return !$this->heads->isDependencyChangeApproved($approved);
+        return !$isApproved;
     }
 }
