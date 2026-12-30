@@ -50,7 +50,7 @@ final class FindingLedger
         }
     }
 
-    // Unlike recordRound, only a finding marked repeat keeps an id: the reviewer was shown the open ids and says which ones came back. Returns the ledger ids the verdict's findings were tracked under, in its order, so the round can record which reviewer reported which finding.
+    // Unlike recordRound, only a finding marked repeat keeps an id: the reviewer was shown ids of earlier findings and says which ones are still there or came back, a closed one included. Returns the ledger ids the verdict's findings were tracked under, in its order, so the round can record which reviewer reported which finding.
     /**
      * @return list<string>
      */

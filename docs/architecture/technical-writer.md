@@ -35,6 +35,6 @@ A finding whose requirement starts with `Proposal:` is made a P3 that only the o
 
 A repeat of an open or closed finding that `proposesToOwner()` is accepted, with or without the `Proposal:` marker, and is recorded with that finding's severity, `fixable_by` and requirement (`Finding::withRoutingOf()`, after the goalpost rule). This applies in every lane, because Code reviewers are shown the writer's open proposals too, so dropping the marker or naming the builder never puts an owner's proposal on the act list.
 
-A writer's repeat that names a proposal for any other open finding is refused as unreadable, because the goalpost rule would give it the open finding's blocking severity. Filing proposals as tasks waits for the follow-up inbox.
+A writer's repeat that names a proposal for any other finding, open or closed, is refused as unreadable, because the goalpost rule would give it that finding's blocking severity. Filing proposals as tasks waits for the follow-up inbox.
 
 Tests: `TechnicalWriterTriggerTest`, `DocsPagesTest`, `SummarySectionTest`, `LocalChangeDescriptionTest`, `ConfiguredPanelsTest`, `PanelConfigurationTest`, `DocsPartOfDiffTest`, `ReviewerPromptDocsLaneTest`, `TechnicalWriterLaneTest`, `ChangeDecisionTest`, `OwnerProposalsTest`, `DecidedFindingsTest`, `HashedReviewPromptsTest` (the reviewer prompt hash covers `TECHNICAL_WRITER_INSTRUCTIONS` too).

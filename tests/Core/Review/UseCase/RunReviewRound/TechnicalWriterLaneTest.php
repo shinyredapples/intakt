@@ -50,7 +50,7 @@ final class TechnicalWriterLaneTest extends KernelTestCase
 {
     private const string OFF_THE_PAGES = VerdictUnreadable::IN_WORDS.': the Technical writer reported a finding outside the docs pages.';
 
-    private const string REPEATED_PROPOSAL = VerdictUnreadable::IN_WORDS.': the Technical writer repeated an open finding as a proposal.';
+    private const string REPEATED_PROPOSAL = VerdictUnreadable::IN_WORDS.': the Technical writer repeated an earlier finding as a proposal.';
 
     private RoundFixture $fixture;
 
@@ -253,6 +253,16 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Developer, true, 'Proposal: user guide structure', null)], [], []));
 
         self::assertSame(self::REPEATED_PROPOSAL, $this->writersFailure());
+    }
+
+    public function testAProposalOfTheTechnicalWriterThatRepeatsAClosedFindingThatIsNoProposalIsRefusedAsUnreadable(): void
+    {
+        $this->closeAFindingAt('docs/user/cart.md');
+
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Developer, true, 'Proposal: user guide structure', null)], [], []));
+
+        self::assertSame(self::REPEATED_PROPOSAL, $this->writersFailure());
+        self::assertSame([], $this->stillOpen());
     }
 
     public function testARepeatOfTheTechnicalWriterThatMovesAnOpenFindingOntoCodeIsRefusedAndLeavesTheFindingOnItsPage(): void
