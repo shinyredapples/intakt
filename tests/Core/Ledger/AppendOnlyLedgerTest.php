@@ -9,7 +9,6 @@ use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use DoctrineMigrations\Version20261028120000;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -17,6 +16,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventsAreAppendOnly;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\RefuseChangesToStoredEvents;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
+use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -127,10 +127,7 @@ final class AppendOnlyLedgerTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $manager);
         $this->manager = $manager;
 
-        $metadata = $manager->getMetadataFactory()->getAllMetadata();
-        $tool = new SchemaTool($manager);
-        $tool->dropDatabase();
-        $tool->createSchema($metadata);
+        EmptyDatabase::rowsIn(self::getContainer());
     }
 
     // Only SQLite has the triggers and INSERT OR REPLACE, because the migration adds them nowhere else; other engines rely on the Doctrine listener.

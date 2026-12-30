@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Lanes\Domain;
 
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
@@ -70,8 +69,7 @@ final class LaneTaskPersistenceTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
     }
 
     private function storedTaskThatIsBuilding(): Uuid

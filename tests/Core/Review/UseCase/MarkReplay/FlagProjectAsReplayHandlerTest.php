@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\MarkReplay;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
 use Intakt\Core\Review\Domain\ReplayProject;
 use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
@@ -66,9 +65,8 @@ final class FlagProjectAsReplayHandlerTest extends KernelTestCase
     protected function setUp(): void
     {
         $container = self::getContainer();
-        EmptyDatabase::in($container);
+        EmptyDatabase::rowsIn($container);
         $this->entities = $container->get('doctrine.orm.entity_manager');
-        new SchemaTool($this->entities)->createSchema([$this->entities->getClassMetadata(ReplayProject::class)]);
     }
 
     private function storeFlagOfAnotherWorker(string $project): void

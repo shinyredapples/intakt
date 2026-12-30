@@ -196,7 +196,13 @@ if (array_key_exists('deploy', $options)) {
                 $slowSigterm = array_key_exists('cleanup-slow-sigterm', $options);
                 $firstSigtermRefused = array_key_exists('cleanup-first-sigterm-refused', $options);
                 $refusedOnce = [];
-                $signal = static function (int $target, int $signal) use ($clock, &$kills, &$sent, &$refusedOnce, $refused, $refusedMember, $signalableMember, $synthetic, $table, $slowGroupKill, $slowSigterm, $firstSigtermRefused): int {
+                $leader = null;
+                $signal = static function (int $target, int $signal) use ($clock, &$kills, &$sent, &$refusedOnce, &$leader, $refused, $refusedMember, $signalableMember, $synthetic, $table, $slowGroupKill, $slowSigterm, $firstSigtermRefused): int {
+                    // The deploy's leader is reaped before the cleanup, so a fake process under its pid is synthetic too. No test knows that pid in advance, so it is learned from the group's signal, which goes out before a change brings such a process.
+                    if ($target < 0) {
+                        $leader = -$target;
+                    }
+
                     if ($slowGroupKill && $target < 0 && 9 === $signal) {
                         $clock->sleep(1);
                     }
@@ -216,7 +222,7 @@ if (array_key_exists('deploy', $options)) {
                     }
 
                     // No real process has a synthetic pid, so its signal is only recorded, and SIGKILL removes its entry as the kill would end it.
-                    if (in_array($target, $synthetic, true)) {
+                    if ($target === $leader || in_array($target, $synthetic, true)) {
                         if ($slowSigterm && 15 === $signal) {
                             $clock->sleep(1);
                         }

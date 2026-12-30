@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\MissedCiStart;
@@ -347,8 +346,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
     }
 
@@ -413,6 +411,11 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger(), NoTransientRetries::create($this->manager()), NoMainToHold::create()), $this->listingTheHead(), NoBlockerDetection::create(), NoBlockerDetection::holding(), NoMainConflicts::create($this->heads()));
     }
 
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
     private function listingTheHead(): ChangeHeads
     {
         $changes = self::createStub(ChangeHeads::class);
@@ -457,11 +460,6 @@ final class LookAtQueuedHeadTest extends KernelTestCase
     private function heads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads($this->manager());
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
     }
 
     private function failing(): HeadChecks
