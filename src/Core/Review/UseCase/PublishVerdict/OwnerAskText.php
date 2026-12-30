@@ -30,7 +30,7 @@ final readonly class OwnerAskText
     // Each written as an entity, because GitHub renders markdown inside <code>, and a newline, a comment opener, emphasis or an issue link in a file name would forge a line of the ask or hide the rest of it.
     private const string MARKUP = '/[&<>"\'`\\\\*_#\[\]~|!()]/';
 
-    // With what the policy found, or that Intakt could not read it, also beside protected paths, because one approval of the head answers both. Null for the decisions of a head that was never read.
+    // With the dependency change beside protected paths too, because one approval of the head answers both. Null for a head whose decisions were never read.
     /**
      * @param ?list<ShownDecision> $shown
      */

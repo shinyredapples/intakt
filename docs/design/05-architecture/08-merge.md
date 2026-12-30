@@ -42,7 +42,7 @@ Protected paths (gates, CI config, agent instructions, dependency policy, the bo
 What goes to the owner follows these rules:
 - **Same flow as any change.** A build that touches protected paths is pushed and opened as a normal pull request, gets CI, its Code reviewers and reworks on its own branch; it is never exported as a patch for someone to re-apply (patches go stale and every rejection meant a rebuild from scratch). When CI and its Code reviewers pass, it parks with "waiting for the owner" and notifies once, unless the owner's answer to an early question (below) already covers it.
 
-  Built for heads handed to Intakt (#6087, #6093), shown on a migrated install with recorded forge answers: for what no early question covers, the one request at the end, once CI is green, the reviews approve and the head merges cleanly with main ([details](../../architecture/handed-to-intakt.md#intakts-review-counts)). The wait holds no build slot, and a withdrawn approval asks no second time.
+  Built for heads handed to Intakt (#6087, #6093), shown on a migrated install with recorded forge answers: the one request at the end, once CI is green, the reviews approve and the head merges cleanly with main ([details](../../architecture/handed-to-intakt.md#intakts-review-counts)). The wait holds no build slot, and a withdrawn approval asks no second time.
 
   The reviews approve when the project's quorum is met and no reviewer asks for changes. An objection holds the request even when the quorum outvotes it. A reviewer that gave no verdict (its vendor failed, for example) is no objection and no approval: the owner is asked when the quorum is met without it, and not asked when it is not.
 

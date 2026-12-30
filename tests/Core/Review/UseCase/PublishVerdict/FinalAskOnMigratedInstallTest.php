@@ -252,15 +252,18 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->openPullOf('bin/check');
         $this->pull->mergeable = false;
         $this->passAt('+0 minutes');
-        $asked = [$this->shown()[0]];
+        [$asked, $first] = [[$this->shown()[0]], $this->head];
+        $line = array_first(iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked), false)) ?? self::fail('The first pass asks the owner.');
         $this->push('src/Thing.php', "reworked\n");
         $this->passAt('+10 minutes');
         $asked[] = $this->shown()[0];
+        // Read from the comment as Intakt really words it, because a question whose ledger line failed is recorded later with the head it names.
+        $named = self::getContainer()->get(PublishedAnswers::class)->headAskedAbout(new ChangeId(RecordedHandedOverPull::ADDRESS), (string) PayloadFields::of($line)->text('decision'));
         $this->push('bin/check', "changed again\n");
         $this->passAt('+20 minutes');
         $asked[] = $this->shown()[0];
 
-        self::assertSame([1, 1, 2], $asked);
+        self::assertSame([[1, 1, 2], $first], [$asked, $named?->hash]);
     }
 
     public function testASendBackAfterAnApprovalIsNotOverruledByThatApprovalOnALaterHead(): void
@@ -368,20 +371,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         self::assertSame([[self::ANSWERED], [self::ANSWERED, self::WAITS]], [$answered, $this->statuses()]);
         self::assertSame(1, $this->shown()[0]);
-    }
-
-    // Read from the comment as Intakt really words it, because a question whose ledger line failed is recorded later with the head it names.
-    public function testThePostedQuestionStillNamesItsFirstHeadAfterARework(): void
-    {
-        $this->openPullOf('bin/check');
-        $this->pull->mergeable = false;
-        $this->passAt('+0 minutes');
-        $asked = $this->head;
-        $line = array_first(iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked), false)) ?? self::fail('The first pass asks the owner.');
-        $this->push('src/Thing.php', "reworked\n");
-        $this->passAt('+10 minutes');
-
-        self::assertSame($asked, self::getContainer()->get(PublishedAnswers::class)->headAskedAbout(new ChangeId(RecordedHandedOverPull::ADDRESS), (string) PayloadFields::of($line)->text('decision'))?->hash);
     }
 
     public function testAnOrdinaryHeadNeverWaitsForTheOwner(): void

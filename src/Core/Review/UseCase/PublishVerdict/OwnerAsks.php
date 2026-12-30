@@ -85,7 +85,7 @@ final readonly class OwnerAsks
         return new OwnerAsk($changes, $cause, $step, OwnerAskStep::Asking === $step ? $pending->onlyWhileCurrent() : $pending);
     }
 
-    // For a head whose approval the forge shows without a request, also one the owner was asked about or answered early, because an early approval can still be given or withdrawn and nothing else would then ask about the head or correct its status.
+    // For a head whose approval the forge shows without a request, also one the owner answered early, because an early approval can still be withdrawn and nothing else would then ask about the head or correct its status.
     public function isStillOwedFor(ReviewRound $round): bool
     {
         return HeadStatus::Pending === $round->publishedStatus()
@@ -111,7 +111,7 @@ final readonly class OwnerAsks
         }
     }
 
-    // The author asked only for a head without protected paths, because a protected head needs the owner whoever opened it, while a dependency bot's needs the owner whatever it shows. A head whose dependency change was never read counts as one the owner decides.
+    // The author asked only for a head without protected paths, because a protected head needs the owner whoever opened it, while a dependency bot's needs the owner whatever it shows.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -126,6 +126,7 @@ final readonly class OwnerAsks
             return OutcomeCause::DependencyBot;
         }
 
+        // Also for a head that was never read, because nobody knows what it changes.
         return $this->heads->showsNoDependencyDecision($listed) ? null : OutcomeCause::DependencyChange;
     }
 
@@ -153,7 +154,7 @@ final readonly class OwnerAsks
         return OwnerAskStep::Asking === $step ? $this->recordedStepOf($round, $head) ?? $step : $step;
     }
 
-    // Not covered by its question once the owner sent back an earlier head that showed the same decision, because that answer settles the question and says nothing about this head. Impure for the static analysis, because the watcher writes the owner's answer to the ledger while the forge is read, so two calls can differ.
+    // Impure for the static analysis, because the watcher writes the owner's answer to the ledger while the forge is read, so two calls can differ.
     /**
      * @phpstan-impure
      */
@@ -165,6 +166,7 @@ final readonly class OwnerAsks
         return match (true) {
             true === $ask?->isRequest() => OwnerAskStep::Asked,
             ProtectedAskState::Approved === $state, ProtectedAskState::SentBack === $state => OwnerAskStep::Answered,
+            // Not after a send-back of an earlier head, because that answer settles the question and says nothing about this head.
             $ask instanceof ProtectedAsk && !$this->heads->isSentBackSinceTheQuestion(new ListedHead($round->project(), $round->change(), $head->hash)) => OwnerAskStep::Questioned,
             default => null,
         };
@@ -182,11 +184,6 @@ final readonly class OwnerAsks
         return $this->text->of($head, $changes, null === $read ? null : array_map(ShownDecision::recorded(...), $read));
     }
 
-    private function askAbout(ReviewRound $round): ?ProtectedAsk
-    {
-        return $this->heads->protectedAskAt($round->project(), $round->change(), $round->identity()->commits->head->hash);
-    }
-
     private function descriptionOf(OwnerAskStep $step, OutcomeCause $cause): string
     {
         return match ($step) {
@@ -200,6 +197,11 @@ final readonly class OwnerAsks
                 default => self::PROTECTED,
             },
         };
+    }
+
+    private function askAbout(ReviewRound $round): ?ProtectedAsk
+    {
+        return $this->heads->protectedAskAt($round->project(), $round->change(), $round->identity()->commits->head->hash);
     }
 
     // Invalid UTF-8 substituted, because git allows any bytes in a file name and the line must still be written.

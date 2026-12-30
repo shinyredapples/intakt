@@ -2690,9 +2690,11 @@ Each early question gets its own `owner_asked` event, with the change it asks ab
 
 When you sent an earlier head back and a rework keeps the change, you are asked once more, when the rework has green CI, approving reviews and no conflict with main. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
 
-A send-back counts over an approval you gave before it. When the branch moves back to a head you approved earlier, and that head shows the same change, it waits for you again. A newer approval that carries to that change ends the wait, except on the head you sent back: approve that one itself.
+A send-back counts over an approval you gave before it, also when the branch moves back to the approved head. A newer approval of that change ends the wait, except on the head you sent back: approve that one itself.
 
-The request below is for what no early question covers. Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
+The request below is for what no early question covers. It names the protected paths and the dependency change, or says that Intakt could not read that change.
+
+Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
@@ -2706,10 +2708,9 @@ A reviewer that gave no verdict, for example because its AI vendor rejected your
 
 When a review approves the head on a split vote, possible from the second reviewed head on (see [Reading a verdict](#reading-a-verdict)), the reviewer that asked for changes counts as approving, so it does not hold the request and you are asked, even while its P2 findings are still open.
 
-This request comes once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
+You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
 
-A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names. The request also says when you decide the head's dependency change too, or when Intakt could not read that change.
-
+A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names.
 A protected file name that would show a secret is never posted. An early question and its events show a credential this install holds, or text shaped like a key or token, as `[redacted]`.
 
 Any other secret Intakt notices when it is about to ask you: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.

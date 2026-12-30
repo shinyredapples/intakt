@@ -10,7 +10,7 @@ use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// When the watcher tries again to read a head whose decisions could not be read. A reading can take 30 seconds of tag lookups, and an update with more packages than fit into them, or a package whose repository cannot be read, fails every time, so without the wait each pass would hold up every other pull request.
+// When the watcher tries again to read a head whose decisions could not be read. A reading can take 30 seconds of tag lookups and fail every time, so without the wait each pass would hold up every other pull request.
 final readonly class UnreadHeads
 {
     // Ten ticks, because the wait only delays a question the request at the end covers too.

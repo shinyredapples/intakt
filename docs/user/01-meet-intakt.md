@@ -66,7 +66,7 @@ Once the fix merges, `intakt:build:rework` merges main into the pull request, so
 
 When only you can settle a finding, approve that version with a review or comment `approve <sha>`, also for later reviews. To send it back, request changes or comment `changes <sha>` with a note: it cannot land until you approve; the rework gets the note. For the Maintainer's own, `intakt:maintainer:sent-back` prints it. Edited comments never count.
 
-Protected changes and new outside packages are asked on the first commit showing them.
+Protected changes and new outside packages are asked once first shown.
 
 Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-labelled-share.md)). You can check one first: Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)).
 
