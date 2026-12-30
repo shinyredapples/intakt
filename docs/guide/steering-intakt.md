@@ -51,7 +51,7 @@ Until a dashboard button exists, the labels are the control.
 
 ## Checking which reviewers a change would get
 
-Without model cost, run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from your configuration file. For now you type the size, paths and labels: Intakt does not yet read them from a pull request.
+Without model cost, run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from your configuration file. For now, type the size, paths and labels: Intakt does not yet read them from a pull request.
 
 ## Checking which model tier a build would get
 
