@@ -43,7 +43,7 @@ final class CheckResultWorkflowTest extends SandboxTestCase
             $sandbox->write('uploads/check-raw-'.self::SHA.'-'.$name.'/raw.json', '{"failed":["'.$gate.'"],"tests":[]}');
         }
         // Because the test has no GitHub: the fake finds an upload by its exact name, as gh does, and fails when there is none.
-        $sandbox->write('bin/gh', "#!/bin/sh\n[ \"$1 $2 $3 $4 $6\" = 'run download 7 --name --dir' ] || exit 9\nmkdir -p \"$7\" && cp \"$UPLOADS/$5/raw.json\" \"$7/raw.json\"\n");
+        $sandbox->write('bin/gh', "#!/bin/sh\n[ \"$1 $2 $3 $4 $6\" = 'run download 7 --name --dir' ] || exit 9\nmkdir -p \"$7\" && cp \"\$UPLOADS/$5/raw.json\" \"$7/raw.json\"\n");
         chmod($sandbox->root.'/bin/gh', 0o755);
         $sandbox->write('run.json', '{"id":7,"run_attempt":1,"head_sha":"'.self::SHA.'","head_commit":{"tree_id":"'.self::SHA.'"}}');
         $step = $this->step('Build the check result');
