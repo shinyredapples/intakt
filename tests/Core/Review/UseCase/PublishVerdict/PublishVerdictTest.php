@@ -751,29 +751,35 @@ final class PublishVerdictTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{Decision}>
+     * @return iterable<string, array{Decision, list<string>}>
      */
     public static function secondVerdictsOfTheRegression(): iterable
     {
-        yield 'beside an approval' => [Decision::Approve];
-        yield 'both asking for changes' => [Decision::Changes];
+        yield 'beside an approval' => [Decision::Approve, ['F1']];
+        yield 'both asking for changes' => [Decision::Changes, ['F1', 'F2']];
     }
 
-    // The regression of pull request 6267: a P2 quoting line 253 of a page the change does not touch, which the change made false.
+    // A replay of pull request 6267, because both its rounds dropped a P2 quoting line 253 of an untouched page the change made false.
+    /**
+     * @param list<string> $ids
+     */
     #[DataProvider('secondVerdictsOfTheRegression')]
-    public function testAP2QuotingAnUnchangedLineTheChangeMakesFalseIsPublishedAsChanges(Decision $second): void
+    public function testAP2QuotingAnUnchangedLineTheChangeMakesFalseIsPublishedAsChanges(Decision $second, array $ids): void
     {
-        $this->publishRoundAboutThePinnedVersions($second, Mark::Act);
+        $this->publishRoundAboutThePinnedVersions($second, array_map(static fn (string $id): DecidedFinding => new DecidedFinding($id, Mark::Act), $ids));
 
         self::assertStringContainsString('[P2] docs/architecture/review-job.md:253: `Both versions are pinned` is false now', $this->commentBody());
         self::assertStringContainsString('"verdict":"changes"', $this->commentBody());
         self::assertStringContainsString('findings to act on: 1."', $this->commentBody());
     }
 
+    /**
+     * @param list<string> $ids
+     */
     #[DataProvider('secondVerdictsOfTheRegression')]
-    public function testAP2QuotingAnUnchangedLineTheChangeDoesNotAffectIsPublishedAsAnApproval(Decision $second): void
+    public function testAP2QuotingAnUnchangedLineTheChangeDoesNotAffectIsPublishedAsAnApproval(Decision $second, array $ids): void
     {
-        $this->publishRoundAboutThePinnedVersions($second, Mark::Defer);
+        $this->publishRoundAboutThePinnedVersions($second, array_map(static fn (string $id): DecidedFinding => new DecidedFinding($id, Mark::Defer), $ids));
 
         self::assertStringContainsString('"verdict":"approve"', $this->commentBody());
         self::assertStringContainsString('findings to act on: 0."', $this->commentBody());
@@ -2291,8 +2297,11 @@ final class PublishVerdictTest extends KernelTestCase
         return new OwnerFindingsRecovery($this->fixture->transactions(), $this->verdicts(), new ChangePublications($this->locks), $this->fixture->recordingLedger());
     }
 
-    // The change replaces a pinned version, and line 253 of an untouched page still calls both versions pinned.
-    private function publishRoundAboutThePinnedVersions(Decision $second, Mark $mark): void
+    // Line 253 of an untouched page calls both versions pinned, because the regression needs a line only the head holds.
+    /**
+     * @param list<DecidedFinding> $marks
+     */
+    private function publishRoundAboutThePinnedVersions(Decision $second, array $marks): void
     {
         $this->checkout = new TemporaryRepository();
         $this->checkout->commitFile('docs/architecture/review-job.md', str_repeat("Text.\n", 252)."Both versions are pinned.\n");
@@ -2300,20 +2309,11 @@ final class PublishVerdictTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $this->checkout->path);
         $stale = new Finding('N1', Severity::P2, 'docs/architecture/review-job.md', 253, null, '`Both versions are pinned` is false now: the change installs the latest one.', FixableBy::Developer, false, 'The docs describe what the code does.', null);
         $asks = new Verdict(Decision::Changes, [$stale], [], [])->provedBy(ApprovalProof::CheckoutRead);
-        $vendor = new VerdictPerRole([
-            'Look at part 1.' => $asks,
-            'Look at part 2.' => Decision::Changes === $second ? $asks : new Verdict(Decision::Approve, [], [], [])->provedBy(ApprovalProof::CheckoutRead),
-        ]);
+        $seconds = [Decision::Changes->value => $asks, Decision::Approve->value => new Verdict(Decision::Approve, [], [], [])->provedBy(ApprovalProof::CheckoutRead), Decision::Blocked->value => $asks];
+        $vendor = new VerdictPerRole(['Look at part 1.' => $asks, 'Look at part 2.' => $seconds[$second->value]]);
         $roundId = $this->fixture->startWithDiffAtHead(self::PULL, SampleIdentity::HEAD, "diff --git a/images/review/Dockerfile b/images/review/Dockerfile\n--- a/images/review/Dockerfile\n+++ b/images/review/Dockerfile\n@@ -1 +1 @@\n-ARG CLI_VERSION=2.0.0\n+ARG CLI_VERSION=latest\n");
-        foreach ($this->fixture->bus->messages as $message) {
-            $this->fixture->deliver($message, $vendor);
-        }
-        $marks = array_map(static fn (string $id): DecidedFinding => new DecidedFinding($id, $mark), Decision::Changes === $second ? ['F1', 'F2'] : ['F1']);
-        foreach ($this->fixture->judgings() as $judging) {
-            $this->fixture->judge(new ScriptedDecision(new VerdictStepCall($marks)))($judging);
-        }
-        foreach ($this->publicationsOf($roundId) as $publication) {
-            $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))($publication);
-        }
+        array_map(fn (object $message) => $this->fixture->deliver($message, $vendor), $this->fixture->bus->messages);
+        array_map($this->fixture->judge(new ScriptedDecision(new VerdictStepCall($marks))), $this->fixture->judgings());
+        array_map($this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop'])), $this->publicationsOf($roundId));
     }
 }

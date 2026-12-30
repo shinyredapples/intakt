@@ -22,7 +22,6 @@ use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
-use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Review\UseCase\RunReviewRound\AwaitingReviewerAnswers;
 use Intakt\Core\Review\UseCase\RunReviewRound\CertainRejection;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewedHeads;
@@ -31,6 +30,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -443,7 +443,7 @@ final class SubstituteTurnsTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), $this->checkout->path);
     }
 
-    // On a file the round's diff does not touch, sharing the name `new` with that diff.
+    // On an untouched file and sharing the name `new` with the diff, because the quote check alone would keep it as certain.
     private static function aboutAnUnchangedLine(): Verdict
     {
         return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Order.php', 1, null, '`new Ghost()` still skips the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null)], [], []);

@@ -34,7 +34,7 @@ The verdict itself comes from plain code, never from a reviewer's wording. Your 
 
 Reviewers like to talk. The owl's job is to keep only what matters for this change:
 
-- **P1** must be fixed, **P2** should be. Every P1 and P2 finding that passed the quote check (for a finding that only says a PHP name, a file or a test is missing: that the head's code does not hold it) stays on the list, whatever the owl thinks of it, also when a reviewer marked it as a gap in a `bin/check` gate. The exception: one about a line your change did not touch leaves when the owl defers or rejects it. A P3 marked as a gap goes to the follow-ups instead.
+- **P1** must be fixed, **P2** should be. Every P1 and P2 finding that passed the quote check (a claim that something is missing: if the head lacks it) stays on the list, even one marked as a gap in a `bin/check` gate; such a P3 becomes a follow-up. Only one about a file your change did not touch can leave, when the owl says so.
 - **P3** is a small remark. It stays only when the owl marks it to fix now.
 - When two reviewers report the same problem at the same place, the list shows it once.
 

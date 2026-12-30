@@ -330,7 +330,7 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
 
   The marker is one fixed word pair on the finding's first line inside the fence. Plain code sets it by comparing the file and the quotes of the finding with the diff and the head, and applies a P1 or P2 mark only to the findings it classified itself, so a reviewer cannot just claim it. A finding's text that imitates it can at most turn a P3 into a follow-up.
 
-  The risk of that power: a steered verdict step, or one that misjudges, can turn a real blocking finding about an untouched file into a follow-up or a rejection. It is limited to the classified findings; a mark that is missing or unreadable keeps a P1 or P2 on the act list; the set-aside counts as approval only for a verdict that met an approval's guards; and the finding is kept as a follow-up or a recorded rejection with its note.
+  The risk of that power: a steered verdict step, or one that misjudges, can turn a real blocking finding about an untouched file into a follow-up or a rejection. It is limited to the classified findings; a mark that is missing or unreadable keeps a P1 or P2 on the act list; the set-aside counts as approval only for a verdict that met an approval's guards; and the finding is kept as a follow-up or a rejection with its note.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
 
