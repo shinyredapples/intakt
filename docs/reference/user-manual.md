@@ -3802,7 +3802,9 @@ Intakt looks up each tag once, for at most 10 seconds, and all tags of a change 
 
 When the reason says that the lookups before a tag took too long, the update holds more packages than fit into the 30 seconds. Running the command again seldom helps then: decide the change yourself, or split it into smaller updates. The comparisons with main have a limit of 60 seconds, which only a very unusual history reaches.
 
-The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0. Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way. Holding the change for your approval is not built yet.
+The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0.
+
+Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way.
 
 ## Intakt's GitHub App
 
