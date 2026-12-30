@@ -385,7 +385,7 @@ A reviewer whose second answer cannot be read either is recorded as failed with 
 |---|---|---|
 | `BrokenJson` | the answer's verdict JSON did not parse | prose, broken JSON, an empty answer, or a `json` block Intakt does not accept |
 | `NotOneText` | the answer was not a single text | a tool call read as the answer, or several parts with two texts or none |
-| `WrongType` | a verdict field had the wrong type or an unknown value | a value of another type, or one outside the field's set, such as a decision Intakt does not know |
+| `WrongType` | a verdict field had the wrong type or an unknown value | a value of another type, or one outside the field's set, such as a decision Intakt does not know; not the class of the protected part, which then reads as none |
 | `UnknownField` | the verdict had an unknown field | a field the schema does not name |
 | `MissingField` | the verdict left out a required field | a left-out field, also when the JSON is a string or `null` |
 | `NotMapped` | the answer's JSON could not be mapped to a verdict | any other failure of the serializer |
