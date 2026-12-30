@@ -84,6 +84,16 @@ final class KeepRetriesOfHeldBackBuildTest extends KernelTestCase
         self::assertSame($expected, array_values(array_intersect($order, $expected)));
     }
 
+    private static function heldBack(): ClaimedBuildHeldBack
+    {
+        return ClaimedBuildHeldBack::because(self::claimed(), ReviewAdmissionClosed::byADeploy());
+    }
+
+    private static function claimed(): BuildClaimedTask
+    {
+        return new BuildClaimedTask('alpha', 7, 1, new DateTimeImmutable('2026-12-15T09:00:00Z'));
+    }
+
     /**
      * @param non-empty-list<Throwable> $failures
      *
@@ -98,7 +108,7 @@ final class KeepRetriesOfHeldBackBuildTest extends KernelTestCase
         // The bound of config/packages/messenger.yaml, without its jitter, so the delays are exact.
         $strategy = new MultiplierRetryStrategy(2, 1000, 2, 60_000, 0.0);
         $events = new EventDispatcher();
-        // Above the retry listener's 100, as its attribute asks of the container.
+        // Above the retry listener's 100, because its attribute asks the container for a place before that listener.
         $events->addListener(WorkerMessageFailedEvent::class, new KeepRetriesOfHeldBackBuild(), 101);
         $events->addSubscriber(new SendFailedMessageForRetryListener(new ServiceLocator(['async' => static fn (): InMemoryTransport => $queue]), new ServiceLocator(['async' => static fn (): MultiplierRetryStrategy => $strategy])));
         $events->addListener(WorkerMessageFailedEvent::class, static function (WorkerMessageFailedEvent $event) use (&$retried): void {
@@ -115,16 +125,6 @@ final class KeepRetriesOfHeldBackBuildTest extends KernelTestCase
             $clock->sleep(60);
         }
 
-        return [$retried, array_map(static fn (Envelope $sent): ?int => $sent->last(DelayStamp::class)?->getDelay(), array_slice($queue->getSent(), 1))];
-    }
-
-    private static function heldBack(): ClaimedBuildHeldBack
-    {
-        return ClaimedBuildHeldBack::because(self::claimed(), ReviewAdmissionClosed::byADeploy());
-    }
-
-    private static function claimed(): BuildClaimedTask
-    {
-        return new BuildClaimedTask('alpha', 7, 1, new DateTimeImmutable('2026-12-15T09:00:00Z'));
+        return [$retried, array_values(array_map(static fn (Envelope $sent): ?int => $sent->last(DelayStamp::class)?->getDelay(), array_slice($queue->getSent(), 1)))];
     }
 }

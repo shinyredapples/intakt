@@ -202,7 +202,7 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // One delivery, then past every retry delay, with the retry bound the install configures.
+    // With the install's own retry strategy, because its bound is what the hold-backs must not use up; two minutes pass after the delivery, so every retry delay is over.
     private function deliver(InMemoryTransport $queue, MockClock $clock): void
     {
         $strategy = self::getContainer()->get('messenger.retry.multiplier_retry_strategy.async');
