@@ -13,7 +13,7 @@ use Intakt\Tests\Core\Build\LocalRemoteCheckout;
 use Intakt\Tests\Core\Build\LocalRemotePush;
 use Symfony\Component\Filesystem\Filesystem;
 
-// What a journey's task needs in place of the install's own: its bare remote where the build names GitHub, and a signing key and mirrors of its own. Without a journey folder, every service stays the one Intakt wired.
+// Chosen when a process builds its services, because every test container shares this wiring while only a journey's own workers may leave GitHub and the install's key and mirrors alone.
 final readonly class TaskSubstitutes
 {
     public function __construct(private string $folder)

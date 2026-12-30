@@ -24,6 +24,9 @@ final class TaskLifecycleJourneyTest extends JourneyTestCase
 
     private ?TaskInstall $install = null;
 
+    /** @var list<string> */
+    private array $mainBefore = [];
+
     public function testATaskIsPickedItsBuildPassesAndItsPullRequestOpens(): void
     {
         $this->step('set up the install', $this->setUpTheInstall(...));
@@ -49,6 +52,7 @@ final class TaskLifecycleJourneyTest extends JourneyTestCase
         self::assertStringContainsString('[OK]', $this->console(['doctrine:migrations:migrate']));
         $this->install = new TaskInstall(sys_get_temp_dir().'/intakt-journey-'.bin2hex(random_bytes(6)));
         $this->install->prepare();
+        $this->mainBefore = $this->install->remote()->lines('rev-parse', 'main');
         $this->rebuildContainer($this->install->variables());
     }
 
@@ -123,6 +127,6 @@ final class TaskLifecycleJourneyTest extends JourneyTestCase
         $remote = $this->install()->remote();
 
         self::assertSame([TaskRemote::FILE], $remote->lines('diff', '--name-only', 'main', TaskInstall::BRANCH));
-        self::assertSame(['1'], $remote->lines('rev-list', '--count', 'main'));
+        self::assertSame($this->mainBefore, $remote->lines('rev-parse', 'main'), 'main moved before the pull request was merged');
     }
 }

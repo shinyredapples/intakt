@@ -6,11 +6,16 @@ namespace Intakt\Tests\Journeys\Support;
 
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(TaskRemote::class)]
+#[UsesClass(SavedVariable::class)]
+#[UsesClass(TemporaryRepository::class)]
 final class TaskRemoteTest extends TestCase
 {
     private string $folder;
@@ -40,6 +45,45 @@ final class TaskRemoteTest extends TestCase
 
         self::assertStringStartsWith(TaskRemote::TITLE."\n\n", (string) file_get_contents($this->folder.'/output/'.RunBuildJob::PULL_REQUEST_TEXT));
         self::assertSame("passed\n", file_get_contents($this->folder.'/output/'.RunCheckJob::RESULT));
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    #[DataProvider('inheritedLocations')]
+    public function testARepositoryTheCallersGitVariablesNameIsLeftAlone(array $names): void
+    {
+        $caller = new TemporaryRepository();
+        $caller->commitFile('README.md', "The caller's project\n");
+        new Filesystem()->dumpFile($caller->path.'/pending.txt', "unrelated work\n");
+        $before = [$caller->log('--all', '--format=%H %D'), hash_file('sha256', $caller->path.'/.git/index')];
+        $locations = ['GIT_DIR' => $caller->path.'/.git', 'GIT_WORK_TREE' => $caller->path, 'GIT_INDEX_FILE' => $caller->path.'/.git/index'];
+        $saved = array_map(SavedVariable::of(...), $names);
+
+        try {
+            foreach ($names as $name) {
+                $_ENV[$name] = $locations[$name];
+            }
+
+            $remote = new TaskRemote($this->folder.'/second.git');
+            $remote->create();
+            $remote->handBack('intakt/issue-7', $this->folder.'/output');
+
+            self::assertSame(['Add the shop helpers'], $remote->lines('log', '--format=%s', 'main'));
+            self::assertSame($before, [$caller->log('--all', '--format=%H %D'), hash_file('sha256', $caller->path.'/.git/index')]);
+        } finally {
+            array_walk($saved, static fn (SavedVariable $variable) => $variable->restore());
+            $caller->remove();
+        }
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function inheritedLocations(): iterable
+    {
+        yield 'a repository and its work tree' => [['GIT_DIR', 'GIT_WORK_TREE']];
+        yield 'an index file' => [['GIT_INDEX_FILE']];
     }
 
     protected function setUp(): void

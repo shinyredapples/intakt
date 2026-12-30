@@ -63,7 +63,18 @@ final readonly class TaskRemote
 
     private function git(string $directory, string ...$arguments): string
     {
-        return new Process(['git', ...array_values($arguments)], $directory, self::GIT_ENVIRONMENT)->mustRun()->getOutput();
+        return new Process(['git', ...array_values($arguments)], $directory, $this->environment())->mustRun()->getOutput();
+    }
+
+    /**
+     * @return array<string, string|false>
+     */
+    private function environment(): array
+    {
+        // Because an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE (as inside a git hook) would make these commands write to the caller's repository.
+        $inherited = array_filter(array_keys([...getenv(), ...$_ENV]), static fn (int|string $name): bool => str_starts_with((string) $name, 'GIT_'));
+
+        return [...array_fill_keys($inherited, false), ...self::GIT_ENVIRONMENT];
     }
 
     private function commit(string $directory, string $message): void
