@@ -2214,11 +2214,22 @@ With a `watch` section, Intakt reviews every new head of the project's open pull
 
 Once a round is judged, or its verdict step has failed for good (after the worker's retries, for example because the verdict step's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App. This is the whole contract with the loop:
 
-- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
+- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with an act-list finding, for example because reviewers failed or every finding was dropped, or the Code reviewers' verdict step failed for good);
 
   When no reviewer gave a verdict at all (every reviewer failed or was blocked), the `error` comes after one comment that says why: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, the line `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason, such as `- correctness reviewer blocked, <reason>`, in the words `intakt:review` prints.
 
-  The comment has no `json` block, so the loop reads no verdict from it, and a retry finds it and posts no second comment.
+  When the round has no verdict because every finding was [dropped](#sorting-findings-in-the-code-reviewers-verdict-step), the comment says that instead, also when another reviewer approved but the quorum was missed. Under the same heading it lists each dropped finding with its severity, place and text, and its reason below it:
+
+  ```text
+  Intakt dropped every finding the reviewers reported on this head, so this round has no verdict. The dropped findings, each with its reason:
+
+  - [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.
+    - Dropped: none of its 1 quoted code fragments is in the change
+  ```
+
+  When a reviewer also failed, its reason follows under `Reviewers without a verdict:`.
+
+  Neither comment has a `json` block, so the loop reads no verdict from it, and a retry finds it and posts no second comment.
 
   A verdict that was judged but not taken by GitHub (a refused comment or status, a worker that stopped, a restart) is posted again by itself. The round stores the time of its next attempt from the moment it opens, and every pass over an open pull request queues one retry once that time has come.
 
@@ -3674,7 +3685,7 @@ A finding that says more is kept too: one that quotes an error or a diagnostic, 
 
 A reviewer whose findings are all refuted (or P3 findings the verdict step set aside) counts as approving; a quote drop never counts that way.
 
-The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call.
+The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call. When the dropped findings are why such a round has no verdict, its published comment [names them](#reviewer-for-loop-mode).
 
 Each dropped finding is recorded with the round in the ledger, in the round's `judge_done` event, with the reason it was dropped (such as "none of its 1 quoted code fragments is in the change"). `bin/console intakt:ledger:events` prints that event. The MCP tool `review_status` returns the dropped findings, with their reasons, under `dropped` once the round is judged (see [Connecting an agent through MCP](mcp.md)).
 
