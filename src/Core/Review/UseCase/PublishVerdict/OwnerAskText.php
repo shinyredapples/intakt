@@ -6,7 +6,6 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Git\Contract\ProtectedChanges;
-use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\AskAboutVerdict;
 use Intakt\Core\Review\Contract\VerdictNeed;
@@ -40,9 +39,8 @@ final readonly class OwnerAskText
     // Each written as an entity, because GitHub renders markdown inside <code>, and a newline, a comment opener, emphasis or an issue link in a file name would forge a line of the ask or hide the rest of it.
     private const string MARKUP = '/[&<>"\'`\\\\*_#\[\]~|!()]/';
 
-    // Null in a test without the container, so the shapes Redaction knows are still redacted.
     public function __construct(
-        private ?Redactor $redactor = null,
+        private Redactor $redactor,
     ) {
     }
 
@@ -128,7 +126,7 @@ final readonly class OwnerAskText
         ];
     }
 
-    // The judge's reason quoted on one line and cut, because it is the model's own text and must neither forge a line of the request nor push it past the comment limit.
+    // The judge's reason as code on one line and cut, because it is the model's own text and must neither mention anyone, link anywhere or forge a line of the request, nor push it past the comment limit.
     /**
      * @return list<string>
      */
@@ -140,7 +138,7 @@ final readonly class OwnerAskText
             VerdictNeed::SecurityDisagreement => self::DISAGREES,
         };
         // Redacted before it is cut, because a cut secret no longer has the shape that gives it away.
-        $reason = null === $verdict->reason || '' === trim($verdict->reason) ? [] : [self::REASON, '> '.$this->escaped(mb_strcut($this->redactor?->redact($verdict->reason) ?? new Redaction()->redact($verdict->reason), 0, self::REASON_BYTES, 'UTF-8'))];
+        $reason = null === $verdict->reason || '' === trim($verdict->reason) ? [] : [self::REASON, '> '.$this->spelled(mb_strcut($this->redactor->redact($verdict->reason), 0, self::REASON_BYTES, 'UTF-8'))];
 
         return [$concern, ...$reason, '', self::THIS_HEAD];
     }

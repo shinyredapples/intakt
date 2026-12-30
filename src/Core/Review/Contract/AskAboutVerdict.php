@@ -20,4 +20,9 @@ final readonly class AskAboutVerdict implements CommandMessage
         public ?string $reason = null,
     ) {
     }
+
+    public function withoutReason(): self
+    {
+        return clone($this, ['reason' => null]);
+    }
 }

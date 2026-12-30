@@ -53,6 +53,11 @@ final readonly class DecisionLines
         return null === $shown ? null : array_values(array_filter($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':')));
     }
 
+    public function showsAProtectedDiff(string $head): bool
+    {
+        return array_any($this->shownAt($head) ?? [], static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::ProtectedPaths->value.':'));
+    }
+
     public function isByDependencyBot(string $head): bool
     {
         $reading = $this->readingOf($head);

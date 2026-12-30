@@ -117,8 +117,8 @@ final readonly class OwnerAsks
             return;
         }
 
-        $ask = $this->requestAbout($listed, $changes, $verdict);
-        if ($this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $ask->verdict)) {
+        $ask = $this->postedAbout($listed, $changes, $verdict);
+        if ($ask instanceof OwnerAsk) {
             $this->record($round, $ask);
         }
     }
@@ -163,6 +163,26 @@ final readonly class OwnerAsks
         $changes = $this->protected->of($listed->project, $listed->head);
 
         return $changes->touchesProtectedPaths() && !$this->authorship->isCreatedByDependencyBot(new ChangeId($listed->change)) ? $changes : null;
+    }
+
+    // Null when the forge wrote nothing. Again without the reason when the scan refuses the text, because the scan knows more secrets than the redaction, and a class whose reason quotes one must still reach the owner.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     * @throws ReviewTextHoldsSecret
+     */
+    private function postedAbout(ListedHead $listed, ProtectedChanges $changes, AskAboutVerdict $verdict): ?OwnerAsk
+    {
+        $ask = $this->requestAbout($listed, $changes, $verdict);
+        $change = new ChangeId($listed->change);
+
+        try {
+            return $this->forge->publishVerdict($listed->project, $change, $ask->verdict) ? $ask : null;
+        } catch (ReviewTextHoldsSecret) {
+            $bare = $this->requestAbout($listed, $changes, $verdict->withoutReason());
+
+            return $this->forge->publishVerdict($listed->project, $change, $bare->verdict) ? $bare : null;
+        }
     }
 
     // No status, because it judges nothing, and only while the head is current, because it names that head as the one to approve.

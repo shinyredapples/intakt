@@ -24,6 +24,8 @@ final class RecordedHandedOverPull
 
     public bool $mergeable = true;
 
+    public bool $takesComments = true;
+
     // Set by the test, because GitHub names the newest commit of main the head holds as the merge base of its comparison.
     public string $mainInHead = '';
 
@@ -67,6 +69,7 @@ final class RecordedHandedOverPull
             self::REPOSITORY.'/commits/'.$this->head.'/check-suites' === $path => $this->json(['check_suites' => []]),
             self::REPOSITORY.'/commits/'.$this->head.'/status' === $path => $this->json(['sha' => $this->head, 'statuses' => array_map(static fn (array $status): array => [...$status, 'context' => 'intakt/review'], array_slice($this->statuses, -1))]),
             self::REPOSITORY.'/statuses/'.$this->head === $path => $this->stored($body),
+            !$this->takesComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => new MockResponse('{"message":"unavailable"}', ['http_code' => 503]),
             $this->conversation->answers($path) => $this->conversation->answer($method, $path, $body),
             default => $this->owner->answer($path, (string) $address->getQuery(), $body) ?? $this->trust->answer($url, $options),
         };

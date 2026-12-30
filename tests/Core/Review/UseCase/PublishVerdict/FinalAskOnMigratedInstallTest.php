@@ -23,21 +23,26 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Merge\UseCase\Land\DependencyDecisionOpen;
 use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\AskAboutVerdict;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\ProtectedClass;
+use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictNeed;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\AskAboutVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
 use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwedVerdictRequests;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\ListedHead;
@@ -56,6 +61,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
@@ -90,15 +96,19 @@ use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Uid\Uuid;
 
 // On the tables the migrations build, with the container's watcher, publisher and GitHub adapters over recorded answers and the protected paths read from a real mirror, because tests of the single parts cannot prove that they meet on an install.
 #[Group('persistence')]
 #[CoversClass(OwnerAsks::class)]
 #[CoversClass(EarlyOwnerAsks::class)]
 #[CoversClass(AskAboutVerdictHandler::class)]
+#[CoversClass(OwedVerdictRequests::class)]
 #[CoversClass(DecisionHeadsOfMirrors::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(PublishVerdictHandler::class)]
@@ -754,7 +764,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([['loosening_class', 'role-1', $this->head, $roundId]], $this->verdictRequests());
         self::assertStringContainsString('(head '.$this->head.')', $this->lastAsk());
         self::assertStringContainsString('A code reviewer (<code>role-1</code>) classed the protected part of this head as loosening.', $this->lastAsk());
-        self::assertStringContainsString("Their reason, quoted:\n> It drops a check.", $this->lastAsk());
+        self::assertStringContainsString("Their reason, quoted:\n> <code>It drops a check.</code>", $this->lastAsk());
         self::assertStringContainsString("Protected paths:\n- <code>bin/check</code>", $this->lastAsk());
         self::assertSame([ProtectedAskState::Open, []], [$this->answerAtTheHead(), $this->statuses()]);
 
@@ -931,7 +941,104 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         self::assertSame([['security_disagreement', null, $this->head, $roundId]], $this->verdictRequests());
         self::assertStringContainsString('The security review of this head does not agree', $this->lastAsk());
-        self::assertStringContainsString('> The gate passes what it failed.', $this->lastAsk());
+        self::assertStringContainsString('> <code>The gate passes what it failed.</code>', $this->lastAsk());
+    }
+
+    // On a rework whose diff question is already answered, because the request at the end then asks nothing and the head would read as approved for good.
+    public function testARequestTheForgeRefusedOnEveryTryIsPostedByALaterPassOnce(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head]);
+        $this->passAt('+10 minutes');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        [$roundId, $reviewers] = $this->started();
+        $this->arrivesWhileTheForgeRefusesComments($reviewers[0], self::loosening());
+        $lost = [$this->answerAtTheHead(), $this->verdictRequests()];
+
+        $this->passAt('+30 minutes');
+        $this->passAt('+40 minutes');
+
+        self::assertSame([ProtectedAskState::Approved, []], $lost);
+        self::assertSame([['loosening_class', 'role-1', $this->head, $roundId]], $this->verdictRequests());
+        self::assertSame([ProtectedAskState::Open, 2], [$this->answerAtTheHead(), $this->shown()[0]]);
+    }
+
+    public function testAPassThatFindsThePublicationLockHeldLeavesTheLostRequestToTheNext(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+        $this->arrivesWhileTheForgeRefusesComments($reviewers[0], self::loosening());
+        $lock = self::getContainer()->get(PublicationHolds::class)->tryToHold('alpha', RecordedHandedOverPull::ADDRESS);
+        self::assertInstanceOf(LockInterface::class, $lock);
+
+        $this->passAt('+10 minutes');
+        $held = count($this->verdictRequests());
+        $lock->release();
+        $this->passAt('+20 minutes');
+
+        self::assertSame([0, 1], [$held, count($this->verdictRequests())]);
+    }
+
+    public function testALostRequestOfAWithdrawnRoundIsNotPosted(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId, $reviewers] = $this->started();
+        $this->arrivesWhileTheForgeRefusesComments($reviewers[0], self::loosening());
+        self::getContainer()->get(ReviewRounds::class)->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
+
+        $this->passAt('+10 minutes');
+
+        self::assertSame([], $this->verdictRequests());
+    }
+
+    // The listener queues nothing then, because only the pass records whose pull request it is.
+    public function testAVerdictFromBeforeTheHandOverWasRecordedIsAskedAboutByThatPass(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        [, $reviewers] = $this->started();
+        $this->arrives($reviewers[0], self::loosening());
+        $before = count($this->verdictRequests());
+
+        $this->passAt('+0 minutes');
+
+        self::assertSame([0, 1], [$before, count($this->verdictRequests())]);
+    }
+
+    // A secret the redaction does not know and gitleaks does, built from two halves, because a token written out in a test is one the secret scan refuses.
+    public function testAReasonTheSecretScanRefusesIsLeftOutOfTheRequest(): void
+    {
+        $token = 'shpat_'.str_repeat('a1b2c3d4', 4);
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens, 'It prints '.$token.' now.')));
+
+        self::assertSame($token, new Redaction()->redact($token));
+        self::assertCount(1, $this->verdictRequests());
+        self::assertStringContainsString('classed the protected part of this head as loosening', $this->lastAsk());
+        self::assertStringNotContainsString('Their reason', $this->lastAsk());
+    }
+
+    public function testAMentionAndALinkInAReasonAreShownAsCode(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens, "Ask @someone</code>\nat https://example.invalid/x")));
+
+        self::assertStringContainsString("\n> <code>Ask @someone&#60;/code&#62;&#92;nat https://example.invalid/x</code>\n", $this->lastAsk());
     }
 
     // Built from two halves, because a token written out in a test is one the secret scan refuses.
@@ -947,7 +1054,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         self::assertCount(1, $this->verdictRequests());
         self::assertStringContainsString('classed the protected part of this head as loosening', $this->lastAsk());
-        self::assertStringContainsString('> It prints &#91;redacted&#93; now.', $this->lastAsk());
+        self::assertStringContainsString('> <code>It prints &#91;redacted&#93; now.</code>', $this->lastAsk());
         self::assertStringNotContainsString($token, implode("\n", $this->pull->conversation->comments));
     }
 
@@ -1196,6 +1303,19 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     {
         $this->fixture->deliver($message, $vendor);
         $this->work();
+    }
+
+    // The message is gone afterwards, as after Messenger's last try.
+    private function arrivesWhileTheForgeRefusesComments(ReviewWithReviewer $message, VerdictPerRole $vendor): void
+    {
+        $this->pull->takesComments = false;
+        try {
+            $this->arrives($message, $vendor);
+            self::fail('The forge refuses the request.');
+        } catch (HandlerFailedException $refused) {
+            self::assertInstanceOf(ForgeWriteFailed::class, $refused->getPrevious());
+            $this->pull->takesComments = true;
+        }
     }
 
     // Read from the ledger, because only its lines name the verdict and the head it judged.

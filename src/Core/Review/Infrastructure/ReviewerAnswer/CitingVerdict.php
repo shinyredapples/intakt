@@ -6,7 +6,6 @@ namespace Intakt\Core\Review\Infrastructure\ReviewerAnswer;
 
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\ProtectedClass;
 use Symfony\AI\Platform\Contract\JsonSchema\Attribute\Schema;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Validator\Constraints\Valid;
@@ -30,9 +29,9 @@ final readonly class CitingVerdict
         #[Valid]
         #[Schema(description: 'Lines of the change you read to reach the verdict, each with the path the diff names, its line number and its side: "added" with the number in the changed file for a line the diff adds, "removed" with the old path and the number in the old file for a line it removes. An approval counts only when at least one of them is such a line of its side, or a finding\'s file and line is a line the diff adds.')]
         public array $cited,
-        #[Schema(description: 'Only when the change touches protected paths: whether it makes the rules those files enforce stricter ("tightens"), leaves them as they are ("neutral") or weakens them ("loosens"). null otherwise.', enum: [ProtectedClass::Tightens->value, ProtectedClass::Neutral->value, ProtectedClass::Loosens->value, null])]
+        #[Schema(description: Verdict::CLASS_ASKED, enum: Verdict::CLASSES)]
         public ?string $protected = null,
-        #[Schema(description: 'One sentence saying why the protected part has that class. null when "protected" is null.')]
+        #[Schema(description: Verdict::CLASS_REASON_ASKED)]
         public ?string $protected_reason = null,
     ) {
     }

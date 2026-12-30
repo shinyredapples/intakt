@@ -22,6 +22,8 @@ use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Intakt\Core\Review\UseCase\PublishVerdict\QueueTheVerdictRequest;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictNeeds;
+use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -42,6 +44,7 @@ use Symfony\Component\Workflow\Event\CompletedEvent;
 use Symfony\Component\Workflow\Marking;
 
 #[CoversClass(QueueTheVerdictRequest::class)]
+#[CoversClass(VerdictNeeds::class)]
 final class QueueTheVerdictRequestTest extends TestCase
 {
     private const string CHANGE = 'https://github.com/acme/widget/pull/7';
@@ -143,7 +146,7 @@ final class QueueTheVerdictRequestTest extends TestCase
             return new Envelope($message);
         });
 
-        new QueueTheVerdictRequest(new HandedOverChanges($this->ledger), $bus, StoredSerializerFactory::create())($this->completed($reviewer));
+        new QueueTheVerdictRequest(new HandedOverChanges($this->ledger), $bus, new VerdictNeeds(new StoredVerdicts(StoredSerializerFactory::create())))($this->completed($reviewer));
     }
 
     /**

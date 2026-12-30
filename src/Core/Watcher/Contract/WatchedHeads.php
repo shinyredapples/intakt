@@ -152,6 +152,14 @@ final readonly class WatchedHeads
         return $this->involvesOwner($this->decisionLinesOf($listed->project, $listed->change), $listed->head);
     }
 
+    // Whether a verdict that shows a need may still raise its request, because the owner is asked about a head once and a dependency bot's only at the end. False for a head that was never read, because no question then stands in the way of the request at the end.
+    public function mayAVerdictAskAt(ListedHead $listed): bool
+    {
+        $lines = $this->decisionLinesOf($listed->project, $listed->change);
+
+        return $lines->showsAProtectedDiff($listed->head) && !$lines->isByDependencyBot($listed->head) && !$this->involvesOwner($lines, $listed->head);
+    }
+
     // What the first reading of the head recorded of each decision, or null while it was never read, because a later pass must not repeat that reading.
     /**
      * @return ?list<PayloadFields>

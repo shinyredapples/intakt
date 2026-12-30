@@ -35,6 +35,13 @@ final class ReviewerAnswerTest extends TestCase
         self::assertSame(json_decode((string) file_get_contents(self::SCHEMA_FROM_MAIN), true, flags: JSON_THROW_ON_ERROR), $sent);
     }
 
+    public function testBothAnswerFormsAskForTheClassOfTheProtectedPartInTheSameWords(): void
+    {
+        $fields = fn (string $form): array => array_map(fn (string $field): mixed => $this->at(new ResponseFormatFactory()->create($form), 'json_schema', 'schema', 'properties', $field), ['protected', 'protected_reason']);
+
+        self::assertSame($fields(ReviewerAnswer::class), $fields(CitingVerdict::class));
+    }
+
     public function testTheReviewerSchemaOffersOnlyTheDeveloperAndTheOwnerAsFixableBy(): void
     {
         $sent = new ResponseFormatFactory()->create(ReviewerAnswer::class);

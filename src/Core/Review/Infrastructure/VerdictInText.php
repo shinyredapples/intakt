@@ -10,6 +10,7 @@ use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use JsonException;
 use SensitiveParameter;
+use stdClass;
 use Symfony\AI\Platform\Exception\RuntimeException;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Serializer\Encoder\JsonDecode;
@@ -30,6 +31,8 @@ final readonly class VerdictInText
         AbstractNormalizer::REQUIRE_ALL_PROPERTIES => true,
         JsonDecode::ASSOCIATIVE => false,
     ];
+
+    private const array CLASS_FIELDS = ['protected', 'protected_reason'];
 
     public function __construct(
         private SerializerInterface $serializer,
@@ -142,7 +145,7 @@ final readonly class VerdictInText
     private function deserialized(string $content, string $form): ReviewerAnswer|CitingVerdict
     {
         try {
-            $answer = $this->serializer->deserialize($content, $form, JsonEncoder::FORMAT, self::STRICT);
+            $answer = $this->serializer->deserialize($this->withoutInvalidClass($content), $form, JsonEncoder::FORMAT, self::STRICT);
         } catch (TypeError $error) {
             // Kept so a constructor's type error still fails the mapping, because serializers before 8.2.0-BETA2 passed an object on as a list of findings: upstream/serializer-object-collection-accepts-any-object
             throw new UnexpectedValueException($error->getMessage(), $error->getCode(), $error);
@@ -150,5 +153,21 @@ final readonly class VerdictInText
 
         // Checked, because the serializer types its result only for a class it is given as a literal.
         return $answer instanceof $form ? $answer : throw new UnexpectedValueException(sprintf('The content was not deserialized into the "%s" class.', $form));
+    }
+
+    // Null in place of a class or reason that is no text, because no valid class counts as loosening, while a refused answer would be a failed review that asks the owner nothing. Every other answer stays as the model wrote it, and one that cannot be written again becomes empty, which is refused.
+    private function withoutInvalidClass(#[SensitiveParameter] string $json): string
+    {
+        $answer = json_decode($json);
+        if (!$answer instanceof stdClass) {
+            return $json;
+        }
+
+        $invalid = array_filter(self::CLASS_FIELDS, static fn (string $field): bool => isset($answer->{$field}) && !is_string($answer->{$field}));
+        foreach ($invalid as $field) {
+            $answer->{$field} = null;
+        }
+
+        return [] === $invalid ? $json : (string) json_encode($answer, JSON_PRESERVE_ZERO_FRACTION);
     }
 }

@@ -1137,6 +1137,8 @@ Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor
 
 `RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` without a recorded request to the owner is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until that request is recorded or a later round of the head is marked stale ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
+After both kinds of retry (the lost withdrawal is below) it posts the request to the owner that a stored verdict of the head still owes ([A request a verdict raises](handed-to-intakt.md#a-request-a-verdict-raises)).
+
 It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and any other round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
 
 Two passes at one deadline therefore queue one retry, and a crash leaves either both the entry and the next deadline or neither.
