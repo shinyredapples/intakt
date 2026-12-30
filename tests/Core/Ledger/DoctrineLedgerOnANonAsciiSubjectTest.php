@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Ledger;
 
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -14,6 +13,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
+use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -53,9 +53,7 @@ final class DoctrineLedgerOnANonAsciiSubjectTest extends KernelTestCase
         self::assertInstanceOf(ManagerRegistry::class, $registry);
         $manager = $registry->getManager();
         self::assertInstanceOf(EntityManagerInterface::class, $manager);
-        $tool = new SchemaTool($manager);
-        $tool->dropDatabase();
-        $tool->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $connection = $manager->getConnection();
         if ($connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
             $connection->executeStatement('ALTER TABLE ledger_event MODIFY subject VARCHAR(255) CHARACTER SET latin1 COLLATE latin1_swedish_ci DEFAULT NULL');

@@ -441,9 +441,10 @@ jobs:
             echo "$service=${images[$service]% }" >> "$GITHUB_OUTPUT"
             echo "$service=${images[$service]% }"
           done
-  # One job per engine, so the engines stop competing for one runner; the rest is in docs/architecture/ci.md.
+  # One job per engine, so the engines stop competing for one runner, and two for PostgreSQL, each with half of the test
+  # files; the rest is in docs/architecture/ci.md.
   persistence-engine:
-    name: persistence (${{ matrix.engine }})
+    name: persistence (${{ matrix.engine }}, ${{ matrix.part }})
     needs: [changes, ref]
     if: ${{ !cancelled() && !failure() && needs.changes.result == 'success' && needs.changes.outputs.persistence == 'true' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
@@ -451,7 +452,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [mysql, mariadb, postgresql]
+        include:
+          - { engine: mysql, part: 1/1 }
+          - { engine: mariadb, part: 1/1 }
+          - { engine: postgresql, part: 1/2 }
+          - { engine: postgresql, part: 2/2 }
     services:
       # Each image reads its own variables, so one list serves all three; MariaDB's also reads the MYSQL_* aliases, which
       # is harmless because their values agree. The data directory and the health check are the engine's own.
@@ -495,11 +500,12 @@ jobs:
         if: ${{ !cancelled() && steps.image.outcome == 'success' }}
         env:
           ENGINE: ${{ matrix.engine }}
+          PART: ${{ matrix.part }}
           IMAGE: ${{ needs.changes.outputs[matrix.engine] }}
           NETWORK: ${{ job.services.database.network }}
           URL: ${{ matrix.engine == 'postgresql' && 'postgresql://postgres@database:5432/intakt' || 'mysql://root@database:3306/intakt' }}
           COMPOSER_CACHE: ${{ runner.temp }}/composer-cache
-        run: .github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL"
+        run: .github/ci/persistence-engines.sh "$ENGINE|$IMAGE|$NETWORK|$URL|$PART"
   # The one required status of the engines. Its if names the failed main and ref jobs instead of failure(), which would
   # count a failed engine job and skip this one, and a skipped required check reads as green.
   persistence:

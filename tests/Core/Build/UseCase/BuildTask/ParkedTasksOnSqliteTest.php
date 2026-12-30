@@ -8,7 +8,6 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\PullRequestHead;
@@ -32,6 +31,7 @@ use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -451,9 +451,7 @@ final class ParkedTasksOnSqliteTest extends KernelTestCase
             self::assertSame('delete', $this->connection()->fetchOne('PRAGMA journal_mode=DELETE'));
         }
 
-        $tool = new SchemaTool($this->manager());
-        $tool->dropDatabase();
-        $tool->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
     }
 
     private function readerHoldingASharedLock(): Connection

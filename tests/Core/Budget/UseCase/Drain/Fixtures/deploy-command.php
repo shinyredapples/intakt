@@ -240,7 +240,17 @@ if ('fake-members' === $mode) {
     // Session 4194305 is the one deploy-owner.php puts 4242 in before the launch, with start time 300 when the test says so, and 4243 comes into it, or into one of its own, after the launch.
     $older = static fn (int $pid, int $start, string $state = 'S'): string => $statLine($pid, $state, 4194305, 4194305, 1, $start);
     $member = ['/4242' => [$older(4242, 300)]];
+    // A later process with the deploy's group id, in a session that has the same id or in another one. It comes with the group's SIGKILL, which finds no process, or a second later with the SIGKILL that ends the last process the cleanup knew, because only then is the id surely reused after the group was found empty.
+    $ofTheReusedGroup = static fn (int $session, int $pid = 4242): string => $statLine($pid, 'S', (int) getmypid(), $session, 1, 300);
+    // The child of a marked process takes the freed id as its pid, because only a process with that pid can start a session or a group of that id, and it leads one in its parent's session or in its own.
+    $markedChild = static fn (int $session): array => ['/4240' => [$elsewhere(4240), $marked."\0"], '/.on-4240-9/'.getmypid() => [$ofTheReusedGroup($session, (int) getmypid()), $marked."\0"]];
     $detached = match ($arguments[3]) {
+        'group-id-reused-at-the-group-kill' => ['/.on-group-9/4242' => [$ofTheReusedGroup((int) getmypid())]],
+        'group-id-reused-elsewhere-at-the-group-kill' => ['/.on-group-9/4242' => [$ofTheReusedGroup($anotherSession)]],
+        'group-id-reused-in-a-later-round' => ['/4240' => [$outsider(4240)], '/.on-4240-9/4242' => [$ofTheReusedGroup((int) getmypid())]],
+        'group-id-reused-elsewhere-in-a-later-round' => ['/4240' => [$outsider(4240)], '/.on-4240-9/4242' => [$ofTheReusedGroup($anotherSession)]],
+        'group-id-reused-by-a-marked-child' => $markedChild((int) getmypid()),
+        'group-id-reused-elsewhere-by-a-marked-child' => $markedChild($anotherSession),
         'unreadable-in-an-older-session' => [...$member, '/4243' => [$older(4243, 400), null]],
         'empty-in-an-older-session' => [...$member, '/4243' => [$older(4243, 400), '']],
         'unreadable-in-an-older-session-of-a-zombie' => ['/4242' => [$older(4242, 300, 'Z'), ''], '/4243' => [$older(4243, 400), null]],
@@ -266,6 +276,8 @@ if ('fake-members' === $mode) {
         'late-child-of-a-vanished' => [...$lateChild, $inTheConfirmingListing => [null]],
         'late-child-of-a-zombie' => [...$lateChild, $inTheConfirmingListing => [$elsewhere(4242, 'Z'), '']],
         'late-child-of-one-that-dropped-the-marker' => [...$lateChild, $inTheConfirmingListing => [$elsewhere(4242)]],
+        'unrelated-gone-in-the-confirming-listing' => ['/4240' => [$outsider(4240, 'Z')], $inTheConfirmingListing => [null]],
+        'unreadable-late-child-of-a-vanished' => ['/4240' => [$outsider(4240, 'Z')], $inTheConfirmingListing => [null], $afterTheConfirmingListing => [$elsewhere(4243), null]],
         default => null,
     };
 

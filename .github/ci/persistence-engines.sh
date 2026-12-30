@@ -17,12 +17,12 @@ mkdir -p "$cache"
 chmod -R a+rX "$cache"
 
 run_engine() {
-  local name=$1 network=$2 url=$3 status
+  local name=$1 network=$2 url=$3 part=$4 status
   if docker run --rm --user 1000:1000 --network "$network" --env DATABASE_URL="$url" \
       --tmpfs /home/ci:rw,exec,uid=1000,gid=1000,mode=0755,size=2g --tmpfs /tmp:rw,exec,size=512m \
       --volume "$cache:/composer-cache:ro" --env COMPOSER_CACHE_DIR=/composer-cache --env COMPOSER_CACHE_READ_ONLY=1 \
       --volume "$GITHUB_WORKSPACE:/workspace:ro" \
-      "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh vendor/bin/phpunit --group persistence > "$out/$name.log" 2>&1; then
+      "$CI_IMAGE" sh /workspace/.github/ci/run-on-copy.sh .github/ci/persistence-part.sh "$part" > "$out/$name.log" 2>&1; then
     status=0
   else
     status=$?
@@ -34,10 +34,10 @@ run_engine() {
 names=()
 declare -A images
 for engine in "$@"; do
-  IFS='|' read -r name image network url <<< "$engine"
+  IFS='|' read -r name image network url part <<< "$engine"
   names+=("$name")
   images[$name]=$image
-  run_engine "$name" "$network" "$url" &
+  run_engine "$name" "$network" "$url" "$part" &
 done
 wait
 

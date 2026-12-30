@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
@@ -270,8 +269,7 @@ final class FillBuildSlotOnHoldTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->log = new BufferingLogger();
         $this->clock = new MockClock(self::WEDNESDAY);
     }

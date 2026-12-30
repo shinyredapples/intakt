@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Ledger;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -21,6 +20,7 @@ use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\RefuseChangesToStoredEvents;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
+use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -704,13 +704,7 @@ final class DoctrineLedgerTest extends KernelTestCase
 
     private function createSchema(): void
     {
-        $manager = $this->registry->getManager();
-        self::assertInstanceOf(EntityManagerInterface::class, $manager);
-        $metadata = $manager->getMetadataFactory()->getAllMetadata();
-
-        $tool = new SchemaTool($manager);
-        $tool->dropDatabase();
-        $tool->createSchema($metadata);
+        EmptyDatabase::rowsIn(self::getContainer());
     }
 
     private function closeTheManager(): void

@@ -39,6 +39,13 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
         WHERE c.relnamespace = current_schema()::regnamespace
         SQL;
 
+    // By the size of its file, because a stored row takes at least one page and a truncate leaves none, while planning a query that asks every table for a row took a quarter of each reset.
+    private const string FILLED_TABLES = <<<'SQL'
+        SELECT c.relname FROM pg_class c
+        WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r' AND c.relname IN (?) AND pg_relation_size(c.oid) > 0
+        ORDER BY c.relname
+        SQL;
+
     public function __construct(private Connection $connection)
     {
     }
@@ -104,9 +111,8 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
      */
     private function filledTables(array $tables): array
     {
-        $rowsIn = array_map(fn (string $table): string => sprintf('SELECT %s WHERE EXISTS (SELECT 1 FROM %s)', $this->connection->quote($table), $this->quoted($table)), $tables);
         /** @var list<string> $filled */
-        $filled = [] === $rowsIn ? [] : $this->connection->fetchFirstColumn(implode(' UNION ALL ', $rowsIn));
+        $filled = $this->connection->fetchFirstColumn(self::FILLED_TABLES, [$tables], [ArrayParameterType::STRING]);
 
         return $filled;
     }

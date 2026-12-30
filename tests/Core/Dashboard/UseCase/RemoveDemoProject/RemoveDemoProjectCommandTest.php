@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase\RemoveDemoProject;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTrends;
@@ -203,10 +202,9 @@ final class RemoveDemoProjectCommandTest extends KernelTestCase
     protected function setUp(): void
     {
         $container = self::getContainer();
-        EmptyDatabase::in($container);
+        EmptyDatabase::rowsIn($container);
         $entities = $container->get('doctrine')->getManager();
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
         AppendOnlyTriggers::in($entities->getConnection());
         $this->locks = new InMemoryStore();
         $this->live = new PublishedLiveEvents();
