@@ -129,7 +129,9 @@ The marker names the head, not the round or the text. So a later round, or a ret
 
 Earlier releases wrote the round into the marker instead (`<round> part <n>`, later `<round> <digest> part <n>`). A comment of this App with such a marker counts as that part when its first line is the request's heading for this head (`OwnerAskMarker::marks()`). So a request an earlier release posted but could not record is only recorded after an upgrade, not posted again. Tests: `OwnerAskMarkerTest`, `FinalAskTest`.
 
-The secret scan covers the parts too, in two forms (`GitHubForge::scannedFormsOf()`): as written, and without the `<code>` tags and with entities decoded, because the escaped file name inside `<code>` would hide a key from gitleaks's rules. No other tag is taken out, so a key in angle brackets is scanned too. A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`). [A request a verdict raises](#a-request-a-verdict-raises) is posted again without the reviewer's reason instead.
+The secret scan covers the parts too, in two forms (`GitHubForge::scannedFormsOf()`): as written, and without the `<code>` tags and with entities decoded, because the escaped file name inside `<code>` would hide a key from gitleaks's rules. No other tag is taken out, so a key in angle brackets is scanned too.
+
+A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`). [A request a verdict raises](#a-request-a-verdict-raises) is posted again without the reviewer's reason instead.
 
 A question about a decision is posted before the review comment. `DecisionReadings` passes its file names and findings through the `Redactor` before the ledger keeps them, so a credential Intakt holds or a known key shape reads `[redacted]` in both, and the review comment follows. A secret only the scan knows ends the publication there, with the `error` and neither comment. The rest of this section is about a head without such a question.
 

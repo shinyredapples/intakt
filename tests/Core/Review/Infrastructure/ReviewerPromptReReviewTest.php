@@ -172,7 +172,13 @@ final class ReviewerPromptReReviewTest extends TestCase
      */
     private function promptWith(?ScopedReReview $since, ProtectedPart $protected): array
     {
-        $messages = $this->messagesOf(new ReviewBrief($this->change(), [], 2, since: $since, protected: $protected), ReviewLane::Code);
+        $messages = $this->messagesOf(new ReviewBrief(
+            $this->change(),
+            [],
+            2,
+            since: $since,
+            protected: $protected,
+        ), ReviewLane::Code);
 
         return [(string) $messages->getSystemMessage()?->getContent(), $this->textsIn($messages)];
     }

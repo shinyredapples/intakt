@@ -263,7 +263,11 @@ final class ScopedReReviewTest extends KernelTestCase
     {
         $heads = self::createStub(ProtectedHeads::class);
         $heads->method('of')->willReturn($changes);
-        $this->fixture = new RoundFixture(self::getContainer(), checkoutRoot: $this->repository->path, protected: $heads);
+        $this->fixture = new RoundFixture(
+            self::getContainer(),
+            checkoutRoot: $this->repository->path,
+            protected: $heads,
+        );
     }
 
     private function cartWith(string ...$lines): string

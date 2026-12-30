@@ -30,7 +30,7 @@ final readonly class ScopedReReviews
     ) {
     }
 
-    // With the protected part of the whole change for every lane but the docs one, whose reviewer gives no class.
+    // The docs lane without the protected part, because its reviewer gives no class.
     /**
      * @param Closure(string): string $partOf
      * @param list<Finding>           $known
@@ -49,7 +49,7 @@ final readonly class ScopedReReviews
      */
     private function diffScopeOf(RoundReviewer $reviewer, Closure $partOf, array $known): ReReviewScope
     {
-        $round =$reviewer->round();
+        $round = $reviewer->round();
         $whole = $partOf($round->diff());
         $last = $this->lastReviewBy($reviewer);
         $since = $last instanceof RoundReviewer ? $this->reviewShownAgain($last, $known) : null;
