@@ -3573,7 +3573,7 @@ A finding stored with `fixable_by` `builder` reads back as fixable by the develo
 The Code reviewers' verdict step sorts the reviewers' findings. It asks a small model on the `light` tier of the project only for the findings that need it (see below). The model reads the task, the list of files the change touches and those findings, and marks each one:
 
 - `act`: fix it now. A small local edit in a file the change already touches, such as wording, a name, a comment or a missing test case, is `act`.
-- `defer`: real, but it needs its own design or tests, or files outside the change. So is an old defect in an unchanged line that the change does not affect (see [below](#p3-findings-about-an-unchanged-line)).
+- `defer`: real, but it needs its own design or tests, or files outside the change. So is an old defect the change does not affect, in a file the change does not touch (see [below](#p3-findings-about-an-unchanged-line)).
 - `reject`: wrong, taste, or against a non-goal of the task.
 
 The verdict step can also mark a P1 or P2 finding `defer` or `reject` and give its reason, when it disagrees with or doubts the finding. That mark does not remove it: a P1 or P2 finding stays on the Developer's list whatever its mark. Only a P3 finding is deferred or rejected by its mark.
@@ -3614,7 +3614,9 @@ Backticks the check cannot read for sure can only keep a finding: it stays when 
 
 <a id="p3-findings-about-an-unchanged-line"></a>
 
-**P3 findings about an unchanged line.** When none of a P3 finding's quotes is found in the change, the check looks in the one file the finding names, as it is in the reviewed checkout. A quote found there keeps the finding and marks it as about an unchanged line. A file that is missing, a link, under a linked folder or outside the checkout keeps nothing.
+**P3 findings about an unchanged line.** For a P3 finding in a file the change does not touch, the check also looks in that one file, as it is in the reviewed checkout. A quote found there keeps the finding and marks it as about an unchanged line, also when the change holds one of the quoted names. A file that is missing, a link, under a linked folder or outside the checkout keeps nothing.
+
+A P3 finding about an unchanged line of a file the change does touch gets no mark: the ordinary rules above judge it, so a small local edit there is `act`.
 
 A marked finding always goes to the model, also when every reviewer reported it. The model is told to answer `act` only when the change makes that line wrong, and `defer` for an old defect the change does not affect or when it is unsure. A deferred one is a follow-up and does not block the change. P1 and P2 findings get no second look: one that quotes only code outside the change is dropped.
 

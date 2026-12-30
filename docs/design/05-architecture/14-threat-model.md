@@ -314,7 +314,7 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
   For a round the watcher starts, the task opens with the pull request's title and description (a description too long for the reviewers' ceiling is split around the instruction, and the verdict step reads it all) only when its author is trusted (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
-  A P3 finding that plain code marks as about an unchanged line is act only when the change makes that line wrong, else defer. The marker is one fixed word pair on the finding's first line inside the fence, set from where plain code found the quote and never from the reviewer's answer. A finding's text that imitates it can at most turn a P3 into a follow-up.
+  A P3 finding that plain code marks as about an unchanged line, because it quotes code of a file the change does not touch, is act only when the change makes that line wrong, else defer. The marker is one fixed word pair on the finding's first line inside the fence, set from the files of the diff and the head's version of the file the finding names, and never from the reviewer's answer. A finding's text that imitates it can at most turn a P3 into a follow-up.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
 
@@ -335,7 +335,7 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
 
   For that P3 lookup plain code reads only the one file the finding names, in the round's checkout and with the bounds of the declaration check: a path outside the checkout, in the git directory, through a link or to anything but a regular file is not read. The file's content goes into no prompt, only the marker does.
 
-  The risk: a real finding that quotes only code absent from the change (a name the fix still has to add, written without any name the change holds) is dropped and does not reach the Developer.
+  The risk: a real finding that quotes only code absent from the change (a name the fix still has to add, written without any name the change holds) is dropped and does not reach the Developer. A P3 is the exception when the file it names holds a quote at the head: it reaches the verdict step.
 
   Its reason is recorded with the round (`dropped` in `judge_done`), with the changed lines nearest to each quote (`NearestChangedLines`, plain code, at most three short lines per quote), so the drop can be seen and checked. Those lines are code of the change and go into no prompt of Intakt's.
 

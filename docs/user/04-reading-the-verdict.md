@@ -61,7 +61,7 @@ Start with the P1 cards.
 
 Reviewers sometimes report code that does not exist. A finding is dropped when the change holds none of the names it quotes between backticks.
 
-A P3 may also quote the file it names. The owl then keeps it only when your change makes that line wrong; an old defect becomes a follow-up and never blocks you.
+A P3 may also quote the file it names. In a file your change does not touch, the owl keeps it only when your change makes that line wrong; an old defect there becomes a follow-up and never blocks you.
 
 A dropped finding shows apart, marked **Quote not found in the code**. Its **Quoted code** shows what it quoted and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
 
