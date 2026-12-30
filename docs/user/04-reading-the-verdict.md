@@ -26,7 +26,7 @@ Plain code decides the outcome from the votes and the list, never from a reviewe
 
 When the reviewers agree, the Code reviewers' verdict step needs no model call: all approve, or all raise the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
-So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the P3 findings and the ones that remain unshared after the quote check. When their decisions differ, the call gets every finding the quote check kept. When the quote check keeps none, no model call runs.
+So does a finding not every reviewer raised. When the reviewers give the same decision, an urgent or should-fix finding every reviewer raised is on the list without the call, which gets only the rest. When their decisions differ, the call gets every finding the quote check kept. With none kept, no model call runs.
 
 ## No verdict on a merged pull request
 
@@ -59,9 +59,11 @@ Start with the P1 cards.
 
 ## Why every finding quotes the code
 
-Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code looks for the names it quotes between backticks in the change. A finding whose quotes are all missing is dropped.
+Reviewers sometimes report code that does not exist. A finding is dropped when the change holds none of the names it quotes between backticks.
 
-A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
+A P3 may also quote the file it names. The owl then keeps it only when your change makes that line wrong; an old defect becomes a follow-up and never blocks you.
+
+A dropped finding shows apart, marked **Quote not found in the code**. Its **Quoted code** shows what it quoted and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
 
 A finding that only says a PHP name, a file or a test is missing skips that check: if the head surely holds it, the card reads **Refuted by the head's code** and it no longer counts.
 

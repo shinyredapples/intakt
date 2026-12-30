@@ -784,6 +784,109 @@ final class DecideRoundTest extends KernelTestCase
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F2'], 'follow_ups' => []]], $this->judgeCalls());
     }
 
+    public function testAnAgreedP3QuotingAnUnchangedLineTheChangeMakesWrongIsJudgedAndActedOn(): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "return \$this->ghostTotal();\n"]);
+        $shared = new Verdict(Decision::Changes, [$this->unchanged('A', Severity::P3)], [], []);
+        $round = $this->roundOfTwo($shared, $shared);
+        $model = new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(1, $model->calls);
+        self::assertSame(['F1', 'F2'], $this->askedAsUnchangedLines($model));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2'], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
+        self::assertSame('model', $this->judgeDonePayloads()[0]['path']);
+    }
+
+    public function testAnOldDefectInAnUnchangedLineBecomesAFollowUpAndDoesNotBlock(): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "return \$this->ghostTotal();\n"]);
+        $shared = new Verdict(Decision::Changes, [$this->unchanged('A', Severity::P3)], [], []);
+        $round = $this->roundOfTwo($shared, $shared);
+        $model = new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => ['F1', 'F2']]], $this->judgeCalls());
+        self::assertSame(['approve', 'approve'], $this->recordedVotes());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, ?string}>
+     */
+    public static function headsWithoutTheQuoteInTheNamedFile(): iterable
+    {
+        yield 'in no file' => [['src/Order.php' => "return 0;\n"], 'src/Order.php'];
+        yield 'only in another file' => [['src/Order.php' => "return 0;\n", 'src/Other.php' => "ghostTotal();\n"], 'src/Order.php'];
+        yield 'in a file the finding does not name' => [['src/Order.php' => "ghostTotal();\n"], null];
+        yield 'in a file the head does not hold' => [['src/Other.php' => "ghostTotal();\n"], 'src/Order.php'];
+        yield 'outside the checkout' => [['src/Order.php' => "ghostTotal();\n"], '../src/Order.php'];
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    #[DataProvider('headsWithoutTheQuoteInTheNamedFile')]
+    public function testAP3WhoseQuoteIsNotInTheFileItNamesIsStillDropped(array $files, ?string $named): void
+    {
+        $this->checkOutHead($files);
+
+        $this->assertDroppedForItsQuote($this->unchanged('A', Severity::P3, $named));
+    }
+
+    public function testAP3NamingALinkToAFileThatHoldsItsQuoteIsStillDropped(): void
+    {
+        $this->checkOutHead(['src/Real.php' => "ghostTotal();\n"]);
+        self::assertTrue(symlink('Real.php', $this->checkout->path.'/src/Order.php'));
+
+        $this->assertDroppedForItsQuote($this->unchanged('A', Severity::P3));
+    }
+
+    public function testAP3QuotingAnUnchangedLineIsStillDroppedWhenTheCheckoutIsGone(): void
+    {
+        $this->checkOutHead(['src/Order.php' => "ghostTotal();\n"]);
+        $round = $this->roundReporting([$this->unchanged('A', Severity::P3)]);
+        $this->checkout->remove();
+        $this->checkout = null;
+        $model = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(0, $model->calls);
+        self::assertSame(['F1'], $this->droppedIds());
+    }
+
+    #[DataProvider('blockingSeverities')]
+    public function testABlockingFindingQuotingOnlyAnUnchangedLineIsStillDropped(Severity $severity): void
+    {
+        $this->checkOutHead(['src/Order.php' => "ghostTotal();\n"]);
+
+        $this->assertDroppedForItsQuote($this->unchanged('A', $severity));
+    }
+
+    /**
+     * @return iterable<string, array{Severity}>
+     */
+    public static function blockingSeverities(): iterable
+    {
+        yield 'P1' => [Severity::P1];
+        yield 'P2' => [Severity::P2];
+    }
+
+    public function testOnlyTheP3FoundOutsideTheChangeIsMarkedAsAboutAnUnchangedLine(): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "ghostTotal();\n"]);
+        $round = $this->roundReporting([$this->quoting('A', Severity::P3, '`new` hides the total.'), $this->unchanged('B', Severity::P3), $this->finding('C', Severity::P3)]);
+        $model = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(['F1', 'F2', 'F3'], array_column($this->askedOf($model), 0));
+        self::assertSame(['F2'], $this->askedAsUnchangedLines($model));
+    }
+
     public function testAFindingWithoutAQuoteAndASymbolAbsentFromTheChangeReachesTheJudge(): void
     {
         $finding = new Finding('A', Severity::P1, 'src/Thing.php', 1, 'grepName', 'The command is built from user input.', FixableBy::Builder, false, null, null);
@@ -1010,9 +1113,59 @@ final class DecideRoundTest extends KernelTestCase
     // A checkout holding the file the round's diff changes, because the nearest lines are read from the checked-out file.
     private function checkOutThingHolding(string $content): void
     {
+        $this->checkOutHead(['src/Thing.php' => $content]);
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    private function checkOutHead(array $files): void
+    {
         $this->checkout = new TemporaryRepository();
-        $this->checkout->commitFile('src/Thing.php', $content);
+        foreach ($files as $path => $content) {
+            $this->checkout->commitFile($path, $content);
+        }
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), $this->checkout->path);
+    }
+
+    // On a file the round's diff does not touch, because the text of a touched file already belongs to the change.
+    private function unchanged(string $id, Severity $severity, ?string $file = 'src/Order.php'): Finding
+    {
+        return new Finding($id, $severity, $file, 1, null, '`ghostTotal()` still reads the old total.', FixableBy::Builder, false, null, null);
+    }
+
+    private function assertDroppedForItsQuote(Finding $finding): void
+    {
+        $round = $this->roundReporting([$finding]);
+        $model = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(0, $model->calls);
+        self::assertSame(['F1'], $this->droppedIds());
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => []]], $this->judgeCalls());
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function droppedIds(): array
+    {
+        $dropped = $this->judgeDonePayloads()[0]['dropped'];
+        self::assertIsArray($dropped);
+
+        return array_column($dropped, 'id');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function askedAsUnchangedLines(ScriptedDecision $model): array
+    {
+        $asked = $model->asked;
+        self::assertInstanceOf(VerdictStepRequest::class, $asked);
+
+        return array_map(static fn (Finding $finding): string => $finding->id, $asked->aboutUnchangedLines);
     }
 
     // At one place, so a finding that is dropped would otherwise be merged with the other.

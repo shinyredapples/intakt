@@ -539,7 +539,7 @@ Under the tiles, up to three charts, each with a short title and a chip saying w
 
   A legend names the solid part of each bar, and the number in brackets above it ("3 (2 alone)"), as the findings only one reviewer reported (no other reviewer of the same round reported them).
 
-  A finding the Code reviewers' verdict step joined into an entry counts with the entry's other findings. It counts under the severity its own reviewer gave it, even when the entry took a higher one from a finding it joined. A finding dropped before the verdict step (it quotes code the change does not hold) still counts for its reviewer.
+  A finding the Code reviewers' verdict step joined into an entry counts with the entry's other findings. It counts under the severity its own reviewer gave it, even when the entry took a higher one from a finding it joined. A finding dropped before the verdict step (for example, for quoting code that is not there) still counts for its reviewer.
 
   The takeaway names the reviewer with the most P1 findings and how many of them only it found ("The security reviewer found the most P1 findings, 3, and 2 of them no other reviewer found."). With a tie it names every reviewer tied at the top with how many only each of them found. Without a P1 it says "No reviewer found a P1 finding.".
 
@@ -3379,7 +3379,23 @@ Each reviewer of a round has its own states (queued, running, interrupted, verdi
 
 Stopping the command with Ctrl-C (SIGINT) or SIGTERM removes the snapshot before it exits, with exit code 130 or 143 (on a PHP with the `pcntl` extension, which the console needs to handle signals). A run killed with SIGKILL cannot clean up and may leave an `intakt-review-*` worktree behind: `git worktree list` shows it, and `git worktree remove --force <path>` removes it.
 
-The outcome comes from plain code, never from what a reviewer wrote: `approve` when the project's quorum policy is met, otherwise `changes` when a reviewer asked for changes with a finding on the act list, otherwise `blocked` (a reviewer that failed or was blocked gives no approval). A reviewer that asked for changes only with P3 findings, all of which the judge deferred or rejected (a gate-gap P3 the judge marked `act` counts as deferred), counts as approving: the deferred findings become follow-ups and the rejected ones are dropped, so no reviewer holds the review at `changes` only for findings the judge deferred or rejected. A reviewer that asked for changes with no finding on the act list in any other way (its findings quote code the change does not hold, so the judge never saw them; the judge's answer could not be read, so its P3 findings got no mark; or its answer uses one of the finding ids Intakt keeps for a failed review, such as `no-tools`, whose findings are never recorded) counts as `blocked`, so a review judged with counted votes that ends as `changes` always names something to act on (a round judged before votes were counted keeps the verdicts as given, see [Reading a verdict](#reading-a-verdict)). The dashboard's review page shows the same outcome. The verdict published for a loop differs in one case: an approval whose act list still holds a P1 (the quorum was met beside a reviewer's P1) is published as `changes`. The act list is every P1 and P2 finding that passed the quote check plus the P3 findings the judge marked `act`. The tokens are the prompt, completion and total tokens (the prompt includes cached input, and the cache read, cache write and cached parts appear beside it when they are not 0) of the model calls made for this round, that is each reviewer's calls and the judge's call (as recorded in the ledger, including calls that failed after spending tokens); each of these calls is recorded with the round it was made for, so another round of the same project running at the same time is not counted. The cost prices each of those calls by its model, from the prices you set (see [The cost of a round](#the-cost-of-a-round)).
+The outcome comes from plain code, never from what a reviewer wrote: `approve` when the project's quorum policy is met, otherwise `changes` when a reviewer asked for changes with a finding on the act list, otherwise `blocked` (a reviewer that failed or was blocked gives no approval).
+
+A reviewer that asked for changes only with P3 findings, all of which the judge deferred or rejected (a gate-gap P3 the judge marked `act` counts as deferred), counts as approving: the deferred findings become follow-ups and the rejected ones are dropped, so no reviewer holds the review at `changes` only for findings the judge deferred or rejected.
+
+A reviewer that asked for changes with no finding on the act list in any other way counts as `blocked`:
+
+- its findings were dropped by the quote check, so the judge never saw them;
+- the judge's answer could not be read, so its P3 findings got no mark;
+- its answer uses one of the finding ids Intakt keeps for a failed review, such as `no-tools`, whose findings are never recorded.
+
+So a review judged with counted votes that ends as `changes` always names something to act on (a round judged before votes were counted keeps the verdicts as given, see [Reading a verdict](#reading-a-verdict)).
+
+The dashboard's review page shows the same outcome. The verdict published for a loop differs in one case: an approval whose act list still holds a P1 (the quorum was met beside a reviewer's P1) is published as `changes`. The act list is every P1 and P2 finding that passed the quote check plus the P3 findings the judge marked `act`.
+
+The tokens are the prompt, completion and total tokens (the prompt includes cached input, and the cache read, cache write and cached parts appear beside it when they are not 0) of the model calls made for this round.
+
+That is each reviewer's calls and the judge's call (as recorded in the ledger, including calls that failed after spending tokens); each of these calls is recorded with the round it was made for, so another round of the same project running at the same time is not counted. The cost prices each of those calls by its model, from the prices you set (see [The cost of a round](#the-cost-of-a-round)).
 
 A reviewer whose findings are each such a P3 or a finding the declaration check refuted counts as approving too (see [Sorting findings in the Code reviewers' verdict step](#sorting-findings-in-the-code-reviewers-verdict-step)). A refuted finding sets aside only its own reviewer's vote: another reviewer repeating its id with other words, or citing another file, still counts, and a quote drop never counts as approval. A refuted finding is not on the act list.
 
@@ -3557,7 +3573,7 @@ A finding stored with `fixable_by` `builder` reads back as fixable by the develo
 The Code reviewers' verdict step sorts the reviewers' findings. It asks a small model on the `light` tier of the project only for the findings that need it (see below). The model reads the task, the list of files the change touches and those findings, and marks each one:
 
 - `act`: fix it now. A small local edit in a file the change already touches, such as wording, a name, a comment or a missing test case, is `act`.
-- `defer`: real, but it needs its own design or tests, or files outside the change.
+- `defer`: real, but it needs its own design or tests, or files outside the change. So is an old defect in an unchanged line that the change does not affect (see [below](#p3-findings-about-an-unchanged-line)).
 - `reject`: wrong, taste, or against a non-goal of the task.
 
 The verdict step can also mark a P1 or P2 finding `defer` or `reject` and give its reason, when it disagrees with or doubts the finding. That mark does not remove it: a P1 or P2 finding stays on the Developer's list whatever its mark. Only a P3 finding is deferred or rejected by its mark.
@@ -3590,11 +3606,17 @@ Only the other findings go to the verdict step: P3 findings and those not every 
 
 Before the verdict step is asked, plain code (no model) runs a quote check on each finding. It reads the code a finding quotes inline between backticks (such as `` `grepName` ``). It looks for the names in it in the change: the diff and the files the diff touches, as they are in the reviewed checkout.
 
-A finding is dropped when it quotes code and none of its quotes is found there. So a finding about a name nobody wrote ("`grepName` is not defined" on a change that only uses `customerName`) never reaches the verdict step or the Developer's list; the review page lists it apart, with its reason. A real finding at the same file and line is never merged under it.
+A finding is dropped when it quotes code and none of its quotes is found there, apart from a P3 about [an unchanged line](#p3-findings-about-an-unchanged-line). So a finding about a name nobody wrote ("`grepName` is not defined" on a change that only uses `customerName`) never reaches the verdict step or the Developer's list; the review page lists it apart, with its reason. A real finding at the same file and line is never merged under it.
 
 A quote counts as found when any name in it is found as a whole name. Two backticks on each side may have spaces inside them (``` `` customerName `` ```).
 
 Backticks the check cannot read for sure can only keep a finding: it stays when a name between them is found, and they never cause a drop. These are a space right inside single backticks, three or more backticks within a line, or a different number of backticks on each side. So are two or more backticks on each side around code that holds fewer backticks, such as ```` ``` customerName + `suffix` ``` ````.
+
+<a id="p3-findings-about-an-unchanged-line"></a>
+
+**P3 findings about an unchanged line.** When none of a P3 finding's quotes is found in the change, the check looks in the one file the finding names, as it is in the reviewed checkout. A quote found there keeps the finding and marks it as about an unchanged line. A file that is missing, a link, under a linked folder or outside the checkout keeps nothing.
+
+A marked finding always goes to the model, also when every reviewer reported it. The model is told to answer `act` only when the change makes that line wrong, and `defer` for an old defect the change does not affect or when it is unsure. A deferred one is a follow-up and does not block the change. P1 and P2 findings get no second look: one that quotes only code outside the change is dropped.
 
 Fenced code blocks, quoted paths and file names, and quoted numbers are not checked. A line that starts with three backticks opens a fenced block only when no other backtick follows on that line, as in Markdown. So a line starting with an inline quote in three backticks (```` ```grepName``` is not defined ````) is read as a quote, and the lines after it are still checked.
 
