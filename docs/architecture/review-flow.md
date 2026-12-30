@@ -12,6 +12,7 @@ Worth knowing:
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
 - While the engine lacks this release's egress proxy image, a round with a reviewer that would run in a container is refused before it opens, and such a queued reviewer waits ([The proxy image](job-containers.md#the-proxy-image)).
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
+- A P3 whose quotes only the head's version of the file it names holds is kept too, marked as about an unchanged line, and the verdict step acts on it only when the change makes that line wrong ([P3 findings about an unchanged line](#p3-findings-about-an-unchanged-line)).
 - A finding whose `search_target` is set (kind `name`, `file` or `test`) skips the quote check, because its quote is the target it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
@@ -48,7 +49,7 @@ flowchart TD
     verdicts --> complete{"Every reviewer in?"}
     complete -->|no| wait["The round stays collecting"]
     complete -->|yes| collected["Round complete: findings join the change's finding list"]
-    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, and the declaration check drops a claim that a name, file or test is missing when the head holds it, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
+    collected --> verdictStep["DecideRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change nor, for a P3, in the file it names at the head, and the declaration check drops a claim that a name, file or test is missing when the head holds it, never a moved claim; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the verdict step marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act, a P3 about an unchanged line only when the change makes that line wrong); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the verdict step's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
     verdictStep --> act["Act list (every kept P1 and P2, and the P3s marked act that are neither a gate gap nor an owner's proposal), follow-ups (the P3s marked defer, and a gate-gap P3 or an owner's proposal marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote, the P2s a split approval leaves open and a key for each P1 in judge_done"]
     act --> recurring["recurring_p1_found for each round on another head than the first that flagged the same P1 key"]
     recurring --> ledger
@@ -667,6 +668,20 @@ Tests: `tests/Core/Review/Domain/QuotesInChangeTest.php` (also what `countedQuot
 `RoundLedgerReadingTest`: the drops of the round's row are read with their reasons, an older row reads with none and keeps its act ids, and another round's drops are not read.
 
 `ReadRoundToolsTest`: `review_status` of a `judged` round lists a finding quoting a name absent from the change with its reason, lists none for a finding without a quote and an absent symbol, which is on the act list, and none before the verdict step answers.
+
+### P3 findings about an unchanged line
+
+Before a P3 is dropped by its quotes, `DecideRoundHandler::quotesOnlyAnUnchangedLine()` runs the same `reasonToDrop()` against the head's version of the one file the finding names (#6276). `DecidedRounds::headContentOf()` reads it from the round's checkout with `CheckedOutFile::contentBehindNoLinkOf()`, the read of the declaration check.
+
+A finding without a file, a gone checkout, a path outside it or in the git directory, a missing file, a link or a path under one, and anything but a regular file give no content, so the finding is dropped as before. A quote that only another file of the head holds does not count.
+
+A finding found this way goes to the verdict step in `VerdictStepRequest::$aboutUnchangedLines`, and `VerdictStepPrompt` marks it `[P3, unchanged line]`. The model is told to mark it `act` only when the change makes that line wrong, and `defer` when it is an old defect the change does not affect or when unsure, also for a small local edit. The marker decides nothing in plain code: the mark counts like any other P3's.
+
+So a deferred one is a follow-up, off the act list, and its reviewer's `changes` counts as approval. A P3 always needs the model (`ReviewersAgree`), so reviewers who agree on such a finding do not skip the call.
+
+The change text already holds each touched file whole, so a quote of an unchanged line in a touched file is found in the change and carries no marker. A P1 or P2 that quotes only code outside the change is dropped as before.
+
+Tests: `DecideRoundTest` (both reviewers raise it and it is acted on; deferred, both votes count as approval; dropped when the quote is in no file, only in another file, or behind a link, and when the checkout is gone; a P1 and a P2 still dropped) and `VerdictStepAgentTest` (the marker and the rule in the prompt).
 
 ## Declaration check
 
