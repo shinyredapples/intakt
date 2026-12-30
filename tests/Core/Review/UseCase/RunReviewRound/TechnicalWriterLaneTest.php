@@ -336,11 +336,6 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         return new Finding('X', Severity::P1, $file, 1, null, 'Wrong.', FixableBy::Developer, false, 'SOLID', null);
     }
 
-    private function repeatOfF1At(string $file): Finding
-    {
-        return new Finding('F1', Severity::P1, $file, 1, null, 'Still wrong.', FixableBy::Developer, true, 'SOLID', null);
-    }
-
     /**
      * @return list<ReviewWithReviewer>
      */
@@ -350,6 +345,11 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         $this->startRound();
 
         return array_slice($this->fixture->bus->messages, $queued);
+    }
+
+    private function repeatOfF1At(string $file): Finding
+    {
+        return new Finding('F1', Severity::P1, $file, 1, null, 'Still wrong.', FixableBy::Developer, true, 'SOLID', null);
     }
 
     // The Technical writer approves, because only the Code reviewer moves F1 from file to file.
