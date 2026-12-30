@@ -88,7 +88,7 @@ If a build loop already builds and merges a project, you can set it to **reviewe
 
 Each reviewed head gets a check mark named `intakt/review` (passed for approve, failed for changes, an error when it could not review) and one pull request comment with the findings to fix and a verdict block the loop reads.
 
-An error gets one comment when no reviewer could judge, dropped findings are why there is no verdict (listed with reasons), or the head is too large or out of review cycles.
+An error gets one comment when no reviewer could judge, dropped findings caused it (listed with reasons), or the head is too large or out of review cycles.
 
 The check mark and comment always agree: an approval still listing a serious finding (P1) is published as a request for changes, and a retry reuses the already posted comment.
 
