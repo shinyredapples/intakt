@@ -1,8 +1,37 @@
 parameters:
     # Empty unless a journey arms a script directory for the process it starts, so every other test-environment process keeps JourneyVendor's answers and the real HTTP client.
     env(INTAKT_JOURNEY_SCRIPTS): ''
+    # Empty unless a journey of a task names its folder, so every other test-environment process keeps Intakt's git services and the local change opener.
+    env(INTAKT_JOURNEY_TASK): ''
 
 services:
+    Intakt\Tests\Journeys\Support\TaskSubstitutes:
+        arguments: ['%env(INTAKT_JOURNEY_TASK)%']
+    intakt.journey.checkout:
+        class: Intakt\Core\Git\Contract\BuildCheckout
+        decorates: Intakt\Core\Git\Infrastructure\GitBuildCheckout
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'checkout']
+        arguments: ['@.inner']
+    intakt.journey.push:
+        class: Intakt\Core\Git\Contract\BranchPush
+        decorates: Intakt\Core\Git\UseCase\PushBranch\PushBranch
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'push']
+        arguments: ['@.inner']
+    intakt.journey.signer:
+        class: Intakt\Core\Git\UseCase\PushBranch\SigningKey
+        decorates: Intakt\Core\Git\UseCase\PushBranch\SigningKey
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'signingKey']
+        arguments: ['@.inner']
+    intakt.journey.mirrors:
+        class: Intakt\Core\Git\Domain\Mirrors
+        decorates: Intakt\Core\Git\Domain\Mirrors
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'mirrors']
+        arguments: ['@.inner']
+
+    Intakt\Tests\Journeys\Support\ScriptedForge:
+        decorates: Intakt\Plugin\Forge\Contract\ChangeOpening
+        arguments: ['@.inner', '%env(INTAKT_JOURNEY_TASK)%']
+
     # Every review in the test environment goes to this vendor, so a journey's round ends without a key or a provider; with a script directory it is SymfonyAiVendor itself, so the account cap applies and AccountLimitedVendor does not.
     Intakt\Tests\Journeys\Support\JourneyVendor: ~
     Intakt\Tests\Journeys\Support\ScriptedJourneyVendor:
