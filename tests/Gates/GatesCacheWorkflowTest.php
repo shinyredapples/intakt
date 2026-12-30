@@ -25,7 +25,7 @@ final class GatesCacheWorkflowTest extends TestCase
         self::assertSame('${{ runner.temp }}/gates-cache', $restore['with']['path'] ?? null);
         self::assertSame('${{ steps.gates-cache-name.outputs.name }}', $restore['with']['key'] ?? null);
         // Only main's runs save; only a pull request falls back to another hash, so main never saves stale analyser caches.
-        self::assertSame("gates-\${{ runner.os }}-main-\${{ hashFiles('composer.lock', 'config/gates/**') }}-\n\${{ github.event_name == 'pull_request' && format('gates-{0}-main-', runner.os) || '' }}\n", $restore['with']['restore-keys'] ?? null);
+        self::assertSame("gates-\${{ runner.os }}-\${{ matrix.part }}-main-\${{ hashFiles('composer.lock', 'config/gates/**') }}-\n\${{ github.event_name == 'pull_request' && format('gates-{0}-{1}-main-', runner.os, matrix.part) || '' }}\n", $restore['with']['restore-keys'] ?? null);
     }
 
     public function testTheGatesCacheKeyHashesTheLockAndEverythingUnderTheGatesConfiguration(): void
@@ -33,7 +33,8 @@ final class GatesCacheWorkflowTest extends TestCase
         $name = $this->step('Name the gates cache');
 
         self::assertSame('${{ hashFiles(\'composer.lock\', \'config/gates/**\') }}', $name['env']['CONFIG_HASH'] ?? null);
-        self::assertStringContainsString('$GITHUB_REF_NAME-$CONFIG_HASH-$GITHUB_SHA', $name['run'] ?? '');
+        self::assertStringContainsString('gates-$RUNNER_OS-$PART-$GITHUB_REF_NAME-$CONFIG_HASH-$GITHUB_SHA', $name['run'] ?? '');
+        self::assertSame('${{ matrix.part }}', $name['env']['PART'] ?? null);
     }
 
     // Because PHP CS Fixer's own cache signature ignores the code of Intakt's fixers, a key that missed them would let a changed fixer skip files.

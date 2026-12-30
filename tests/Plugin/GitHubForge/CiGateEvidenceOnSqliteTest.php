@@ -391,6 +391,45 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         self::assertSame([self::CANDIDATE_RUNS, 'jobs/901'], $this->requests);
     }
 
+    // A re-run of one part lists the others with their first times, so the latest start would make an old pass look new.
+    public function testAPassSpreadOverSeveralJobsStartedWithTheEarliestOfThem(): void
+    {
+        $this->serveJobsOfRun(901, [
+            [...$this->job(9902, 901, 'success'), 'steps' => [[...$this->gateStep('success'), 'started_at' => '2026-12-11T09:31:00Z']]],
+            $this->job(9901, 901, 'success'),
+            [...$this->job(9903, 901, 'skipped'), 'steps' => []],
+        ]);
+
+        self::assertEquals(self::gateStepStart(), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    /**
+     * @param array<string, mixed> $other
+     */
+    #[DataProvider('jobsThatDidNotPassTheirGates')]
+    public function testAPassedGateStepIsNoPassWhileAnotherJobsGatesAreNotKnownToHavePassed(array $other): void
+    {
+        $this->serveJobsOfRun(901, [$this->job(9901, 901, 'success'), [...$this->job(9902, 901, 'success'), ...$other]]);
+
+        self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function jobsThatDidNotPassTheirGates(): iterable
+    {
+        $step = static fn (?string $conclusion): array => ['name' => 'Run the gates', 'number' => 12, 'status' => null === $conclusion ? 'in_progress' : 'completed', 'conclusion' => $conclusion, 'started_at' => self::GATE_STEP_START, 'completed_at' => null];
+
+        yield 'failed' => [['conclusion' => 'failure', 'steps' => [$step('failure')]]];
+        yield 'stopped before the gates' => [['conclusion' => 'failure', 'steps' => [$step('skipped')]]];
+        yield 'cancelled during the gates' => [['conclusion' => 'cancelled', 'steps' => [$step('cancelled')]]];
+        yield 'cancelled before it started' => [['conclusion' => 'cancelled', 'steps' => []]];
+        yield 'waiting for a runner' => [['status' => 'queued', 'conclusion' => null, 'steps' => []]];
+        yield 'running, with the gate step not listed yet' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'success']]]];
+        yield 'running its gates' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [$step(null)]]];
+    }
+
     public function testPassesOnTwoEventsAnswerTheLaterStart(): void
     {
         $this->answers = [
@@ -924,6 +963,17 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     private function gateStep(string $conclusion): array
     {
         return ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => self::GATE_STEP_START, 'completed_at' => self::GATE_STEP_END];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $jobs
+     */
+    private function serveJobsOfRun(int $run, array $jobs): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun($run, 'success')]),
+            'jobs/'.$run => $this->listing('jobs', $jobs),
+        ];
     }
 
     /**

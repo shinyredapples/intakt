@@ -8,6 +8,7 @@ use Intakt\Gates\ProcessResult;
 use Intakt\Gates\ProcessRunner;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 
 #[CoversNothing]
 final class CheckResultScriptTest extends SandboxTestCase
@@ -381,7 +382,32 @@ final class CheckResultScriptTest extends SandboxTestCase
         self::assertFileDoesNotExist($sandbox->root.'/out/check-result.json');
     }
 
-    public function testTheScriptTakesExactlyFourArguments(): void
+    public function testSeveralReportsGiveOneResultUnderTheSameLimits(): void
+    {
+        $sandbox = $this->sandboxWithReport($this->json(['failed' => $this->gateNames(4), 'tests' => ['A::a']]));
+        $sandbox->write('second.json', $this->json(['failed' => $this->gateNames(6), 'tests' => ['B::b', 'A::a']]));
+
+        $this->parseWithASecondReport($sandbox);
+
+        self::assertSame([...self::RUN, 'failed_gates' => $this->gateNames(5), 'failed_tests' => ['A::a', 'B::b'], 'truncated' => true, 'unparsed' => false], $this->resultIn($sandbox));
+    }
+
+    // The same key twice shows that each report is checked before they are joined, because a join would keep the last one alone.
+    #[TestWith([null])]
+    #[TestWith(['{"failed":["cs"],"failed":[],"tests":[]}'])]
+    public function testASecondReportThatCannotBeReadKeepsTheFirstAndSaysUnparsed(?string $second): void
+    {
+        $sandbox = $this->sandboxWithReport('{"failed":["tests"],"tests":[]}');
+        if (null !== $second) {
+            $sandbox->write('second.json', $second);
+        }
+
+        $this->parseWithASecondReport($sandbox);
+
+        self::assertSame([...$this->unparsed(), 'failed_gates' => ['tests']], $this->resultIn($sandbox));
+    }
+
+    public function testTheScriptTakesAtLeastFourArguments(): void
     {
         $sandbox = $this->sandboxWith('check-result');
 
@@ -416,6 +442,13 @@ final class CheckResultScriptTest extends SandboxTestCase
         $sandbox->write('report.json', $contents);
 
         return $sandbox;
+    }
+
+    private function parseWithASecondReport(Sandbox $sandbox): void
+    {
+        $run = $this->script($sandbox, $sandbox->root.'/report.json', $sandbox->root.'/run.json', self::GATE_NAMES, $sandbox->root.'/out', $sandbox->root.'/second.json');
+
+        self::assertSame(0, $run->exitCode, $run->errors);
     }
 
     private function parse(Sandbox $sandbox, string $report = 'report.json'): ProcessResult

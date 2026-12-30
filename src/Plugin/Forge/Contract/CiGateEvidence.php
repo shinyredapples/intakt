@@ -31,7 +31,7 @@ interface CiGateEvidence
     #[NoDiscard('evidence nobody reads leaves a gate failing on the head unseen')]
     public function failedGatesOfChange(string $project, ChangeId $change, CommitId $head): array;
 
-    // Only the project's own CI workflow counts, because any workflow of a pull request's head can name a step like the gate step and pass it. The answer is the whole second the latest passing gate step started (null without a pass), because a pass from before a failure elsewhere may predate what made it fail (a new advisory).
+    // Only the project's own CI workflow counts, because any workflow of a pull request's head can name a step like the gate step and pass it. The answer is the whole second the gates of the latest passing run started, the earliest of them when several jobs share the gates (null without a pass), because a pass from before a failure elsewhere may predate what made it fail (a new advisory).
     /**
      * @throws ChangeNotFound
      * @throws ForgeReadFailed

@@ -69,7 +69,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable
     {
         $repository = $this->repositories->addressOf($project);
-        $starts = array_merge(...array_map(fn (array $run): array => $this->passStartsIn($repository, $run), $this->ci->newest($this->gateRunsOfChange($repository, $change, $head))));
+        $starts = array_filter(array_map(fn (array $run): ?DateTimeImmutable => $this->passStartIn($repository, $run), $this->ci->newest($this->gateRunsOfChange($repository, $change, $head))));
 
         return [] === $starts ? null : max($starts);
     }
@@ -183,20 +183,37 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         return array_values(array_filter($steps, is_array(...)));
     }
 
-    // A later step's failure takes nothing from the pass, and every job's steps are checked first so the job order cannot hide a malformed one.
+    // The run's gates are spread over several jobs, so only all of them make a pass, dated by the earliest: a repeat of one job must not make another job's older pass look new. A later step's failure takes nothing from it, and every job's steps are checked first so the job order cannot hide a malformed one.
     /**
      * @param array<mixed> $run
      *
-     * @return list<DateTimeImmutable>
+     * @throws ForgeReadFailed
+     */
+    private function passStartIn(RepositoryAddress $repository, array $run): ?DateTimeImmutable
+    {
+        $jobs = $this->ci->jobsOfListedAttempt($repository, $run);
+        $steps = array_merge(...array_map($this->stepsOf(...), $jobs));
+        $gateSteps = array_values(array_filter($steps, static fn (array $step): bool => self::GATE_STEP === $step['name']));
+        $passed = static fn (array $step): bool => 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null);
+
+        if ([] === $gateSteps || !array_all($gateSteps, $passed) || array_any($jobs, $this->mayHideAGateStep(...))) {
+            return null;
+        }
+
+        return min(array_map($this->startSecondOf(...), $gateSteps));
+    }
+
+    // An unfinished job may not have reached its gate step yet, and GitHub lists no steps for one cancelled before it started, so what either would have shown is unknown.
+    /**
+     * @param array<mixed> $job
      *
      * @throws ForgeReadFailed
      */
-    private function passStartsIn(RepositoryAddress $repository, array $run): array
+    private function mayHideAGateStep(array $job): bool
     {
-        $steps = array_merge(...array_map($this->stepsOf(...), $this->ci->jobsOfListedAttempt($repository, $run)));
-        $passes = array_filter($steps, static fn (array $step): bool => self::GATE_STEP === $step['name'] && 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null));
+        $conclusion = $this->conclusionOf($job);
 
-        return array_values(array_map($this->startSecondOf(...), $passes));
+        return null === $conclusion || ([] === $this->stepsOf($job) && 'skipped' !== $conclusion);
     }
 
     /**

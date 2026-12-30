@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
+use Symfony\Component\Yaml\Yaml;
 
 #[CoversNothing]
 final class CheckResultWorkflowTest extends SandboxTestCase
@@ -23,52 +24,55 @@ final class CheckResultWorkflowTest extends SandboxTestCase
         self::assertSame([2, 1, 0], [substr_count($workflow, 'permissions:'), substr_count($workflow, 'actions/checkout@'), substr_count($workflow, 'secrets.')]);
     }
 
-    public function testCiUploadsTheRawReportByHeadAndAttempt(): void
+    public function testCiUploadsEachPartsRawReportByHeadAndAttempt(): void
     {
         self::assertStringContainsString("report\n        if: failure() && github.event_name == 'pull_request'\n", $this->file('ci'));
-        self::assertStringContainsString('name: check-raw-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}', $this->file('ci'));
+        self::assertStringContainsString("name: check-raw-\${{ github.event.pull_request.head.sha }}-\${{ github.run_attempt }}\${{ matrix.part != 'check' && format('-{0}', matrix.part) || '' }}\n", $this->file('ci'));
         self::assertStringContainsString('--volume "$check_result:/check-result" --env INTAKT_CHECK_RESULT=/check-result/raw.json', $this->file('ci'));
-        self::assertStringContainsString("continue-on-error: true\n        uses: actions/download-artifact@", $this->file('check-result'));
     }
 
     /**
-     * @param array<int, string> $uploads
-     * @param list<string>       $gates
+     * @param array<string, string> $uploads
+     * @param list<string>          $gates
      */
-    #[DataProvider('uploadsOfTwoAttempts')]
-    public function testTheFirstAttemptGetsOnlyItsOwnReport(array $uploads, array $gates, bool $unparsed): void
+    #[DataProvider('uploadsOfARun')]
+    public function testTheResultJoinsTheReportsOfTheFailedPartsOfItsOwnAttempt(string $parts, array $uploads, array $gates, bool $unparsed): void
     {
         $sandbox = $this->emptySandbox();
-        preg_match('/name: (check-raw-.+)\n/', $this->file('check-result'), $name);
-        preg_match('/run: (bin\/check-result .+)\n/', $this->file('check-result'), $command);
-        foreach ($uploads as $attempt => $gate) {
-            if (strtr($name[1] ?? '', ['${{ github.event.workflow_run.head_sha }}' => self::SHA, '${{ github.event.workflow_run.run_attempt }}' => 1]) === 'check-raw-'.self::SHA.'-'.$attempt) {
-                $sandbox->write('raw/raw.json', '{"failed":["'.$gate.'"],"tests":[]}');
-            }
+        foreach ($uploads as $name => $gate) {
+            $sandbox->write('uploads/check-raw-'.self::SHA.'-'.$name.'/raw.json', '{"failed":["'.$gate.'"],"tests":[]}');
         }
+        // Because the test has no GitHub: the fake finds an upload by its exact name, as gh does, and fails when there is none.
+        $sandbox->write('bin/gh', "#!/bin/sh\n[ \"$1 $2 $3 $4 $6\" = 'run download 7 --name --dir' ] || exit 9\nmkdir -p \"$7\" && cp \"$UPLOADS/$5/raw.json\" \"$7/raw.json\"\n");
+        chmod($sandbox->root.'/bin/gh', 0o755);
         $sandbox->write('run.json', '{"id":7,"run_attempt":1,"head_sha":"'.self::SHA.'","head_commit":{"tree_id":"'.self::SHA.'"}}');
+        $step = $this->step('Build the check result');
+        self::assertSame('check-raw-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}', $step['env']['RAW'] ?? null);
 
-        new Process(['sh', '-c', $command[1] ?? 'false'], __DIR__.'/../..', ['RUNNER_TEMP' => $sandbox->root])->mustRun();
+        new Process(['bash', '-e', '-c', $step['run'] ?? 'false'], __DIR__.'/../..', ['PATH' => $sandbox->root.'/bin:'.getenv('PATH'), 'UPLOADS' => $sandbox->root.'/uploads', 'RUNNER_TEMP' => $sandbox->root, 'RUN_ID' => '7', 'PARTS' => $parts, 'RAW' => 'check-raw-'.self::SHA.'-1'])->mustRun();
 
         $result = (array) json_decode((string) file_get_contents($sandbox->root.'/result/check-result.json'), true);
         self::assertSame([1, $gates, $unparsed], [$result['run_attempt'], $result['failed_gates'], $result['unparsed']]);
     }
 
     /**
-     * @return iterable<string, array{array<int, string>, list<string>, bool}>
+     * @return iterable<string, array{string, array<string, string>, list<string>, bool}>
      */
-    public static function uploadsOfTwoAttempts(): iterable
+    public static function uploadsOfARun(): iterable
     {
-        yield 'both reports' => [[2 => 'phpstan', 1 => 'cs'], ['cs'], false];
-        yield 'only the newer report' => [[2 => 'phpstan'], [], true];
+        yield 'the reports of two attempts' => ['check', ['2' => 'phpstan', '1' => 'tests'], ['tests'], false];
+        yield 'only the newer report' => ['check', ['2' => 'phpstan'], [], true];
+        yield 'every part failed' => ['check static gate-tests', ['1' => 'tests', '1-static' => 'cs', '1-gate-tests' => 'tests'], ['tests', 'cs'], false];
+        yield 'the static part alone' => ['static', ['1-static' => 'cs'], ['cs'], false];
+        yield 'one of two reports is missing' => ['check static', ['1-static' => 'cs'], ['cs'], true];
     }
 
     #[DataProvider('jobsOfAnAttempt')]
-    public function testItPublishesOnlyWhenTheAttemptsCheckJobFailed(string $jobs, string $failed): void
+    public function testItReadsTheReportsOfTheAttemptsFailedPartsOnly(string $jobs, string $parts): void
     {
         self::assertSame(1, preg_match("/--jq '([^']+)'/", $this->file('check-result'), $filter));
 
-        self::assertSame($failed, trim(new Process(['jq', '-r', $filter[1] ?? ''], null, null, $jobs)->mustRun()->getOutput()));
+        self::assertSame($parts, trim(new Process(['jq', '-r', $filter[1] ?? ''], null, null, $jobs)->mustRun()->getOutput()));
     }
 
     /**
@@ -76,9 +80,21 @@ final class CheckResultWorkflowTest extends SandboxTestCase
      */
     public static function jobsOfAnAttempt(): iterable
     {
-        yield 'a failed check job' => ['{"jobs":[{"name":"check","conclusion":"failure"}]}', 'true'];
-        yield 'a passed check job beside a failed job' => ['{"jobs":[{"name":"check","conclusion":"success"},{"name":"x","conclusion":"failure"}]}', 'false'];
-        yield 'no check job' => ['{"jobs":[]}', 'false'];
+        yield 'a failed check job' => ['{"jobs":[{"name":"check","conclusion":"failure"}]}', 'check'];
+        yield 'two failed parts beside a passed one' => ['{"jobs":[{"name":"check","conclusion":"success"},{"name":"static","conclusion":"failure"},{"name":"gate-tests","conclusion":"failure"}]}', 'static gate-tests'];
+        yield 'passed parts beside a failed job' => ['{"jobs":[{"name":"check","conclusion":"success"},{"name":"x","conclusion":"failure"}]}', ''];
+        yield 'no check job' => ['{"jobs":[]}', ''];
+    }
+
+    /**
+     * @return array{run?: string, env?: array<string, string>}
+     */
+    private function step(string $name): array
+    {
+        /** @var array{jobs: array{publish: array{steps: list<array{name?: string, run?: string, env?: array<string, string>}>}}} $workflow */
+        $workflow = Yaml::parse($this->file('check-result'));
+
+        return array_find($workflow['jobs']['publish']['steps'], static fn (array $step): bool => $name === ($step['name'] ?? null)) ?? [];
     }
 
     private function file(string $workflow): string

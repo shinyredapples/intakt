@@ -9,7 +9,7 @@ Worth knowing:
 - A push to main skips the other jobs when its commit already passed as the head of a pull request into main and that run tested exactly the same tree; the `main` job only saves caches. When that cannot be established, everything runs.
 - A `ci.yml` run has a read-only token and no secrets except the optional Docker Hub login; only the `nightly-failed` job, which runs after a failed nightly full run on main, also gets `issues: write`.
 - No job of `ci.yml` runs for a fork's pull request.
-- A failed pull request `check` job uploads its `INTAKT_CHECK_RESULT` report as `check-raw-<head sha>-<attempt>` (1 day). `check-result.yml` (`workflow_run`, `actions: read` and `contents: read` only, no secret) runs the default branch's `bin/check-result` on that attempt ([Quality gates](quality-gates.md#the-check-result-for-ci)) and publishes `check-result-<head sha>` (30 days) and a job summary. Its one zizmor ignore is `dangerous-triggers`.
+- Each failed part of a pull request's `check` job uploads its `INTAKT_CHECK_RESULT` report (1 day): `check` as `check-raw-<head sha>-<attempt>`, `static` and `gate-tests` with their name after it. `check-result.yml` (`workflow_run`, `actions: read` and `contents: read` only, no secret) runs the default branch's `bin/check-result` on the reports of that attempt's failed parts, where a missing one makes the result `unparsed` ([Quality gates](quality-gates.md#the-check-result-for-ci)) and publishes `check-result-<head sha>` (30 days) and a job summary. Its one zizmor ignore is `dangerous-triggers`.
 - Jobs run on GitHub's runner or the one `CI_RUNS_ON` names, except `ref`, `persistence` and `nightly-failed`, which always run on GitHub's runner; a self-hosted runner must be ephemeral.
 
 ### The workflows
@@ -161,7 +161,7 @@ Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-
 - **Job containers:** the `check` job, both `journeys` jobs and each persistence engine run with `/home/ci` (the working copy and `vendor/`) and `/tmp` on tmpfs, so nothing they write touches the runner's disk. No locked package carries a checksum (`"shasum": ""` in `composer.lock`), so a planted archive in Composer's cache would be installed unchecked by a later job, main's included.
 - **`main`:** on a push to main, `.github/ci/pr-run-passed.sh <sha> <tree>` asks the Actions API (job permission `actions: read`) for a green `pull_request` run of `ci.yml` on that commit as the head of a pull request into main, from this repository's own branches (a fork's run skips every job and still ends green, so it does not count), that tested exactly the pushed commit's tree.
 
-  A pull request run tests GitHub's merge of the head into the base, not the head, so on a pull request into main the last two steps of its `check` job (reached only when the gates passed) upload an artifact named `main-tested-tree-<tree of github.sha>`, kept 30 days.
+  A pull request run tests GitHub's merge of the head into the base, not the head, so on a pull request into main the `tested-tree` job, which runs only when every part of the `check` job passed, uploads an artifact named `main-tested-tree-<tree of github.sha>`, kept 30 days.
 
   A pull request into another branch records nothing: its path filters compared the head with that branch, so a docs-only change stacked on a branch that holds an application change would skip the image smoke test and the journeys, and the same commit pushed to main would skip them again.
 
@@ -175,7 +175,7 @@ Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-
 
   A failed lookup (an API call or git) warns and gives `full=true`, so every job runs; so does a lookup that stalls: git and the API lookup each get five minutes (`LOOKUP_TIMEOUT_SECONDS` of the step) before `timeout` stops them, and two seconds later (`-k 2`) one that ignores the stop signal is killed, so the step ends well inside the job's 20 minutes.
 
-  A `main` job that fails before it decides (a failed checkout) publishes no `full`, so `check`, `journeys`, `changes` and `image` run, and the run stays red. `tests/Gates/CiMainJobTest.php` pins the job conditions, the `main` job's permissions and call, the tested-tree steps of `check` (pull requests into main only), and runs the decision step with a fake `gh` and `git`: a failing, a stalled, a kill-only and a matching lookup.
+  A `main` job that fails before it decides (a failed checkout) publishes no `full`, so `check`, `journeys`, `changes` and `image` run, and the run stays red. `tests/Gates/CiMainJobTest.php` pins the job conditions, the `main` job's permissions and call, the three parts of `check`, the `tested-tree` job (pull requests into main only), and runs the decision step with a fake `gh` and `git`: a failing, a stalled, a kill-only and a matching lookup.
 
   `tests/Gates/PrRunPassedTest.php` runs the script with a fake `gh`: a run that tested the pushed tree (yes), such a run or its record on a later page (yes), one that tested another tree, a record without the `main-` prefix, an expired record, no record, a fork's run and no run at all (no), a run listed under main (yes), under no pull request (yes), under another base or under both (no), and a failing runs or artifacts call (non-zero, no answer).
 
@@ -207,12 +207,21 @@ Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-
   It runs the `ref` job's script for `main`, case variants, a topic branch and a tag, and evaluates the guards with a case-insensitive ref comparison and no branch protection (the six full-run jobs start on main only, a push to main runs all six; only a nightly run that was not cancelled reports, without a `ref` output too, but not with `main=false`).
 
   It runs the three decision steps for `schedule`, `workflow_dispatch` and `push`, and the script with a fake `gh`: none open (create), one open (comment), a pull request or another title with the same words (ignored), a failing call, a missing link and refs other than `refs/heads/main` (no call).
+- **The three parts of the `check` job:** the job is a matrix whose jobs run side by side, each on a runner of its own and under its part's name. Together they run every gate `bin/check` runs at once, and each has the job's 30 minutes to itself:
+
+  | Part | What it runs |
+  |---|---|
+  | `check` | `bin/check --only=tests --tests=sqlite`: the application's tests on SQLite |
+  | `static` | `bin/check --skip=tests`: every other gate |
+  | `gate-tests` | `bin/check --only=tests --tests=gates`: the gate tests, or a pass that says they were skipped when the change leaves the gate code alone |
+
+  `fail-fast` is off, so one failing part never hides another's findings. `tests/Gates/CiMainJobTest.php` pins the three parts. It runs in `gate-tests`, so `tests/Plugin/GitHubForge/CheckJobPartsTest.php`, which runs in `check`, pins that part.
 - **Composer's cache in the `check` job:** a hosted runner starts every job on a fresh VM, and without a cache Composer downloads every dist from GitHub unauthenticated, where a slow or refused download failed the job. The job restores Composer's cache from GitHub's Actions cache (`actions/cache/restore`, pinned by commit) into a directory under the runner's temporary folder, keyed `composer-<runner OS>-<hash of composer.lock>`, falling back to the newest `composer-<runner OS>-` entry, and mounts it as `COMPOSER_CACHE_DIR=/composer-cache`.
 
   On a pull request the directory is readable by the container's uid 1000 and mounted read-only with `COMPOSER_CACHE_READ_ONLY=1` (without that setting Composer ignores a cache it cannot write), and nothing is saved.
 
   Only main's push, nightly and manual runs mount it writable and, when the lock's key was not an exact hit, save it afterwards (`actions/cache/save`), so a pull request cannot plant an archive that a later main run reads; GitHub also keeps a pull request's own cache entries out of main's scope. A self-hosted runner uses the same Actions cache. The cache adds no secret and no token to the container.
-- **The gates cache in the `check` job:** the directory `INTAKT_GATES_CACHE` names (PHPStan's folder, PHP CS Fixer's cache, Rector's cache, `tests/durations.json` and file selections: the `rector` gate's JSON lists of the files it checks in `rector-paths/`) is restored from GitHub's Actions cache (`actions/cache/restore`, pinned by commit) into a folder under the runner's temporary folder, mounted writable at `/gates-cache`, so PHP CS Fixer and Rector start from the results of main's latest run and check only what changed.
+- **The gates cache in the `check` job** (one per part, named after it, because each part fills other files): the directory `INTAKT_GATES_CACHE` names (PHPStan's folder, PHP CS Fixer's cache, Rector's cache, `tests/durations.json` and file selections: the `rector` gate's JSON lists of the files it checks in `rector-paths/`) is restored from GitHub's Actions cache (`actions/cache/restore`, pinned by commit) into a folder under the runner's temporary folder, mounted writable at `/gates-cache`, so PHP CS Fixer and Rector start from the results of main's latest run and check only what changed.
 
   PHPStan keeps no result cache there, because the `phpstan` gate names every file on its command line ([The gates cache store](check-job.md#the-gates-cache-store)); it reuses only its other files, such as what it read of each class.
 
