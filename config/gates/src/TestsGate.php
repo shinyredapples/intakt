@@ -12,9 +12,8 @@ use SplFileInfo;
 
 final readonly class TestsGate implements RunsTheChangesCode
 {
-    private const string CONFIGURATION = 'phpunit.dist.xml';
-    private const string GATES_CONFIGURATION = 'phpunit.gates.xml';
     private const string SKIPPED_GATES_PASS = 'gates pass skipped, the change leaves the gate code, the gate tests and their inputs unchanged';
+    private const string GATES_PASS_LEFT = 'gates pass left to a run with --tests=gates';
     private const array FAIL_CLOSED = [
         '--fail-on-empty-test-suite', '--fail-on-skipped', '--fail-on-incomplete', '--fail-on-risky',
         '--fail-on-warning', '--fail-on-notice', '--fail-on-phpunit-notice', '--fail-on-deprecation', '--fail-on-phpunit-deprecation',
@@ -27,13 +26,14 @@ final readonly class TestsGate implements RunsTheChangesCode
         private int|float $fileTimeoutSeconds = self::FILE_TIMEOUT_SECONDS,
         private int|float $passTimeoutSeconds = self::PASS_TIMEOUT_SECONDS,
         private TestIdsLine $testIds = TestIdsLine::NotAsked,
+        private ?TestsPass $only = null,
     ) {
     }
 
     // Because the ids mean parsing every JUnit log once more, only a run whose parent asked for them pays for it.
     public function askingForTestIds(): self
     {
-        return new self($this->fileTimeoutSeconds, $this->passTimeoutSeconds, TestIdsLine::Asked);
+        return new self($this->fileTimeoutSeconds, $this->passTimeoutSeconds, TestIdsLine::Asked, $this->only);
     }
 
     public function name(): string
@@ -50,9 +50,21 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         try {
-            $passes = $this->passes($workspace);
+            // Because unchanged gate code with an unchanged lock file gives the same result, and every push to main runs both passes.
+            $due = $workspace->changesGateTests() ? TestsPass::cases() : [TestsPass::Sqlite];
         } catch (ScopeFailure $failure) {
             return GateResult::failedBecause($this->name(), $failure->getMessage());
+        }
+
+        $passes = $this->asked($due);
+        $note = match (true) {
+            !in_array(TestsPass::Gates, $due, true) => self::SKIPPED_GATES_PASS,
+            isset($passes[TestsPass::Gates->value]) => null,
+            default => self::GATES_PASS_LEFT,
+        };
+
+        if ([] === $passes) {
+            return GateResult::passedBecause($this->name(), self::SKIPPED_GATES_PASS);
         }
 
         $count = TestWorkerCount::chosen($this->variable(TestWorkerCount::VARIABLE), Processors::status(), Processors::cpuMax());
@@ -76,7 +88,9 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         try {
-            return $this->resultOf($workspace, new TestWorkers($scratch, $ports, $count), $passes);
+            $result = $this->resultOf($workspace, new TestWorkers($scratch, $ports, $count), $passes);
+
+            return null === $note ? $result : $result->noted($note);
         } finally {
             $this->remove($scratch);
         }
@@ -88,9 +102,9 @@ final readonly class TestsGate implements RunsTheChangesCode
             return 'missing tool phpunit';
         }
 
-        foreach ([self::CONFIGURATION, self::GATES_CONFIGURATION] as $configuration) {
-            if (!is_file($workspace->root.'/'.$configuration)) {
-                return 'no '.$configuration.' in the tree';
+        foreach (TestsPass::cases() as $pass) {
+            if (!is_file($workspace->root.'/'.$pass->configuration())) {
+                return 'no '.$pass->configuration().' in the tree';
             }
         }
 
@@ -98,16 +112,21 @@ final readonly class TestsGate implements RunsTheChangesCode
     }
 
     /**
+     * @param list<TestsPass> $due
+     *
      * @return array<string, string>
      */
-    private function passes(Workspace $workspace): array
+    private function asked(array $due): array
     {
-        // Because unchanged gate code with an unchanged lock file gives the same result, and every push to main runs both passes.
-        if (!$workspace->changesGateTests()) {
-            return ['sqlite' => self::CONFIGURATION];
+        $passes = [];
+
+        foreach ($due as $pass) {
+            if (null === $this->only || $this->only === $pass) {
+                $passes[$pass->value] = $pass->configuration();
+            }
         }
 
-        return ['sqlite' => self::CONFIGURATION, 'gates' => self::GATES_CONFIGURATION];
+        return $passes;
     }
 
     private function variable(string $name): ?string
@@ -130,11 +149,10 @@ final readonly class TestsGate implements RunsTheChangesCode
     private function resultOf(Workspace $workspace, TestWorkers $workers, array $passes): GateResult
     {
         [$findings, $tests] = $this->findings($workspace, $workers, $passes);
-        $result = GateResult::withFindings($this->name(), $findings)
+
+        return GateResult::withFindings($this->name(), $findings)
             ->withTests($tests)
             ->withSlowest($this->recordedDurations($workspace, $workers));
-
-        return isset($passes['gates']) ? $result : $result->noted(self::SKIPPED_GATES_PASS);
     }
 
     // Because the raw report names the failed tests, the second list holds their ids beside the findings.
