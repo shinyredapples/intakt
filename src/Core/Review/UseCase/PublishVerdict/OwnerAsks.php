@@ -177,9 +177,9 @@ final readonly class OwnerAsks
             return $this->text->ofDependencyBot($head);
         }
 
-        $shown = array_map(ShownDecision::recorded(...), $this->heads->ownerDecisionsReadAt($listed) ?? []);
+        $read = $this->heads->ownerDecisionsReadAt($listed);
 
-        return $this->text->of($head, $changes, array_find($shown, static fn (ShownDecision $decision): bool => OutcomeCause::DependencyChange === $decision->cause));
+        return $this->text->of($head, $changes, null === $read ? null : array_map(ShownDecision::recorded(...), $read));
     }
 
     private function askAbout(ReviewRound $round): ?ProtectedAsk

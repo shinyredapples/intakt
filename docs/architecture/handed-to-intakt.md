@@ -46,7 +46,7 @@ Not handed over:
 
 ## Intakt's review counts
 
-`Core/Watcher/Contract/HandedOverChanges::isHandedToIntakt(project, change)` answers from the `change_handed_to_intakt` lines alone, read with `Ledger::readOfKindsMentioning()` and `Watcher/Contract/ChangeMentions` (below) instead of the whole kind (#5270), with the same project and the address compared without letter case, as the tick compares it; a line that is not valid JSON is skipped. The Review module reads it through that contract only.
+`Core/Watcher/Contract/HandedOverChanges::isHandedToIntakt(project, change)` answers from the `change_handed_to_intakt` lines alone, read with `Ledger::readOfKindsMentioning()` and `Watcher/Contract/ChangeMentions` (below) instead of the whole kind (#5270), with the same project and the same pull request (`ChangeAddress::sameChange()`, without letter case), so an address with a trailing slash, a query or a fragment is found too; a line that is not valid JSON is skipped. The Review module reads it through that contract only.
 
 `Review/UseCase/PublishVerdict/PublishVerdictHandler` publishes a decided round when the project is `reviewer-for-loop` or when its change is handed to Intakt, whatever the mode (`Watcher/Contract/PublishedReviews`, the rule the watcher's cancelled status and the status's `overdue_green_heads` use too), so in a `live` project only the handed-over pull requests get a status and a comment; the loop's own heads stay with the weekly report.
 
@@ -98,7 +98,7 @@ The quorum must be met and no reviewer may ask for changes (`LoopPublication::$i
 
 A `deferred`, `outvoted`, `questioned` or `answered` head is looked at again every five minutes by [the publication's retry](review-flow.md). It writes the status only when GitHub shows another description, so an early answer, or its withdrawal, is shown at the next look. The wait is these ledger lines and the round's row alone, so it holds no build slot.
 
-A handed-over head without protected paths needs the owner when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`; its request says so and its line's `cause` is `dependency_bot`; handing such pull requests to Intakt is not built yet, T97), or when its dependency change waits for the owner or could not be read (cause `dependency_change`).
+A handed-over head without protected paths needs the owner when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97). A head whose dependency change waits for the owner or was not read needs the owner too (`dependency_change`).
 
 `OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head that needs no owner ask nothing.
 
@@ -108,9 +108,9 @@ The `OwnerAsk` holds the `ProtectedChanges`, the cause, the step and a new `Publ
 
 An `asking`, `asked` or `questioned` head's description is `Intakt approves this head; it touches protected paths and waits for the owner.`, `Intakt approves this head; a dependency bot opened it, so it waits for the owner.`, or `Intakt approves this head; its dependency change waits for the owner.` An `answered` head's is `Intakt approves this head; it needs the owner, who has already answered.`
 
-`OwnerAskText` writes the parts. The first is `**Waiting for the owner** (head <full head>)` and the line `This head touches protected paths, so it merges only once the owner has approved this head.`
+`OwnerAskText` writes the parts. The first is `**Waiting for the owner** (head <full head>)` and the line `This head touches protected paths, so it merges only once the owner has approved this head.`, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.`
 
-It reads instead, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.`, and for a dependency change it could not read `Intakt could not read whether this head's dependency change is routine, so it merges only once the owner has approved this head.`
+A dependency change that was not read has its own line, also beside protected paths, because the approval covers it too.
 
 A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings. The request at the end does the same, and names both when the head shows both, because one approval of the head answers both.
 
@@ -134,7 +134,7 @@ Earlier releases wrote the round into the marker instead (`<round> part <n>`, la
 
 The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules. A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`).
 
-A question about a decision is posted before the review comment. So a protected file name that holds a secret ends the publication there: the pull request shows the `error` and neither the question nor the review comment. The rest of this section is about a head without such a question.
+A question about a decision is posted before the review comment. `DecisionReadings` passes its file names and findings through the `Redactor` before the ledger keeps them, so a credential Intakt holds or a known key shape reads `[redacted]` in both, and the review comment follows. A secret only the scan knows ends the publication there, with the `error` and neither comment. The rest of this section is about a head without such a question.
 
 The parts exist only once the head is `asking`, so a head that was `deferred` or `outvoted` first already shows its review comment and its `pending` status. Both stay on the pull request, and the `error` follows. The name itself is never posted.
 
@@ -186,7 +186,7 @@ It also covers a later review that failed (before or after the request, or after
 
 `FinalAskOnMigratedInstallTest` (group `persistence`) proves the same path on the tables the migrations build. The container's watcher, publisher and GitHub adapters run over recorded answers, and the protected paths and dependency changes come from a mirror of a temporary bare remote. Run it with `vendor/bin/phpunit --testdox tests/Core/Review/UseCase/PublishVerdict/FinalAskOnMigratedInstallTest.php`.
 
-It covers the question on the first head, an unchanged and a changed rework, an approval withdrawn before and after the status says `answered`, and a send-back after an approval. It also covers a dependency bot's head, an ordinary head, and a missing reviewer with and without a quorum.
+It covers the question on the first head, an unchanged and a changed rework, a send-back, the one request once CI is green and the head merges, the build slot free during the wait, a publication delivered again, and an approval withdrawn by a dismissed review. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum.
 
 `EarlyOwnerAsksTest` covers the passes that go wrong half-way.
 

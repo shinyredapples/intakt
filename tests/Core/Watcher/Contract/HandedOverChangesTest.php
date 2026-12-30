@@ -12,6 +12,7 @@ use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\RecordingLedger;
 use Intakt\Tests\Core\Review\UseCase\ReviewChange\ReadCountingLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -36,6 +37,17 @@ final class HandedOverChangesTest extends TestCase
         $this->record(LedgerEventKind::ChangeHandedToIntakt, 'alpha', 'https://github.com/Acme/Widgets/pull/7');
 
         self::assertTrue($this->handed()->isHandedToIntakt('alpha', self::PULL));
+    }
+
+    // Because the forge reads the same pull request from each of them, so landing must not take one for a change that was never handed over.
+    #[TestWith(['/'])]
+    #[TestWith(['?tab=files'])]
+    #[TestWith(['#discussion'])]
+    public function testAnAddressWithASuffixNamesTheSameChange(string $suffix): void
+    {
+        $this->record(LedgerEventKind::ChangeHandedToIntakt, 'alpha', self::PULL);
+
+        self::assertTrue($this->handed()->isHandedToIntakt('alpha', self::PULL.$suffix));
     }
 
     public function testAHandOverLineOfAnotherProjectDoesNotHandTheChangeOver(): void

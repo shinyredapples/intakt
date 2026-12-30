@@ -112,7 +112,9 @@ Only the result the container leaves in its output folder counts. For a PHP proj
   Each group of tests it runs at the same time gets its own database, its own folder for temporary files and caches, and its own network ports, so they cannot get in each other's way.
 
   A test that still cannot share the machine (for example because it writes to a place in the project folder that all workers share; a folder of its own for each worker is fine) is marked `serial` and runs by itself after all the others: put `#[Group('serial')]` on its class, with a one-line comment saying why.
-- **Dependencies:** a new package from a trusted publisher (such as `symfony/` or `doctrine/`), taken from that publisher's own repository at its real release, is routine; anything else, or a change to how packages are installed, waits for the owner. Intakt compares against the latest point the branch and main have in common (where the branch started, or the newest main it took in since), so packages main gained in the meantime are not held against the branch. (Built: the decision itself, as the `intakt:dependencies:decide` command. Planned: holding the change for the owner on it.)
+- **Dependencies:** a new package from a trusted publisher (such as `symfony/` or `doctrine/`), taken from that publisher's own repository at its real release, is routine; anything else, or a change to how packages are installed, waits for the owner.
+
+  Intakt compares against the latest point the branch and main have in common (where the branch started, or the newest main it took in since), so packages main gained in the meantime are not held against the branch. (Built for pull requests Intakt opened: it asks the owner and does not merge without the approval. `intakt:dependencies:decide` shows the decision.)
 - **The boot check:** does the changed project still start up?
 
 

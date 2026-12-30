@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Merge\Contract\LandingBoard;
 use Intakt\Core\Merge\Contract\LandingHead;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
@@ -101,6 +102,22 @@ final class EarlyOwnerAsksTest extends TestCase
         $this->passAt(self::HEAD_A);
 
         self::assertStringEndsWith('- <code>acme/tool</code>: '.$shown, $this->world->texts[1]);
+    }
+
+    // Because no ledger line is ever removed, and the forge would refuse a question that spells the credential.
+    public function testACredentialInANameOrAReasonReachesNeitherTheLedgerNorTheQuestions(): void
+    {
+        $token = 'ghp_'.str_repeat('a1B2c3', 6);
+        [$this->world->path, $this->world->subject, $this->world->reason] = ['bin/'.$token, 'acme/'.$token, 'has the type "'.$token.'"'];
+
+        $this->passAt(self::HEAD_A);
+
+        $lines = array_map(static fn (RecordedEvent $line): string => $line->event->payload, iterator_to_array($this->ledger->readOfKinds(LedgerEventKind::OwnerDecisionsShown, LedgerEventKind::OwnerAsked), false));
+        $texts = array_map(html_entity_decode(...), $this->world->texts);
+        self::assertSame([3, 2], [count($lines), count($texts)]);
+        self::assertStringNotContainsString($token, implode("\n", [...$lines, ...$texts]));
+        self::assertStringContainsString('<code>bin/[redacted]</code>', $texts[0]);
+        self::assertStringContainsString('<code>acme/[redacted]</code>: has the type "[redacted]"', $texts[1]);
     }
 
     public function testAnAuthorTheForgeDoesNotNameRepeatsNoReadingOfTheHead(): void

@@ -10,6 +10,8 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\Contract\LandingBoards;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -29,6 +31,8 @@ final readonly class DecisionReadings
         private LandingBoards $landing,
         private Ledger $ledger,
         private UnreadHeads $unread,
+        // Null in a test without the container, so the shapes Redaction knows are still redacted.
+        private ?Redactor $redactor = null,
     ) {
     }
 
@@ -67,21 +71,24 @@ final readonly class DecisionReadings
             return [];
         }
 
-        $decisions = ShownDecision::shownBy($content);
-        $this->record($listed, $decisions);
-
-        return $decisions;
+        return $this->record($listed, ShownDecision::shownBy($content));
     }
 
+    // Redacted first and returned as recorded, because the names and reasons are the pull request's own words, no ledger line is ever removed, and the question must read alike on every pass.
     /**
      * @param list<ShownDecision>   $decisions
      * @param array<string, string> $more
      *
+     * @return list<ShownDecision>
+     *
      * @throws OwnerAskNotRecorded
      */
-    public function record(ListedHead $listed, array $decisions, array $more = []): void
+    public function record(ListedHead $listed, array $decisions, array $more = []): array
     {
-        $this->append($listed, LedgerEventKind::OwnerDecisionsShown, ['decisions' => array_map(static fn (ShownDecision $decision): array => $decision->fields(), $decisions), ...$more]);
+        $redacted = array_map(fn (ShownDecision $decision): ShownDecision => $decision->redactedWith($this->redacted(...)), $decisions);
+        $this->append($listed, LedgerEventKind::OwnerDecisionsShown, ['decisions' => array_map(static fn (ShownDecision $decision): array => $decision->fields(), $redacted), ...$more]);
+
+        return $redacted;
     }
 
     // Invalid UTF-8 substituted, because git allows any bytes in a file name and the line must still be written.
@@ -97,5 +104,10 @@ final readonly class DecisionReadings
         if (!$result->succeeded()) {
             throw OwnerAskNotRecorded::of($listed->head, (string) $result->failure);
         }
+    }
+
+    private function redacted(string $text): string
+    {
+        return $this->redactor?->redact($text) ?? new Redaction()->redact($text);
     }
 }

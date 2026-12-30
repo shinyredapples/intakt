@@ -38,6 +38,10 @@ final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrite
 
     public int $authorReads = 0;
 
+    public string $path = 'bin/check';
+
+    public string $subject = 'acme/tool';
+
     public string $reason = 'is not from a trusted vendor';
 
     /** @var array<string, CommitId> */
@@ -58,7 +62,7 @@ final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrite
     {
         ++$this->contentReads;
 
-        return $this->isReadable ? new HeadDecisionContent(new ProtectedDiff(new Paths('bin/check'), 'diff'), DependencyDecision::of([new DependencyFinding('acme/tool', $this->reason)], [], 'change')) : null;
+        return $this->isReadable ? new HeadDecisionContent(new ProtectedDiff(new Paths($this->path), 'diff'), DependencyDecision::of([new DependencyFinding($this->subject, $this->reason)], [], 'change')) : null;
     }
 
     public function isCreatedByIntakt(ChangeId $change): bool

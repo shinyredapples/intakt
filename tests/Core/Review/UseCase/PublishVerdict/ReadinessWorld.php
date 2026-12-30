@@ -55,6 +55,8 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
 
     public ?string $mainInHead = null;
 
+    public bool $isReadable = true;
+
     public bool $merges = true;
 
     public bool $byDependencyBot = false;
@@ -81,9 +83,9 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
     }
 
     // A head that shows no decision, so these tests see the request at the end alone.
-    public function of(string $project, string $head, string $newestMainInHead): HeadDecisionContent
+    public function of(string $project, string $head, string $newestMainInHead): ?HeadDecisionContent
     {
-        return new HeadDecisionContent(new ProtectedDiff(new Paths(), 'none'), DependencyDecision::of([], [], 'none'));
+        return $this->isReadable ? new HeadDecisionContent(new ProtectedDiff(new Paths(), 'none'), DependencyDecision::of([], [], 'none')) : null;
     }
 
     public function newestMainIn(string $project, ChangeId $change, CommitId $head): CommitId

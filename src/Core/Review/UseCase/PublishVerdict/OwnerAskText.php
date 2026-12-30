@@ -20,7 +20,8 @@ final readonly class OwnerAskText
     private const string DEPENDENCY = 'This head changes dependencies in a way the dependency policy sends to the owner, so it merges only once the owner has approved the change.';
     private const string DEPENDENCY_TOO = 'It also changes dependencies in a way the dependency policy sends to the owner; an approval of this head covers both.';
     private const string DEPENDENCY_UNREAD = 'Intakt could not read whether this head\'s dependency change is routine, so it merges only once the owner has approved this head.';
-    private const string EARLY = 'Intakt asks on the first head that shows a change, while CI and the reviews go on. Answer on the head the pull request shows then, with an approving review or a comment `approve` followed by its full commit id. The answer covers this change and carries to later heads that keep it unchanged; a head that changes it is asked about again.';
+    private const string DEPENDENCY_UNREAD_TOO = 'Intakt could not read whether this head also changes dependencies in a way only the owner decides; an approval of this head covers that too.';
+    private const string EARLY ='Intakt asks on the first head that shows a change, while CI and the reviews go on. Answer on the head the pull request shows then, with an approving review or a comment `approve` followed by its full commit id. The answer covers this change and carries to later heads that keep it unchanged; a head that changes it is asked about again.';
     private const string FOUND = 'Found by the dependency policy:';
     private const string UNREADABLE = 'Intakt could not read which paths this head changes, so it counts as protected.';
     private const string LISTED = 'Protected paths:';
@@ -29,17 +30,21 @@ final readonly class OwnerAskText
     // Each written as an entity, because GitHub renders markdown inside <code>, and a newline, a comment opener, emphasis or an issue link in a file name would forge a line of the ask or hide the rest of it.
     private const string MARKUP = '/[&<>"\'`\\\\*_#\[\]~|!()]/';
 
-    // With what the policy found when Intakt could read the dependency change, also beside protected paths, because one approval of the head answers both.
-    public function of(CommitId $head, ProtectedChanges $changes, ?ShownDecision $dependencies): CommentBodies
+    // With what the policy found, or that Intakt could not read it, also beside protected paths, because one approval of the head answers both. Null for the decisions of a head that was never read.
+    /**
+     * @param ?list<ShownDecision> $shown
+     */
+    public function of(CommitId $head, ProtectedChanges $changes, ?array $shown): CommentBodies
     {
+        $dependencies = array_find($shown ?? [], static fn (ShownDecision $decision): bool => OutcomeCause::DependencyChange === $decision->cause);
         $lines = [sprintf(self::HEADING, $head->hash), '', match (true) {
             $changes->touchesProtectedPaths() => self::PROTECTED,
             $dependencies instanceof ShownDecision => self::DEPENDENCY,
             default => self::DEPENDENCY_UNREAD,
         }];
 
-        if ($dependencies instanceof ShownDecision && $changes->touchesProtectedPaths()) {
-            $lines = [...$lines, '', self::DEPENDENCY_TOO];
+        if ($changes->touchesProtectedPaths() && (null === $shown || $dependencies instanceof ShownDecision)) {
+            $lines = [...$lines, '', null === $shown ? self::DEPENDENCY_UNREAD_TOO : self::DEPENDENCY_TOO];
         }
 
         // The reason stays in the ledger, because git's message may name folders of the machine Intakt runs on.
