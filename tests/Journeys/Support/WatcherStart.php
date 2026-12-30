@@ -58,6 +58,22 @@ final readonly class WatcherStart
         return $this->queuedRound($configuration, $head, $before) ?? throw new RuntimeException(sprintf('The watcher tick on the recording %s queued no round for the sample head %s.', $recording, $head));
     }
 
+    // Without a time limit of the worker's own, because that limit counts from the worker's start while the schedule counts its first interval from its first poll, so a first poll that a busy machine delays past the margin ended the worker before the tick, cleanly and without a round.
+    public function tick(string $configuration, string $recording): void
+    {
+        $seconds = $this->intervalSeconds() + self::TICK_MARGIN_SECONDS;
+
+        try {
+            ($this->console)(
+                ['messenger:consume', 'scheduler_watcher', '--limit=1'],
+                [self::CONFIGURATION_VARIABLE => $configuration, self::RECORDING_VARIABLE => $recording],
+                $seconds,
+            );
+        } catch (ProcessTimedOutException $noTick) {
+            throw new RuntimeException(sprintf('The watcher worker on the recording %s handled no tick within %d seconds.', $recording, $seconds), $noTick->getCode(), previous: $noTick);
+        }
+    }
+
     private function sampleHeadIn(string $repository): string
     {
         $call = $this->hardened->call($repository, 'rev-parse', '--verify', SampleRepository::BRANCH.'^{commit}');
@@ -124,22 +140,6 @@ final readonly class WatcherStart
     private function eventIdsIn(array $lines): array
     {
         return array_fill_keys(array_column($lines, 1), true);
-    }
-
-    // Without a time limit of the worker's own, because that limit counts from the worker's start while the schedule counts its first interval from its first poll, so a first poll that a busy machine delays past the margin ended the worker before the tick, cleanly and without a round.
-    private function tick(string $configuration, string $recording): void
-    {
-        $seconds = $this->intervalSeconds() + self::TICK_MARGIN_SECONDS;
-
-        try {
-            ($this->console)(
-                ['messenger:consume', 'scheduler_watcher', '--limit=1'],
-                [self::CONFIGURATION_VARIABLE => $configuration, self::RECORDING_VARIABLE => $recording],
-                $seconds,
-            );
-        } catch (ProcessTimedOutException $noTick) {
-            throw new RuntimeException(sprintf('The watcher worker on the recording %s handled no tick within %d seconds.', $recording, $seconds), $noTick->getCode(), previous: $noTick);
-        }
     }
 
     private function intervalSeconds(): int

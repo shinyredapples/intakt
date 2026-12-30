@@ -11,8 +11,9 @@ final readonly class LocalRemote
 {
     public const string GITHUB = 'https://github.com/acme/alpha';
 
+    // With `.git` too, because the landing names the same repository by its push address.
     public static function standingFor(string $address, string $repository): string
     {
-        return self::GITHUB === $address ? $repository : throw new LogicException('Only the address '.self::GITHUB.' has a local stand-in, not '.$address);
+        return in_array($address, [self::GITHUB, self::GITHUB.'.git'], true) ? $repository : throw new LogicException('Only the address '.self::GITHUB.' has a local stand-in, not '.$address);
     }
 }

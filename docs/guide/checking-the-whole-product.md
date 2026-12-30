@@ -8,7 +8,9 @@ A journey is not part of the checks every change passes (`bin/check` and `bin/ch
 bin/check --journeys
 ```
 
-It starts a new copy for each journey and stops everything that journey started when it ends, so one journey cannot upset the next. A passing run ends with `"result":"pass"`. A failing one names the journey and the step that broke, for example `journey "first install and setup" failed at step "open the reviews page"`, so you know where to look. A broken step fails only its own journey and names that step, and the live progress journey proves it: a second test runs that journey with the dashboard address broken on purpose and checks that it fails at the step that opens the running review, names no other step, and calls no AI.
+It starts a new copy for each journey and stops everything that journey started when it ends, so one journey cannot upset the next. A passing run ends with `"result":"pass"`. A failing one names the journey and the step that broke, for example `journey "first install and setup" failed at step "open the reviews page"`, so you know where to look.
+
+A broken step fails only its own journey and names that step. Two extra tests prove it: they run the live progress journey and the task journey with the dashboard address broken on purpose. Each must fail at its first step that opens a page, and name no other step.
 
 Journeys never call an AI company or a forge and need no keys; they use the sample project only.
 
@@ -21,11 +23,11 @@ A third helper, the round driver, starts a review on the sample project and move
 | First install and setup | a new install gets its database, its board's first line says nothing is running yet, its **Set up Intakt** button opens the first step of the setup wizard, it shows an empty projects page, is given the sample project (a second time changes nothing), shows an empty reviews page, starts the first review from the wizard's last step, which opens that review's page, after which the button has moved to the projects page | built |
 | First run of the demo without a key | a new demo install without a key opens on the setup wizard's last step, which opens on the recorded review and says in plain words that it cannot play there and to add a key in step 3, whose key form is there | built |
 | First run of the demo with a key | the same start, then a pasted Hugging Face token (a stand-in, so no provider is asked) is kept, a restart gives the sample project its reviewers, pressing the start opens the live review page of the review it started, and once the review has run that page shows the judge's verdict | built |
-| A task picked, built, reviewed and merged on the demo repository | the whole life of a task | planned |
+| A task picked, built, reviewed and merged on the demo repository | the whole life of a task | built |
 | The dashboard showing live progress | the watcher sees a pull request on the sample project (read from a recording, not a forge) and starts a review, the review page shows it in progress, every live update the review sends fits the page a person watching it holds, until the judge has ruled and the page shows it judged; the page that stayed open, with those updates applied, shows the judge's call, the problems, the tokens and the cost as a fresh load does, and no line on it asks you to reload; the first line of the board, as the dashboard sent it while a reviewer worked, names the change under review and links to its review, and once the judge has ruled the board says nothing is running; whether the browser itself listens for those updates is checked by a separate test, not by this journey | built |
 | An owner decision answered | a question that waits for you, and your answer | planned |
 
-The first part of the task journey runs already: a task is picked and built, and its pull request opens on a pretend forge.
+The task journey uses a pretend forge: its change ends up on the main branch there, and the board shows it under Done.
 
 ## When a journey fails on main
 

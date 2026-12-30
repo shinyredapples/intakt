@@ -47,6 +47,37 @@ final class TaskRemoteTest extends TestCase
         self::assertSame("passed\n", file_get_contents($this->folder.'/output/'.RunCheckJob::RESULT));
     }
 
+    public function testTheWatchedCloneFetchesFromTheRemoteAndHoldsMain(): void
+    {
+        $this->remote->cloneTo($this->folder.'/watched');
+
+        $clone = new TaskRemote($this->folder.'/watched');
+        self::assertSame([$this->remote->path], $clone->lines('remote', 'get-url', 'origin'));
+        self::assertSame($this->remote->lines('rev-parse', 'main'), $clone->lines('rev-parse', 'refs/remotes/origin/main'));
+    }
+
+    public function testAnOpenedPullRequestShowsItsBranchsHeadWhileMainStays(): void
+    {
+        $main = $this->remote->lines('rev-parse', 'main');
+        $head = $this->pushTheChange();
+
+        self::assertSame($head, $this->remote->showPullRequest('intakt/issue-7'));
+        self::assertSame($head, $this->remote->pullRequestHead());
+        self::assertFalse($this->remote->holdsPullRequestOnMain());
+        self::assertSame($main, $this->remote->lines('rev-parse', 'main'));
+    }
+
+    public function testMainHoldsThePullRequestOnceItMovedToItsHeadAlsoWhenTheBranchIsGone(): void
+    {
+        $this->pushTheChange();
+        $this->remote->showPullRequest('intakt/issue-7');
+
+        $this->remote->lines('update-ref', 'refs/heads/main', $this->remote->pullRequestHead());
+        $this->remote->lines('update-ref', '-d', 'refs/heads/intakt/issue-7');
+
+        self::assertTrue($this->remote->holdsPullRequestOnMain());
+    }
+
     /**
      * @param list<string> $names
      */
@@ -97,5 +128,13 @@ final class TaskRemoteTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->folder);
+    }
+
+    private function pushTheChange(): string
+    {
+        $this->remote->handBack('intakt/issue-7', $this->folder.'/output');
+        $this->remote->lines('fetch', '--quiet', $this->folder.'/output/'.RunBuildJob::BUNDLE, 'intakt/issue-7:refs/heads/intakt/issue-7');
+
+        return $this->remote->lines('rev-parse', 'refs/heads/intakt/issue-7')[0];
     }
 }

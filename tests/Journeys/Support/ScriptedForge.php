@@ -16,7 +16,7 @@ use Symfony\Component\Filesystem\Filesystem;
 // GitHub's recorded answers for the pull request of a journey's task. It keeps what it was asked in the journey's folder, because the build worker that asks is another process than the journey that reads. Without a folder, every call goes to the test environment's own opener.
 final readonly class ScriptedForge implements ChangeOpening
 {
-    public const string PULL_REQUEST = 'https://github.com/acme/alpha/pull/8';
+    public const string PULL_REQUEST = 'https://github.com/acme/alpha/pull/'.TaskRemote::PULL_REQUEST;
     private const string REQUESTS = 'opened-pull-requests.jsonl';
 
     public function __construct(
