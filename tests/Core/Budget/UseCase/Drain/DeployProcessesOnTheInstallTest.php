@@ -827,7 +827,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('1', $this->matched('/^most group kills at one clock time (\d+)$/m', $deploy)[1], 'Each SIGKILL should be followed by a pause.');
     }
 
-    // The unreadable process ran before the launch, as any process of the machine can that shows the deploy's user no environment, and the detached one is missing from every other listing; a listing before the launch that leaves the older process out lets it end the deploy as not cleaned up.
+    // The detached process is missing from every other listing, and the older one stands for any process of the machine whose environment the deploy's user may not read. The listing before the launch has to show the older one, because nothing else tells it from a process of the deploy, and one that leaves it out ends the deploy as not cleaned up.
     public function testADetachedProcessThatComesAndGoesInTheListingsIsStoppedBesideAnUnreadableOneFromBeforeTheLaunch(): void
     {
         $deploy = $this->fakeTable('detached-beside-an-unreadable-older-one', '--cleanup-synthetic=4242,4243', '--cleanup-running-before-the-launch=300', '--cleanup-alternating');
