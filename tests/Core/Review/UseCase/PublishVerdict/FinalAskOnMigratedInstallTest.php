@@ -816,6 +816,17 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.array_search(PayloadFields::of($line)->text('head'), $heads, true), iterator_to_array($lines, false));
     }
 
+    // The landing job over the install's ledger and its own reader of the owner's answers, on the bare remote the watcher's mirror follows. Built before the first pass, because the rig empties the tables.
+    private function landingOnTheRemote(): LandingRig
+    {
+        $rig = new LandingRig(self::getContainer());
+        $rig->landOnTheRemoteOf($this->scenario);
+        $rig->ownerAnswers = self::getContainer()->get(OwnerAnswers::class);
+        $rig->world->protecting = new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/check']])->ofLanding(...);
+
+        return $rig;
+    }
+
     // Asked on the first head, approved there and carried to the rework, all through the watcher's passes; without a change of its own the rework keeps the decision.
     /**
      * @param Closure(RecordedOwnerDecisions, string): void $approve
@@ -836,17 +847,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->passAt('+20 minutes');
 
         return ['first' => $first, 'rework' => $this->head];
-    }
-
-    // The landing job over the install's ledger and its own reader of the owner's answers, on the bare remote the watcher's mirror follows. Built before the first pass, because the rig empties the tables.
-    private function landingOnTheRemote(): LandingRig
-    {
-        $rig = new LandingRig(self::getContainer());
-        $rig->landOnTheRemoteOf($this->scenario);
-        $rig->ownerAnswers = self::getContainer()->get(OwnerAnswers::class);
-        $rig->world->protecting = new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/check']])->ofLanding(...);
-
-        return $rig;
     }
 
     /**

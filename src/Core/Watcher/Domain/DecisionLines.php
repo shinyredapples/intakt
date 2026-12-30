@@ -42,6 +42,17 @@ final readonly class DecisionLines
         return $reading instanceof RecordedEvent ? $this->shownIn($reading) : null;
     }
 
+    // Null while the head was never read, because what it changes is then unknown.
+    /**
+     * @return ?list<string>
+     */
+    public function dependencyDecisionsAt(string $head): ?array
+    {
+        $shown = $this->shownAt($head);
+
+        return null === $shown ? null : array_values(array_filter($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':')));
+    }
+
     public function isByDependencyBot(string $head): bool
     {
         $reading = $this->readingOf($head);

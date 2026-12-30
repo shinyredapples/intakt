@@ -81,7 +81,9 @@ A blocker waits for a head that already holds the slot. The landing step below n
 
 `UseCase\Land\LandHandler` receives the project, change, head and turn through `async`. It takes the Symfony lock keyed by the project hash via `Infrastructure\LandingJobLocks`. A busy lock raises `LandingJobBusy` for retry in five seconds.
 
-`UseCase\Land\LandingReadiness::mergeOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, the owner's recorded decision on the head, [the head's newest judgment](#a-head-a-newer-judgment-no-longer-merges), the owner's answers to [its dependency change](#a-dependency-change-the-owner-decides), and main again. CI comes first so a task or pull request edit made while it is read is still seen.
+`UseCase\Land\LandingReadiness::mergeOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, the owner's recorded decision on the head, [the head's newest judgment](#a-head-a-newer-judgment-no-longer-merges), the owner's answers to [its dependency change](#a-dependency-change-the-owner-decides), and main again.
+
+CI comes first so a task or pull request edit made while it is read is still seen.
 
 The task and the pull request must not have an update time after the head's `ready_at`: a later one is `task_edited` or `pull_request_edited`. A comment, a label and a rewritten text all move the pull request's time.
 
@@ -331,7 +333,9 @@ The same test hands over a green head the owner sent back: main stays, and the h
 
 It hands over the merge of a sent-back head in a later turn, before and after the owner approves that merge. `SentBackWorkTest` covers which merges and approvals count.
 
-`FinalAskOnMigratedInstallTest` lands a rework on the approval of its first head: the container's watcher and GitHub reader run over recorded answers, and the landing job over a bare remote. It dismisses the review, deletes the comment and sends the first head back, each before the landing, while git prepares the merge and while CI runs on it. It also changes one part of the dependency and adds a protected path. `DependencyDecisionOpenTest` covers which answers count, a forge that does not answer and a busy lock.
+`FinalAskOnMigratedInstallTest` lands a rework on the approval of its first head: the container's watcher and GitHub reader run over recorded answers, and the landing job over a bare remote. It dismisses the review, deletes the comment and sends the first head back, each before the landing, while git prepares the merge and while CI runs on it.
+
+It also changes one part of the dependency and adds a protected path. `DependencyDecisionOpenTest` covers which answers count, a forge that does not answer and a busy lock.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
