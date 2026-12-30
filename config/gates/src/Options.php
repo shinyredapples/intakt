@@ -101,9 +101,9 @@ final readonly class Options
     }
 
     /**
-     * @param list<Mode>                                                                               $modes
+     * @param list<Mode>                                                                                               $modes
      * @param array{base: ?string, only: ?string, skip: ?string, root: ?string, 'test-merge': ?string, tests: ?string} $values
-     * @param list<string>                                                                             $flags
+     * @param list<string>                                                                                             $flags
      */
     private static function withMode(array $modes, array $values, array $flags): self
     {
@@ -122,17 +122,17 @@ final readonly class Options
         return $options;
     }
 
-    // Refused rather than ignored, because a mistyped pass would otherwise run both or none.
-    private function testsPass(?string $name): ?TestsPass
-    {
-        return null === $name ? null : TestsPass::tryFrom($name) ?? throw new InvalidArgumentException('--tests names no test pass, it is sqlite or gates');
-    }
-
     /**
      * @return list<string>
      */
     private function names(?string $list): array
     {
         return null === $list ? [] : explode(',', $list);
+    }
+
+    // Refused rather than ignored, because a mistyped pass would otherwise run both or none.
+    private function testsPass(?string $name): ?TestsPass
+    {
+        return null === $name ? null : TestsPass::tryFrom($name) ?? throw new InvalidArgumentException('--tests names no test pass, it is sqlite or gates');
     }
 }

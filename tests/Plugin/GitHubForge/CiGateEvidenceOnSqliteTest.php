@@ -24,6 +24,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GateStepReading;
 use Intakt\Plugin\GitHubForge\Infrastructure\GateStepWindow;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubGateSteps;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
@@ -49,6 +50,7 @@ use Uri\Rfc3986\Uri;
 
 // The read as the SQLite test install wires it, with GitHub scripted in the shape of the advisory case (#4870 the issue, #4871 and #4872 its pull requests), so exact-head attribution is proven through the container.
 #[CoversClass(GitHubCiGateEvidence::class)]
+#[CoversClass(GitHubGateSteps::class)]
 #[CoversClass(GitHubCiJobs::class)]
 #[CoversClass(CheckSummary::class)]
 #[CoversClass(FailedCiGate::class)]

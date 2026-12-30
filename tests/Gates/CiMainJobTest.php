@@ -6,6 +6,7 @@ namespace Intakt\Tests\Gates;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -209,9 +210,22 @@ final class CiMainJobTest extends SandboxTestCase
         self::assertSame("\${{ !cancelled() && needs.check.result == 'success' && ".self::INTO_MAIN.' }}', $job['if'] ?? null);
         self::assertSame(['persist-credentials' => false], $steps[0]['with'] ?? null);
         self::assertStringContainsString('git rev-parse "$GITHUB_SHA^{tree}"', $record['run'] ?? '');
+        self::assertSame("steps.tested-tree.outputs.tree != ''", $upload['if'] ?? null);
         self::assertMatchesRegularExpression('/^actions\/upload-artifact@[0-9a-f]{40}$/', $upload['uses'] ?? '');
         self::assertSame('main-tested-tree-${{ steps.tested-tree.outputs.tree }}', $upload['with']['name'] ?? null);
         self::assertTrue($upload['with']['overwrite'] ?? null);
+    }
+
+    #[TestWith(['main', "tree=01234\n"])]
+    #[TestWith(['MAIN', ''])]
+    public function testOnlyTheExactNameOfMainRecordsATestedTree(string $base, string $written): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('output', '');
+
+        new Process(['bash', '-e', '-c', 'git() { echo 01234; }; '.($this->step('tested-tree', 'tested-tree')['run'] ?? 'exit 9')], $sandbox->root, ['GITHUB_BASE_REF' => $base, 'GITHUB_SHA' => 'abcdef', 'GITHUB_OUTPUT' => $sandbox->root.'/output', 'RUNNER_TEMP' => $sandbox->root])->mustRun();
+
+        self::assertStringEqualsFile($sandbox->root.'/output', $written);
     }
 
     /**

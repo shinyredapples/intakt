@@ -10,7 +10,7 @@ Set the repository variable `CI_RUNS_ON` (Settings, Secrets and variables, Actio
 ["self-hosted","linux","x64","intakt-ci"]
 ```
 
-These jobs then run on a runner with all of those labels: `main`, `check`, `journeys`, `changes`, `persistence-engine` and `image` from `ci.yml`, `journeys` from `journeys.yml`, `image` from `release-image.yml` and `publish` from `ci-image.yml` (both push to `ghcr.io`, see [The published CI image](#the-published-ci-image)), and `publish` from `highlights.yml`.
+These jobs then run on a runner with all of those labels: `main`, `check`, `tested-tree`, `journeys`, `changes`, `persistence-engine` and `image` from `ci.yml`, `journeys` from `journeys.yml`, `image` from `release-image.yml` and `publish` from `ci-image.yml` (both push to `ghcr.io`, see [The published CI image](#the-published-ci-image)), and `publish` from `highlights.yml`.
 
 These jobs always run on GitHub's `ubuntu-24.04`. The `ref` job of `ci.yml` does, so that a broken runner of yours does not fail it, and so does its `persistence` job, which only reads the engine jobs' results.
 

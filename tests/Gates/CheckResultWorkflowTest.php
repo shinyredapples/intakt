@@ -32,18 +32,21 @@ final class CheckResultWorkflowTest extends SandboxTestCase
     }
 
     /**
-     * @param array<string, string> $uploads
-     * @param list<string>          $gates
+     * @param array<string, string>    $uploads
+     * @param array{list<string>, bool} $expected
      */
     #[DataProvider('uploadsOfARun')]
-    public function testTheResultJoinsTheReportsOfTheFailedPartsOfItsOwnAttempt(string $parts, array $uploads, array $gates, bool $unparsed): void
+    public function testTheResultJoinsTheReportsOfTheFailedPartsOfItsOwnAttempt(string $parts, array $uploads, array $expected): void
     {
         $sandbox = $this->emptySandbox();
         foreach ($uploads as $name => $gate) {
-            $sandbox->write('uploads/check-raw-'.self::SHA.'-'.$name.'/raw.json', '{"failed":["'.$gate.'"],"tests":[]}');
+            $sandbox->write('uploads/check-raw-'.self::SHA.$name.'/raw.json', '{"failed":["'.$gate.'"],"tests":[]}');
+        }
+        if (str_contains(implode('', $uploads), 'dashes')) {
+            $sandbox->write('uploads/check-raw-'.self::SHA.'-1/broken', '');
         }
         // Because the test has no GitHub: the fake finds an upload by its exact name, as gh does, and fails when there is none.
-        $sandbox->write('bin/gh', "#!/bin/sh\n[ \"$1 $2 $3 $4 $6\" = 'run download 7 --name --dir' ] || exit 9\nmkdir -p \"$7\" && cp \"\$UPLOADS/$5/raw.json\" \"$7/raw.json\"\n");
+        $sandbox->write('bin/gh', "#!/bin/sh\n[ \"$1 $2 $3 $4 $6\" = 'run download 7 --name --dir' ] || exit 9\nmkdir -p \"$7\" && cp \"\$UPLOADS/$5/raw.json\" \"$7/raw.json\" && ! [ -e \"\$UPLOADS/$5/broken\" ]\n");
         chmod($sandbox->root.'/bin/gh', 0o755);
         $sandbox->write('run.json', '{"id":7,"run_attempt":1,"head_sha":"'.self::SHA.'","head_commit":{"tree_id":"'.self::SHA.'"}}');
         $step = $this->step('Build the check result');
@@ -52,19 +55,20 @@ final class CheckResultWorkflowTest extends SandboxTestCase
         new Process(['bash', '-e', '-c', $step['run'] ?? 'false'], __DIR__.'/../..', ['PATH' => $sandbox->root.'/bin:'.getenv('PATH'), 'UPLOADS' => $sandbox->root.'/uploads', 'RUNNER_TEMP' => $sandbox->root, 'RUN_ID' => '7', 'PARTS' => $parts, 'RAW' => 'check-raw-'.self::SHA.'-1'])->mustRun();
 
         $result = (array) json_decode((string) file_get_contents($sandbox->root.'/result/check-result.json'), true);
-        self::assertSame([1, $gates, $unparsed], [$result['run_attempt'], $result['failed_gates'], $result['unparsed']]);
+        self::assertSame([1, ...$expected], [$result['run_attempt'], $result['failed_gates'], $result['unparsed']]);
     }
 
     /**
-     * @return iterable<string, array{string, array<string, string>, list<string>, bool}>
+     * @return iterable<string, array{string, array<string, string>, array{list<string>, bool}}>
      */
     public static function uploadsOfARun(): iterable
     {
-        yield 'the reports of two attempts' => ['check', ['2' => 'phpstan', '1' => 'tests'], ['tests'], false];
-        yield 'only the newer report' => ['check', ['2' => 'phpstan'], [], true];
-        yield 'every part failed' => ['check static gate-tests', ['1' => 'tests', '1-static' => 'cs', '1-gate-tests' => 'tests'], ['tests', 'cs'], false];
-        yield 'the static part alone' => ['static', ['1-static' => 'cs'], ['cs'], false];
-        yield 'one of two reports is missing' => ['check static', ['1-static' => 'cs'], ['cs'], true];
+        yield 'the reports of two attempts' => ['check', ['-2' => 'phpstan', '-1' => 'tests'], [['tests'], false]];
+        yield 'only the newer report' => ['check', ['-2' => 'phpstan'], [[], true]];
+        yield 'every part failed' => ['check static gate-tests', ['-1' => 'tests', '-1-static' => 'cs', '-1-gate-tests' => 'tests'], [['tests', 'cs'], false]];
+        yield 'the static part alone' => ['static', ['-1-static' => 'cs'], [['cs'], false]];
+        yield 'a download that failed after its file was written' => ['check', ['-1' => 'dashes'], [[], true]];
+        yield 'one of two reports is missing' => ['check static', ['-1-static' => 'cs'], [['cs'], true]];
     }
 
     #[DataProvider('jobsOfAnAttempt')]

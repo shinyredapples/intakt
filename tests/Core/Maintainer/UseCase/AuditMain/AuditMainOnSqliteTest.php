@@ -43,6 +43,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubGateSteps;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
@@ -103,6 +104,7 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(WaitingItem::class)]
 #[UsesClass(GitHubForge::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
+#[UsesClass(GitHubGateSteps::class)]
 #[UsesClass(GitHubProjectBranches::class)]
 #[UsesClass(GitHubForgeBranches::class)]
 #[UsesClass(GitHubJobLogs::class)]

@@ -30,7 +30,7 @@ jobs:
           parts=$(gh api "$api/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "failure" and (.name | IN("check", "static", "gate-tests"))) | .name] | join(" ")')
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
           if [ -n "$parts" ]; then gh api "$api" > "$RUNNER_TEMP/run.json"; fi
-      # Each failed job's own report, in a folder of its own. One that is missing goes on as a missing file, so the result
+      # Each failed job's own report, in a folder of its own. One that is missing goes on as an empty one, so the result
       # says unparsed instead of reading as whole.
       - name: Build the check result
         if: steps.check.outputs.parts != ''
@@ -46,8 +46,10 @@ jobs:
           for part in $PARTS; do
             name=$RAW
             if [ "$part" != check ]; then name=$RAW-$part; fi
-            gh run download "$RUN_ID" --name "$name" --dir "$RUNNER_TEMP/raw/$part" || echo "::warning::The $part job left no report."
-            set -- "$@" "$RUNNER_TEMP/raw/$part/raw.json"
+            raw=$RUNNER_TEMP/raw/$part/raw.json
+            # /dev/null, because a download that failed halfway may have left a file that reads as whole.
+            gh run download "$RUN_ID" --name "$name" --dir "$RUNNER_TEMP/raw/$part" || { echo "::warning::The $part job left no report."; raw=/dev/null; }
+            set -- "$@" "$raw"
           done
           first=$1
           shift

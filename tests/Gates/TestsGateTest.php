@@ -8,6 +8,8 @@ use Intakt\Gates\TestsGate;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 #[CoversClass(TestsGate::class)]
+#[CoversClass(TestPasses::class)]
+#[CoversClass(TestsPass::class)]
 final class TestsGateTest extends SandboxTestCase
 {
     private const string FAILING_GATE_TEST = <<<'FIXTURE'

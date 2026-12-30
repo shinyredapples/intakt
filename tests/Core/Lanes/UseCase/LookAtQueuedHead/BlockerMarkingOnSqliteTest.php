@@ -59,6 +59,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\ComparedFilesList;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubBlockerMarks;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubGateSteps;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
@@ -105,6 +106,7 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(GitHubOpenBlockers::class)]
 #[CoversClass(TaskOfChange::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
+#[UsesClass(GitHubGateSteps::class)]
 #[UsesClass(GitHubBlockerMarks::class)]
 #[UsesClass(GitHubProjectBranches::class)]
 #[UsesClass(GitHubForgeBranches::class)]

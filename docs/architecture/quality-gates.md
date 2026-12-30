@@ -804,7 +804,9 @@ Tests in `tests/Gates/RegistrationGateCommandsTest.php`, on the fixture's real c
 
 `bin/check-result` turns a check run's raw report into a result a CI job can publish. The raw report is a JSON object with two lists, `{"failed":[<gate names>],"tests":[<test ids>]}`. A run of untrusted code writes it, so the script keeps only values it can check. It is POSIX `sh` and calls `jq` (1.7 or later), `iconv`, `wc`, `tr`, `mkdir` and `rm`, and no PHP. Downloaded values only pass through `jq` as data: no `eval`, no `source`.
 
-It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. Further raw reports of the same run may follow. Each is checked on its own, then their entries are joined under the limits below, and one bad report makes the result `unparsed`. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary).
+It takes four paths: the raw report (which may be missing), the run's metadata as the Actions API returns it (`GET /repos/{repo}/actions/runs/{id}`), the gate list and an output folder. It writes `check-result.json` (one line) and `summary.md` (a table of the same fields, one row per field, for a job summary).
+
+Further raw reports of the same run may follow the four paths. Each is checked on its own, then their entries are joined under the limits below, and one bad report makes the result `unparsed`.
 
 `check-result.yml` runs it from the default branch ([CI](ci.md)). `bin/check` writes the raw report only when `INTAKT_CHECK_RESULT` names a file ([the raw report](#the-raw-report)). The line `bin/check` prints, `{"result":...,"failed":[...]}`, is not that report and would come out `unparsed`.
 

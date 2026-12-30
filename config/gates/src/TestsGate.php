@@ -12,8 +12,6 @@ use SplFileInfo;
 
 final readonly class TestsGate implements RunsTheChangesCode
 {
-    private const string SKIPPED_GATES_PASS = 'gates pass skipped, the change leaves the gate code, the gate tests and their inputs unchanged';
-    private const string GATES_PASS_LEFT = 'gates pass left to a run with --tests=gates';
     private const array FAIL_CLOSED = [
         '--fail-on-empty-test-suite', '--fail-on-skipped', '--fail-on-incomplete', '--fail-on-risky',
         '--fail-on-warning', '--fail-on-notice', '--fail-on-phpunit-notice', '--fail-on-deprecation', '--fail-on-phpunit-deprecation',
@@ -50,23 +48,19 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         try {
-            // Because unchanged gate code with an unchanged lock file gives the same result, and every push to main runs both passes.
-            $due = $workspace->changesGateTests() ? TestsPass::cases() : [TestsPass::Sqlite];
+            $passes = TestPasses::of($workspace, $this->only);
         } catch (ScopeFailure $failure) {
             return GateResult::failedBecause($this->name(), $failure->getMessage());
         }
 
-        $passes = $this->asked($due);
-        $note = match (true) {
-            !in_array(TestsPass::Gates, $due, true) => self::SKIPPED_GATES_PASS,
-            isset($passes[TestsPass::Gates->value]) => null,
-            default => self::GATES_PASS_LEFT,
-        };
+        return $passes->noteOn([] === $passes->configurations ? GateResult::withFindings($this->name(), []) : $this->resultOfPasses($workspace, $passes->configurations));
+    }
 
-        if ([] === $passes) {
-            return GateResult::passedBecause($this->name(), self::SKIPPED_GATES_PASS);
-        }
-
+    /**
+     * @param non-empty-array<string, string> $passes
+     */
+    private function resultOfPasses(Workspace $workspace, array $passes): GateResult
+    {
         $count = TestWorkerCount::chosen($this->variable(TestWorkerCount::VARIABLE), Processors::status(), Processors::cpuMax());
 
         if (null === $count) {
@@ -88,9 +82,7 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         try {
-            $result = $this->resultOf($workspace, new TestWorkers($scratch, $ports, $count), $passes);
-
-            return null === $note ? $result : $result->noted($note);
+            return $this->resultOf($workspace, new TestWorkers($scratch, $ports, $count), $passes);
         } finally {
             $this->remove($scratch);
         }
@@ -109,38 +101,6 @@ final readonly class TestsGate implements RunsTheChangesCode
         }
 
         return null;
-    }
-
-    /**
-     * @param list<TestsPass> $due
-     *
-     * @return array<string, string>
-     */
-    private function asked(array $due): array
-    {
-        $passes = [];
-
-        foreach ($due as $pass) {
-            if (null === $this->only || $this->only === $pass) {
-                $passes[$pass->value] = $pass->configuration();
-            }
-        }
-
-        return $passes;
-    }
-
-    private function variable(string $name): ?string
-    {
-        $value = getenv($name);
-
-        return is_string($value) && '' !== $value ? $value : null;
-    }
-
-    private function scratchDirectory(): ?string
-    {
-        $directory = sys_get_temp_dir().'/intakt-tests-'.bin2hex(random_bytes(8));
-
-        return mkdir($directory, 0o700) ? $directory : null;
     }
 
     /**

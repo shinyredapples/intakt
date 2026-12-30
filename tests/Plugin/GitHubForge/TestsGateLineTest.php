@@ -6,7 +6,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Gates\GateResult;
-use Intakt\Gates\TestsGate;
+use Intakt\Gates\TestPasses;
 use Intakt\Plugin\Forge\Contract\CheckTestReport;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\GatesTestPass;
@@ -49,7 +49,7 @@ final class TestsGateLineTest extends TestCase
     // The note comes from the gate itself, so a changed wording fails here instead of turning every report into an unknown one.
     public function testTheNoteTheGateWritesSaysTheGatesPassWasSkipped(): void
     {
-        $note = new ReflectionClassConstant(TestsGate::class, 'SKIPPED_GATES_PASS')->getValue();
+        $note = new ReflectionClassConstant(TestPasses::class, 'SKIPPED_GATES_PASS')->getValue();
         self::assertIsString($note);
 
         $report = $this->reportIn([GateResult::passed('tests')->withSlowest(['tests/ATest.php' => 1.5])->noted($note)->toJson()]);

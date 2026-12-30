@@ -8,15 +8,18 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
-// Outside tests/Gates on purpose: the gate tests pin the whole matrix, but a workflow without the part that runs them would run no such test.
+// Outside tests/Gates on purpose: the gate tests pin the same, but a workflow that no longer runs them would run no such test.
 #[CoversNothing]
 final class CheckJobPartsTest extends TestCase
 {
-    public function testTheWorkflowKeepsThePartThatRunsTheGateTests(): void
+    public function testTheWorkflowStillRunsTheGateTests(): void
     {
-        /** @var array{jobs: array{check: array{strategy: array{matrix: array{part: list<string>}}}}} $workflow */
+        /** @var array{jobs: array{check: array{strategy: array<string, mixed>, steps: list<array{name?: string, run?: string}>}}} $workflow */
         $workflow = Yaml::parseFile(__DIR__.'/../../../.github/workflows/ci.yml');
+        $check = $workflow['jobs']['check'];
+        $gates = array_find($check['steps'], static fn (array $step): bool => 'Run the gates' === ($step['name'] ?? null));
 
-        self::assertContains('gate-tests', $workflow['jobs']['check']['strategy']['matrix']['part']);
+        self::assertSame(['fail-fast' => false, 'matrix' => ['part' => ['check', 'static', 'gate-tests']]], $check['strategy']);
+        self::assertStringContainsString("\n  gate-tests) set -- \"$@\" --only=tests --tests=gates ;;\n", $gates['run'] ?? '');
     }
 }

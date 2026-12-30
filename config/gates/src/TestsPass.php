@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// The two PHPUnit configurations of the tests gate, named as its workers name them.
 enum TestsPass: string
 {
     case Sqlite = 'sqlite';
