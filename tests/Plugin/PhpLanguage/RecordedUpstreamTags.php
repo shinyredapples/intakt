@@ -23,7 +23,7 @@ final class RecordedUpstreamTags implements UpstreamTags
     ) {
     }
 
-    public function commitOf(string $repositoryUrl, string $tag): ?string
+    public function commitOf(string $repositoryUrl, string $tag, float $seconds): ?string
     {
         $this->asked[] = $repositoryUrl.' '.$tag;
 

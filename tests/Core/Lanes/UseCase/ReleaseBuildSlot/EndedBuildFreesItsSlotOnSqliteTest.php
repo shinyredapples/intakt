@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
@@ -171,8 +170,7 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->prepareBuildParts();
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->queue = new QueuedBuilds($this->connection());
         // With microseconds, because the slot stores its claim to the microsecond and a rounded moment would free nothing.
         $this->clock = new MockClock('2026-12-07T10:00:00.123456Z');

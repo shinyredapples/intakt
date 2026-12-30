@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
@@ -21,6 +20,7 @@ use Intakt\Core\Job\Infrastructure\OrphanedJobs;
 use Intakt\Core\Job\UseCase\SweepJobContainers\SweepJobContainersCommand;
 use Intakt\Core\Job\UseCase\SweepJobContainers\SweepJobContainersInput;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -152,10 +152,7 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
      */
     private function whenTheSweepRunsOn(FakeDockerEngine $fake, array $input = []): CommandTester
     {
-        $manager = $this->manager();
-        $tool = new SchemaTool($manager);
-        $tool->dropDatabase();
-        $tool->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
 
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
