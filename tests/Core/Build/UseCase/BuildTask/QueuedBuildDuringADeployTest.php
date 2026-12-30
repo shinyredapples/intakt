@@ -21,7 +21,10 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedBuildHeldBack;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
+use Intakt\Core\Build\UseCase\BuildTask\EndedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
+use Intakt\Core\Build\UseCase\BuildTask\KeepRetriesOfHeldBackBuild;
+use Intakt\Core\Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
@@ -35,12 +38,24 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Messenger\Worker;
 
 // The deploy's real idle wait and mark against the real handler, over one lock store and one claim; every step of the deploy runs from inside the build or between two deliveries, so the order never depends on time.
 #[Group('persistence')]
 #[CoversClass(BuildClaimedTaskHandler::class)]
 #[CoversClass(ClaimedBuildHeldBack::class)]
+#[CoversClass(KeepRetriesOfHeldBackBuild::class)]
 #[UsesClass(BuildClaimedTask::class)]
 #[UsesClass(BuildTask::class)]
 #[UsesClass(ClaimRunLock::class)]
@@ -48,11 +63,13 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(DeployMark::class)]
 #[UsesClass(DeployOwnership::class)]
 #[UsesClass(DeployReviewAdmissionMark::class)]
+#[UsesClass(EndedClaims::class)]
 #[UsesClass(FinishedClaims::class)]
 #[UsesClass(IdleWaitEnd::class)]
 #[UsesClass(NewestBuildStep::class)]
 #[UsesClass(OwnerHoldEnd::class)]
 #[UsesClass(OwnerHolds::class)]
+#[UsesClass(ReleaseSlotOfFailedBuild::class)]
 #[UsesClass(ReviewAdmissionClosed::class)]
 #[UsesClass(SlotClaim::class)]
 final class QueuedBuildDuringADeployTest extends KernelTestCase
@@ -66,6 +83,11 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
     private RecordingEndedBuilds $ended;
 
     private InMemoryLedger $ledger;
+
+    private int $failingReads = 0;
+
+    /** @var list<string|null> */
+    private array $failures = [];
 
     public function testAQueuedBuildPickedUpAfterTheDeployClosedAdmissionStartsOnlyOnceTheDrainIsLifted(): void
     {
@@ -141,6 +163,29 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
         self::assertCount(1, $this->clonedInto);
     }
 
+    // Through the worker, because only its retry listener counts deliveries; the database read the build starts with fails once, as a deploy's migration can make it.
+    public function testABuildHeldBackMoreOftenThanTheTransportRetriesSurvivesOneFailureAndIsBuilt(): void
+    {
+        $drain = $this->admission->placeTheDeploysDrain(OwnerHoldEnd::last());
+        self::assertSame(IdleWaitEnd::Idle, $this->deployWaitsForIdle($drain));
+        $clock = new MockClock('2026-12-15T10:00:00Z');
+        $queue = new InMemoryTransport(clock: $clock);
+        $queue->send(new Envelope($this->build()));
+
+        $this->deliver($queue, $clock);
+        $this->deliver($queue, $clock);
+        $this->deliver($queue, $clock);
+        $this->failingReads = 1;
+        $this->deliver($queue, $clock);
+        $this->assertNothingOfTheBuildHappened();
+        self::assertTrue($this->admission->liftTheDeploysDrain($drain));
+        $this->deliver($queue, $clock);
+
+        self::assertSame(['held back', 'held back', 'held back', 'The database is locked.'], $this->failures);
+        self::assertCount(1, $this->clonedInto);
+        self::assertSame([BuildEnd::Pushed], array_column($this->ended->releases, 1));
+    }
+
     protected function setUp(): void
     {
         $this->prepareBuildParts();
@@ -155,6 +200,24 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
     {
         $this->removeBuildParts();
         parent::tearDown();
+    }
+
+    // One delivery, then past every retry delay, with the retry bound the install configures.
+    private function deliver(InMemoryTransport $queue, MockClock $clock): void
+    {
+        $strategy = self::getContainer()->get('messenger.retry.multiplier_retry_strategy.async');
+        $events = new EventDispatcher();
+        $events->addListener(WorkerMessageFailedEvent::class, new KeepRetriesOfHeldBackBuild(), 101);
+        $events->addSubscriber(new SendFailedMessageForRetryListener(new ServiceLocator(['async' => static fn (): InMemoryTransport => $queue]), new ServiceLocator(['async' => static fn (): mixed => $strategy])));
+        $events->addListener(WorkerMessageFailedEvent::class, new ReleaseSlotOfFailedBuild($this->ended, new EndedClaims($this->finished(), $this->locks), new NullLogger()));
+        $events->addListener(WorkerMessageFailedEvent::class, function (WorkerMessageFailedEvent $event): void {
+            $cause = $event->getThrowable()->getPrevious();
+            $this->failures[] = $cause instanceof ClaimedBuildHeldBack ? 'held back' : $cause?->getMessage();
+        });
+        $bus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([BuildClaimedTask::class => [$this->handler($this->admission)]]))]);
+
+        new Worker(['async' => $queue], $bus, $events, clock: $clock)->run(['sleep' => 0, 'stop_when_empty' => true]);
+        $clock->sleep(120);
     }
 
     private function deployWaitsForIdle(string $drain): IdleWaitEnd
@@ -203,7 +266,7 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
         $repositories->method('nameOf')->willReturn('acme/alpha');
         $claims = self::createStub(HeldClaims::class);
         // The revision Issues::task() reads, so the claim is still vouched for.
-        $claims->method('standingOf')->willReturn(new DateTimeImmutable('2026-11-10T10:00:00Z'));
+        $claims->method('standingOf')->willReturnCallback(fn (): DateTimeImmutable => 0 < $this->failingReads-- ? throw new RuntimeException('The database is locked.') : new DateTimeImmutable('2026-11-10T10:00:00Z'));
 
         return new BuildClaimedTaskHandler($this->buildTask($this->ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), $claims, $this->finished(), new NewestBuildStep($this->ledger), new ClaimRunLock($this->locks), $this->ended, $admission);
     }

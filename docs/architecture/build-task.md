@@ -463,7 +463,7 @@ The per-task lock is the fallback for a copy that does reach the handler: that c
 
 Under the per-task lock the handler also holds its claim's running marker (`ClaimRunLock`, keyed by project, task, slot and claim moment) until the run ends, so a deploy can tell a running build from a slot held for parked work ([Lanes](lanes.md#a-deploy-waits-only-for-running-builds)).
 
-With the marker taken and before the check under the lock, it asks whether a deploy found the install idle. Then, or while the round-start lock is busy, it throws `ClaimedBuildHeldBack` (recoverable, retried after the transport's delay), so a queued build does not start under a deploy's command and keeps its slot.
+With the marker taken and before the check under the lock, it asks whether a deploy found the install idle. Then, or while the round-start lock is busy, it throws `ClaimedBuildHeldBack` (recoverable, retried after ten seconds and not counted as one of the build's retries), so a queued build does not start under a deploy's command and keeps its slot ([Lanes](lanes.md#a-deploy-waits-only-for-running-builds)).
 
 A run that returns or stops is marked in `FinishedClaims` (the `build_finished_claim` table, kept across cache clears) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so its returning copy builds once. A failure before the first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and is retried; an unreadable ledger counts as started, and the failure names its read error.
 
