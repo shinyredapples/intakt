@@ -12,6 +12,7 @@ use Intakt\Core\Budget\UseCase\Drain\DeployIdle;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Tests\Support\MigratedInstall;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -113,9 +114,8 @@ final class DeployDrainTest extends TestCase
 
     public function testADrainChangesNothingWhenTheLockDirectoryCannotBeMade(): void
     {
-        $this->share = $this->directory.'/a-file/share';
-        new Filesystem()->dumpFile($this->directory.'/a-file', 'not a directory');
         $this->migrateTheInstall();
+        new Filesystem()->dumpFile($this->share, 'not a directory');
 
         $drain = $this->console(['intakt:drain', '+3 hours']);
 
@@ -446,9 +446,8 @@ final class DeployDrainTest extends TestCase
 
     public function testADeployIsRefusedAtOnceWhenTheLockDirectoryCannotBeMade(): void
     {
-        $this->share = $this->directory.'/a-file/share';
-        new Filesystem()->dumpFile($this->directory.'/a-file', 'not a directory');
         $this->migrateTheInstall();
+        new Filesystem()->dumpFile($this->share, 'not a directory');
 
         $deploy = $this->runADeploy('+3 hours');
 
@@ -549,7 +548,7 @@ final class DeployDrainTest extends TestCase
      */
     private function console(array $arguments): Process
     {
-        $process = new Process([$this->php(), 'bin/console', ...$arguments], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        $process = new Process([$this->php(), 'bin/console', ...$arguments], dirname(__DIR__, 5), MigratedInstall::environment($this->directory), timeout: self::SECONDS_TO_WAIT);
         $process->run();
 
         return $process;
@@ -569,7 +568,7 @@ final class DeployDrainTest extends TestCase
      */
     private function deployConsole(array $arguments): Process
     {
-        return new Process([$this->php(), __DIR__.'/Fixtures/deploy-console.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        return new Process([$this->php(), __DIR__.'/Fixtures/deploy-console.php', ...$arguments], dirname(__DIR__, 5), MigratedInstall::environment($this->directory), timeout: self::SECONDS_TO_WAIT);
     }
 
     private function word(): string
@@ -603,8 +602,7 @@ final class DeployDrainTest extends TestCase
 
     private function migrateTheInstall(): void
     {
-        $migrate = $this->console(['doctrine:migrations:migrate', '--no-interaction']);
-        self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
+        MigratedInstall::ofThisProcess()->copyTo($this->directory);
     }
 
     private function startADeploy(string $end): Process
@@ -640,7 +638,7 @@ final class DeployDrainTest extends TestCase
      */
     private function runTheFixture(array $arguments): Process
     {
-        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), MigratedInstall::environment($this->directory), timeout: self::SECONDS_TO_WAIT);
         $process->run();
 
         return $process;
@@ -659,7 +657,7 @@ final class DeployDrainTest extends TestCase
      */
     private function start(array $arguments, string $ready, ?InputStream $input = null): Process
     {
-        return $this->started(new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), $input, self::SECONDS_TO_WAIT), $ready);
+        return $this->started(new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), MigratedInstall::environment($this->directory), $input, self::SECONDS_TO_WAIT), $ready);
     }
 
     private function started(Process $process, string $ready): Process
@@ -678,20 +676,5 @@ final class DeployDrainTest extends TestCase
         self::assertNotFalse($php);
 
         return $php;
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function environment(): array
-    {
-        return [
-            'APP_ENV' => 'test',
-            'APP_DEBUG' => '0',
-            'DATABASE_URL' => 'sqlite:///'.$this->directory.'/intakt.db',
-            'APP_CACHE_DIR' => $this->directory.'/cache',
-            'APP_LOG_DIR' => $this->directory.'/log',
-            'APP_SHARE_DIR' => $this->share,
-        ];
     }
 }

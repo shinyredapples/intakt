@@ -27,14 +27,12 @@ use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Core\Merge\UseCase\Land\SentBackWork;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\CiRunState;
-use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
-use Symfony\Bundle\FrameworkBundle\Console\Application;
-use Symfony\Component\Console\Tester\ApplicationTester;
 
 // On the tables the migrations build, because the attempts are written by plain statements that a schema made from the mapping cannot prove for an install.
 #[Group('persistence')]
@@ -210,7 +208,7 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
-        $this->migrateAnEmptyDatabase();
+        MigratedDatabase::in(self::$kernel ?? self::fail('The rig boots the kernel.'));
         $this->scenario = new MergeScenario();
         $this->rig->landOnTheRemoteOf($this->scenario);
     }
@@ -254,18 +252,5 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
     private function linesOfThePull(string ...$lines): array
     {
         return array_map(static fn (string $line): string => sprintf($line, self::PULL), array_values($lines));
-    }
-
-    // On the kernel of the rig, because the migrations must build the database its connection uses.
-    private function migrateAnEmptyDatabase(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        $application = new Application(self::$kernel ?? self::fail('The rig boots the kernel.'));
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        $console->assertCommandIsSuccessful($console->getDisplay());
-        // MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open; the landing would then ask for a savepoint that no longer exists.
-        $this->rig->connection()->close();
     }
 }
