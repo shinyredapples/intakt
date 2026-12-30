@@ -8,7 +8,9 @@ A journey is not part of the checks every change passes (`bin/check` and `bin/ch
 bin/check --journeys
 ```
 
-It starts a new copy for each journey and stops everything that journey started when it ends, so one journey cannot upset the next. A passing run ends with `"result":"pass"`. A failing one names the journey and the step that broke, for example `journey "first install and setup" failed at step "open the reviews page"`, so you know where to look. A broken step fails only its own journey and names that step, and the live progress journey proves it: a second test runs that journey with the dashboard address broken on purpose and checks that it fails at the step that opens the running review, names no other step, and calls no AI.
+It starts a new copy for each journey and stops everything that journey started when it ends, so one journey cannot upset the next. A passing run ends with `"result":"pass"`. A failing one names the journey and the step that broke, for example `journey "first install and setup" failed at step "open the reviews page"`, so you know where to look.
+
+A broken step fails only its own journey and names that step. Two extra tests prove it: they run the live progress journey and the task journey with the dashboard address broken on purpose. Each must fail at its first step that opens a page, and name no other step.
 
 Journeys never call an AI company or a forge and need no keys; they use the sample project only.
 
@@ -26,8 +28,6 @@ A third helper, the round driver, starts a review on the sample project and move
 | An owner decision answered | a question that waits for you, and your answer | planned |
 
 The task journey uses a pretend forge: its change ends up on the main branch there, and the board shows it under Done.
-
-A second test runs the task journey with the dashboard address broken on purpose. It checks that only the task journey fails, and that it names the first step that opens a page: the one that checks the build passed.
 
 ## When a journey fails on main
 
