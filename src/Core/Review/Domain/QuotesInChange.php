@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Domain;
 use Intakt\Core\Review\Contract\Finding;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Plain code drops a finding that quotes code the change does not hold, so an invented name never reaches the judge or the act list; the symbol is place like file and line, so it is never checked, and a finding without a quote goes to the judge; a rule, not a service.
+// Plain code drops a finding that quotes code the change does not hold, so an invented name never reaches the judge or the act list; a P3 is also checked against the one file it names, as the head holds it, because it may be about a line the change makes wrong without touching it; the symbol is place like file and line, so it is never checked, and a finding without a quote goes to the judge; a rule, not a service.
 #[Exclude]
 final readonly class QuotesInChange
 {

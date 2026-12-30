@@ -32,6 +32,7 @@ use Intakt\Tests\Core\Build\UseCase\BuildTask\ScriptedBuildTask;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightChecks;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
@@ -85,6 +86,6 @@ trait BuildOnASlot
         $repositories->method('nameOf')->willReturn('acme/alpha');
         $ledger = new InMemoryLedger();
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), new SlotHeldClaims(new BuildSlots($connection), $this->sourceOfTaskSeven()), new FinishedClaims($connection, new MockClock('2026-12-20T09:00:00Z')), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($queue));
+        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), new SlotHeldClaims(new BuildSlots($connection), $this->sourceOfTaskSeven()), new FinishedClaims($connection, new MockClock('2026-12-20T09:00:00Z')), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($queue), new DeployAdmission());
     }
 }

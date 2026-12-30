@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use DateTimeImmutable;
+use Intakt\Core\Budget\Contract\DeployReviewAdmission;
+use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
@@ -45,6 +47,7 @@ final readonly class BuildClaimedTaskHandler
         private NewestBuildStep $steps,
         private ClaimRunLock $running,
         private EndedBuilds $ended,
+        private DeployReviewAdmission $deploys,
         private Filesystem $files = new Filesystem(),
     ) {
     }
@@ -68,7 +71,10 @@ final readonly class BuildClaimedTaskHandler
 
         // The claim's marker too, taken before the check under the lock, so a deploy that finds it free knows this build has not passed that check yet.
         try {
-            $this->running->whileRunning($this->slotClaimOf($claimed), fn () => $this->buildIfStillToBuild($claimed));
+            $this->running->whileRunning($this->slotClaimOf($claimed), function () use ($claimed): void {
+                $this->holdBackWhileADeployRuns($claimed);
+                $this->buildIfStillToBuild($claimed);
+            });
         } finally {
             $lock->release();
         }
@@ -113,6 +119,16 @@ final readonly class BuildClaimedTaskHandler
     private function slotClaimOf(BuildClaimedTask $claimed): SlotClaim
     {
         return new SlotClaim($claimed->project, $claimed->issue, $claimed->slot, $claimed->claimedAt);
+    }
+
+    // Asked with the claim's marker already taken, so either the deploy's final idle read sees the marker or this finds the round-start lock busy or the mark closed. The build runs after the call, never inside it, because that lock must not be held for a whole build.
+    private function holdBackWhileADeployRuns(BuildClaimedTask $claimed): void
+    {
+        try {
+            $this->deploys->startWhileOpen(static fn (): null => null);
+        } catch (ReviewAdmissionClosed $closed) {
+            throw ClaimedBuildHeldBack::because($claimed, $closed);
+        }
     }
 
     private function buildIfStillToBuild(BuildClaimedTask $claimed): void

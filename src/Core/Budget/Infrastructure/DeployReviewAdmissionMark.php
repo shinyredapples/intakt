@@ -11,7 +11,6 @@ use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
-use JsonException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
@@ -94,8 +93,9 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
         }
     }
 
-    // The deploy's drain and the mark that names it land in one hold of the round-start lock, so a mark an earlier deploy left is replaced in the same step and no owner change can come between the two.
+    // The look at the earlier mark, the deploy's drain and the mark that names it share one hold of the round-start lock, so no owner change can come between them.
     /**
+     * @throws DeployInProgress
      * @throws DeployMarkUnusable
      */
     public function placeTheDeploysDrain(DateTimeImmutable $until): string
@@ -103,7 +103,13 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
         $drain = bin2hex(random_bytes(16));
 
         $this->underTheRoundStartLock(function () use ($until, $drain): void {
-            $this->placeWithTheMark($until, $this->read(), new DeployMark($drain, false));
+            $earlier = $this->read();
+
+            if ($this->mayStillRunItsCommand($earlier)) {
+                throw DeployInProgress::ofAnEarlierDeploysCommand();
+            }
+
+            $this->placeWithTheMark($until, $earlier, new DeployMark($drain, false));
         });
 
         return $drain;
@@ -129,11 +135,18 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
     {
         return $this->underTheRoundStartLock(function (): bool {
             $this->read();
-            $lifted = $this->holds->lift(SharedHold::Drain);
-            $this->remove();
 
-            return $lifted;
+            return $this->liftAndRemoveTheMark();
         });
+    }
+
+    // Compared under the lock every change of the drain takes, so a deploy lifts only the drain it placed; false also when that drain had already ended, because builds may then have started during the deploy.
+    /**
+     * @throws DeployMarkUnusable
+     */
+    public function liftTheDeploysDrain(string $deploysDrain): bool
+    {
+        return $this->underTheRoundStartLock(fn (): bool => $deploysDrain === $this->read()?->drain && $this->liftAndRemoveTheMark());
     }
 
     // Called with the round-start lock held, so a round start that comes after it reads the mark; a drain the owner changed during the wait no longer carries the deploy's token, so the mark then holds rounds back only while the deploy runs.
@@ -170,6 +183,20 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
         if ($closed) {
             throw ReviewAdmissionClosed::byADeploy();
         }
+    }
+
+    private function liftAndRemoveTheMark(): bool
+    {
+        $lifted = $this->holds->lift(SharedHold::Drain);
+        $this->remove();
+
+        return $lifted;
+    }
+
+    // Asked by a deploy that owns the deploy lock, so the mark's deploy has ended: a closed mark whose drain still holds means that it ended after its command could start and without its own lift. An open mark is no such sign, because the command starts only after the mark closes.
+    private function mayStillRunItsCommand(?DeployMark $earlier): bool
+    {
+        return $earlier instanceof DeployMark && $earlier->closed && null !== $earlier->drain && $this->holds->inEffect(SharedHold::Drain);
     }
 
     // An earlier mark is written again unchanged before the drain moves, so a mark that cannot be written refuses the change while nothing has moved yet, and its new state lands only after the drain: a process that stops between the two leaves the earlier mark, which holds rounds back while a drain is in effect instead of letting them through. With no earlier mark, the new one is written first, as it is never closed, and removed again when the placement fails.
@@ -224,7 +251,8 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
             throw DeployMarkUnusable::unreadable($this->file(), error_get_last()['message'] ?? 'unknown reason');
         }
 
-        return $this->decode($raw);
+        // Anything else at the path is refused instead of read as some state, because a round start must not guess whether a deploy holds rounds back.
+        return DeployMark::parsed($raw) ?? throw DeployMarkUnusable::unreadable($this->file(), 'it is not a mark Intakt wrote');
     }
 
     // A folder this user may not search, the mark's own or one above it, answers every mark as absent, so it is reported instead of read as open admission; the nearest folder that exists decides, because a missing folder below a searchable one is a mark no deploy wrote.
@@ -244,22 +272,6 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
     private function file(): string
     {
         return $this->directory.'/'.self::FILE;
-    }
-
-    // Anything else at the path is refused instead of read as some state, because a round start must not guess whether a deploy holds rounds back.
-    private function decode(string $raw): DeployMark
-    {
-        try {
-            $mark = json_decode($raw, true, 2, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            $mark = null;
-        }
-
-        if (!is_array($mark) || !array_key_exists('drain', $mark) || !is_string($mark['drain']) && null !== $mark['drain'] || !is_bool($mark['closed'] ?? null)) {
-            throw DeployMarkUnusable::unreadable($this->file(), 'it is not a mark Intakt wrote');
-        }
-
-        return new DeployMark($mark['drain'], $mark['closed']);
     }
 
     // Called only after a read found a mark Intakt wrote or nothing; a folder or a link that came since is reported instead of cleared.

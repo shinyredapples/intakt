@@ -247,7 +247,7 @@ A drain is meant for the minutes an update takes, so one that has held new build
 
 - A first line with the drain's start ("A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours").
 - "All projects" and how long it has waited, counted from two hours after the drain's start.
-- What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until `intakt:undrain` lifts the drain. Check whether the update it was placed for has stalled.
+- What is held: no free build slot takes a task until the drain ends (its UTC end is named; for a deploy's drain, what lifts it). Running builds finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until that deploy or `intakt:undrain` lifts the drain. Check whether the update it was placed for has stalled.
 - The button "See the queue on the board", which says that the build queue waits while the drain lasts and that the card leaves when the drain ends.
 
 The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. You place a drain with `intakt:drain` ([Draining and undraining](#draining-and-undraining)).
@@ -539,7 +539,7 @@ Under the tiles, up to three charts, each with a short title and a chip saying w
 
   A legend names the solid part of each bar, and the number in brackets above it ("3 (2 alone)"), as the findings only one reviewer reported (no other reviewer of the same round reported them).
 
-  A finding the Code reviewers' verdict step joined into an entry counts with the entry's other findings. It counts under the severity its own reviewer gave it, even when the entry took a higher one from a finding it joined. A finding dropped before the verdict step (it quotes code the change does not hold) still counts for its reviewer.
+  A finding the Code reviewers' verdict step joined into an entry counts with the entry's other findings. It counts under the severity its own reviewer gave it, even when the entry took a higher one from a finding it joined. A finding dropped before the verdict step (for example, for quoting code that is not there) still counts for its reviewer.
 
   The takeaway names the reviewer with the most P1 findings and how many of them only it found ("The security reviewer found the most P1 findings, 3, and 2 of them no other reviewer found."). With a tie it names every reviewer tied at the top with how many only each of them found. Without a P1 it says "No reviewer found a P1 finding.".
 
@@ -3107,7 +3107,7 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 - **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while a running build finishes and the review lane goes on queuing pushed work. You place it with `intakt:drain` and lift it with `intakt:undrain` ([Draining and undraining](#draining-and-undraining)). A drain in effect for more than two hours shows on the Waiting on you page ([The dashboard](#the-dashboard)).
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
-When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given (your pause also when you resume, a budget back-off also by an [override](#overriding-a-ceiling)).
+When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt and a [deploy's drain](#draining-and-undraining) ends by itself at the time it was given (your pause also when you resume, a budget back-off also by an [override](#overriding-a-ceiling)).
 
 A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
 
@@ -3127,7 +3127,7 @@ Before a call to an AI company, nothing checks a hold yet, the failure back-off 
 
 Two lanes read holds before they start work, though: the build lane reads a pause or a drain to keep free slots free, and the review lane reads a pause. During a pause, no new review round opens and a queued reviewer waits, asking again every minute.
 
-Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
+Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until that deploy or `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
 
 To see what Intakt would decide over a day, write a script and replay it:
 
@@ -3194,15 +3194,33 @@ A running deploy keeps its drain. Before it lifts anything, undrain takes the de
 
 A drain takes the same lock before it writes its end, so a drain during a deploy is refused the same way: `intakt:drain` fails at once with `The deploy lock is busy` and exit code 1, and the deploy's drain keeps its end. Run it again once that deploy has ended.
 
-A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
+A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`.
 
-Once drained, a deploy is to wait only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. Intakt can already tell the two apart; the command that waits on it is planned.
+You run a deploy with the command after `--`; without `--`, nothing is drained and the exit code is 1:
 
-Your own drain lets reviews go on. A deploy's drain differs once the deploy finds the install idle: from then on no new review round starts until the deploy has ended and that drain is lifted (or ends); the head waits in the review queue and starts on a later tick. A time limit or a stop reached during that last look wins, and reviews go on.
+```bash
+php bin/console intakt:drain --wait -- <command>
+```
+
+It drains the install, waits until no build runs, runs the command, then lifts its drain. An earlier drain of yours, or of a deploy killed while it still waited, is replaced and ends with it. The exit code is 0 only when the command succeeded and the drain was lifted.
+
+Once drained, a deploy waits only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. A build that already has its slot but still waits in the queue does not hold it up either: once the deploy finds the install idle, that build waits, keeps its slot, and starts by itself after the drain is lifted.
+
+After 4 hours, or when you press Ctrl-C, stop it (`SIGTERM`) or close its terminal while it waits, the deploy lifts the drain and exits 1 without starting the command. `nohup` does not change this: to let a deploy outlast its terminal, start it with `setsid` or in a terminal multiplexer.
+
+The command has no time limit, and its drain never ends by itself: no build starts and nothing merges however long the command runs. The command's process group and every process that keeps the deploy's mark end before the drain ends; a process the command detaches with a cleared environment is not tracked.
+
+When Intakt cannot confirm that they ended, or the deploy itself is stopped while the command runs or killed at any time, the drain stays: check what still runs, then run `intakt:undrain`. A drain that stays for more than two hours shows on [Waiting on you](#the-dashboard).
+
+Until you run `intakt:undrain`, or replace that drain with one of your own, another deploy is refused with exit code 1, `An earlier deploy ended without lifting its drain, so its command may still run`, and nothing changes. A deploy killed while it still waited started no command, so the next deploy simply takes over from it.
+
+Your own drain lets reviews go on. A deploy's drain differs once the deploy finds the install idle: from then on no new review round starts until the deploy has ended and that drain is lifted; the head waits in the review queue and starts on a later tick. A time limit or a stop reached during that last look wins, and reviews go on.
 
 While a deploy holds reviews back, a review you ask for yourself (`intakt:review`, the MCP tool, the bench or the dashboard's button) is refused with a message saying so, and a re-review after a rejected escalation starts later.
 
-That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back even if that drain ends (a drain of your own is refused then, as above). Once the deploy has ended, `intakt:undrain` (also after a killed deploy) removes it and reopens reviews, and a drain you placed or place later lets them go on.
+That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back whatever happens to that drain (a drain of your own is refused then, as above).
+
+A deploy that lifts its own drain removes that file and reopens reviews; when a deploy ended without that lift, such as a killed one, `intakt:undrain` does. Once the deploy has ended, a drain you placed or place later lets them go on.
 
 If something else stands at that path (a symbolic link, a folder, a file Intakt did not write), or Intakt cannot read it, reviews stay held back, and `intakt:drain` and `intakt:undrain` fail and say why without changing the drain; remove what stands there yourself, as Intakt never deletes or writes through it.
 
@@ -3390,7 +3408,23 @@ Each reviewer of a round has its own states (queued, running, interrupted, verdi
 
 Stopping the command with Ctrl-C (SIGINT) or SIGTERM removes the snapshot before it exits, with exit code 130 or 143 (on a PHP with the `pcntl` extension, which the console needs to handle signals). A run killed with SIGKILL cannot clean up and may leave an `intakt-review-*` worktree behind: `git worktree list` shows it, and `git worktree remove --force <path>` removes it.
 
-The outcome comes from plain code, never from what a reviewer wrote: `approve` when the project's quorum policy is met, otherwise `changes` when a reviewer asked for changes with a finding on the act list, otherwise `blocked` (a reviewer that failed or was blocked gives no approval). A reviewer that asked for changes only with P3 findings, all of which the judge deferred or rejected (a gate-gap P3 the judge marked `act` counts as deferred), counts as approving: the deferred findings become follow-ups and the rejected ones are dropped, so no reviewer holds the review at `changes` only for findings the judge deferred or rejected. A reviewer that asked for changes with no finding on the act list in any other way (its findings quote code the change does not hold, so the judge never saw them; the judge's answer could not be read, so its P3 findings got no mark; or its answer uses one of the finding ids Intakt keeps for a failed review, such as `no-tools`, whose findings are never recorded) counts as `blocked`, so a review judged with counted votes that ends as `changes` always names something to act on (a round judged before votes were counted keeps the verdicts as given, see [Reading a verdict](#reading-a-verdict)). The dashboard's review page shows the same outcome. The verdict published for a loop differs in one case: an approval whose act list still holds a P1 (the quorum was met beside a reviewer's P1) is published as `changes`. The act list is every P1 and P2 finding that passed the quote check plus the P3 findings the judge marked `act`. The tokens are the prompt, completion and total tokens (the prompt includes cached input, and the cache read, cache write and cached parts appear beside it when they are not 0) of the model calls made for this round, that is each reviewer's calls and the judge's call (as recorded in the ledger, including calls that failed after spending tokens); each of these calls is recorded with the round it was made for, so another round of the same project running at the same time is not counted. The cost prices each of those calls by its model, from the prices you set (see [The cost of a round](#the-cost-of-a-round)).
+The outcome comes from plain code, never from what a reviewer wrote: `approve` when the project's quorum policy is met, otherwise `changes` when a reviewer asked for changes with a finding on the act list, otherwise `blocked` (a reviewer that failed or was blocked gives no approval).
+
+A reviewer that asked for changes only with P3 findings, all of which the judge deferred or rejected (a gate-gap P3 the judge marked `act` counts as deferred), counts as approving: the deferred findings become follow-ups and the rejected ones are dropped, so no reviewer holds the review at `changes` only for findings the judge deferred or rejected.
+
+A reviewer that asked for changes with no finding on the act list in any other way counts as `blocked`:
+
+- its findings were dropped by the quote check, so the judge never saw them;
+- the judge's answer could not be read, so its P3 findings got no mark;
+- its answer uses one of the finding ids Intakt keeps for a failed review, such as `no-tools`, whose findings are never recorded.
+
+So a review judged with counted votes that ends as `changes` always names something to act on (a round judged before votes were counted keeps the verdicts as given, see [Reading a verdict](#reading-a-verdict)).
+
+The dashboard's review page shows the same outcome. The verdict published for a loop differs in one case: an approval whose act list still holds a P1 (the quorum was met beside a reviewer's P1) is published as `changes`. The act list is every P1 and P2 finding that passed the quote check plus the P3 findings the judge marked `act`.
+
+The tokens are the prompt, completion and total tokens (the prompt includes cached input, and the cache read, cache write and cached parts appear beside it when they are not 0) of the model calls made for this round.
+
+That is each reviewer's calls and the judge's call (as recorded in the ledger, including calls that failed after spending tokens); each of these calls is recorded with the round it was made for, so another round of the same project running at the same time is not counted. The cost prices each of those calls by its model, from the prices you set (see [The cost of a round](#the-cost-of-a-round)).
 
 A reviewer whose findings are each such a P3 or a finding the declaration check refuted counts as approving too (see [Sorting findings in the Code reviewers' verdict step](#sorting-findings-in-the-code-reviewers-verdict-step)). A refuted finding sets aside only its own reviewer's vote: another reviewer repeating its id with other words, or citing another file, still counts, and a quote drop never counts as approval. A refuted finding is not on the act list.
 
@@ -3568,7 +3602,7 @@ A finding stored with `fixable_by` `builder` reads back as fixable by the develo
 The Code reviewers' verdict step sorts the reviewers' findings. It asks a small model on the `light` tier of the project only for the findings that need it (see below). The model reads the task, the list of files the change touches and those findings, and marks each one:
 
 - `act`: fix it now. A small local edit in a file the change already touches, such as wording, a name, a comment or a missing test case, is `act`.
-- `defer`: real, but it needs its own design or tests, or files outside the change.
+- `defer`: real, but it needs its own design or tests, or files outside the change. So is an old defect the change does not affect, in a file the change does not touch (see [below](#p3-findings-about-an-unchanged-line)).
 - `reject`: wrong, taste, or against a non-goal of the task.
 
 The verdict step can also mark a P1 or P2 finding `defer` or `reject` and give its reason, when it disagrees with or doubts the finding. That mark does not remove it: a P1 or P2 finding stays on the Developer's list whatever its mark. Only a P3 finding is deferred or rejected by its mark.
@@ -3601,11 +3635,19 @@ Only the other findings go to the verdict step: P3 findings and those not every 
 
 Before the verdict step is asked, plain code (no model) runs a quote check on each finding. It reads the code a finding quotes inline between backticks (such as `` `grepName` ``). It looks for the names in it in the change: the diff and the files the diff touches, as they are in the reviewed checkout.
 
-A finding is dropped when it quotes code and none of its quotes is found there. So a finding about a name nobody wrote ("`grepName` is not defined" on a change that only uses `customerName`) never reaches the verdict step or the Developer's list; the review page lists it apart, with its reason. A real finding at the same file and line is never merged under it.
+A finding is dropped when it quotes code and none of its quotes is found there, apart from a P3 about [an unchanged line](#p3-findings-about-an-unchanged-line). So a finding about a name nobody wrote ("`grepName` is not defined" on a change that only uses `customerName`) never reaches the verdict step or the Developer's list; the review page lists it apart, with its reason. A real finding at the same file and line is never merged under it.
 
 A quote counts as found when any name in it is found as a whole name. Two backticks on each side may have spaces inside them (``` `` customerName `` ```).
 
 Backticks the check cannot read for sure can only keep a finding: it stays when a name between them is found, and they never cause a drop. These are a space right inside single backticks, three or more backticks within a line, or a different number of backticks on each side. So are two or more backticks on each side around code that holds fewer backticks, such as ```` ``` customerName + `suffix` ``` ````.
+
+<a id="p3-findings-about-an-unchanged-line"></a>
+
+**P3 findings about an unchanged line.** For a P3 finding in a file the change does not touch, the check also looks in that one file, as it is in the reviewed checkout. A quote found there keeps the finding and marks it as about an unchanged line, also when the change holds one of the quoted names. A file that is missing, a link, under a linked folder or outside the checkout keeps nothing.
+
+A P3 finding about an unchanged line of a file the change does touch gets no mark: the ordinary rules above judge it, so a small local edit there is `act`.
+
+A marked finding always goes to the model, also when every reviewer reported it. The model is told to answer `act` only when the change makes that line wrong, and `defer` for an old defect the change does not affect or when it is unsure. A deferred one is a follow-up and does not block the change. P1 and P2 findings get no second look: one that quotes only code outside the change is dropped.
 
 Fenced code blocks, quoted paths and file names, and quoted numbers are not checked. A line that starts with three backticks opens a fenced block only when no other backtick follows on that line, as in Markdown. So a line starting with an inline quote in three backticks (```` ```grepName``` is not defined ````) is read as a quote, and the lines after it are still checked.
 
