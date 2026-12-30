@@ -120,10 +120,10 @@ A journey walks one path a user takes through a freshly booted install and asser
   - It also covers a stopped shell killed from outside (also with its worker adopted, reaped and its PID reused, before the worker's stop or before its kill), a shell or consumer stopped before the kill, and the worker of a real shell killed through `/proc`.
   - It covers the state each refused kill names, a stop that lands while the test process sleeps past the deadline, and a worker whose PID was read before the test waits for it (`waitUntil()` passes its callback only what it reads itself, so that test reads all the output so far).
   - `ProcParentsTest` covers an entry that is found but fails to read, through the `Fixtures/VanishedProcess` stream wrapper, and the state of a stopped process, also one whose name holds parentheses.
-- **A task picked, built and opened for review** (`TaskLifecycleJourneyTest`, #6301): the first part of the task lifecycle. After `set up the install`, its steps are `the task is picked`, `the build passes` and `the pull request is opened`. It ends there; no review or merge runs. To run it alone:
+- **A task picked, built and opened for review** (`TaskLifecycleJourneyTest`, #6301): the first part of the task lifecycle. After `set up the install`, its steps are `the task is picked`, `the build passes` and `the pull request is opened`. It ends there; no review or merge runs. To run it alone (`bin/instance` writes its status line to descriptor 3):
 
   ```
-  INTAKT_INSTANCE_COMMAND_SECONDS=240 bin/instance -- vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php --group=journeys tests/Journeys/TaskLifecycleJourneyTest.php
+  INTAKT_INSTANCE_COMMAND_SECONDS=240 bin/instance -- vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php --group=journeys tests/Journeys/TaskLifecycleJourneyTest.php 3>&1
   ```
 
   - **Picked:** `intakt:queue:show alpha` lists issue 7 first. `intakt:lanes:fill alpha` and one worker message then leave one `BuildClaimedTask` on the queue.

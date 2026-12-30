@@ -72,7 +72,7 @@ final readonly class TaskRemote
     private function environment(): array
     {
         // Because an inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE (as inside a git hook) would make these commands write to the caller's repository.
-        $inherited = array_filter(array_keys([...getenv(), ...$_ENV]), static fn (int|string $name): bool => str_starts_with((string) $name, 'GIT_'));
+        $inherited = array_filter(array_map(strval(...), array_keys([...getenv(), ...$_ENV])), static fn (string $name): bool => str_starts_with($name, 'GIT_'));
 
         return [...array_fill_keys($inherited, false), ...self::GIT_ENVIRONMENT];
     }
