@@ -53,8 +53,8 @@ final class PhpLanguageTest extends TestCase
     {
         $after = ComposerFiles::sample()->requiring('acme/tool', '^1.0')->locking(ComposerFiles::entry('acme/tool', '1.0.0', LockedCommits::OTHER));
 
-        $trustingAcme = new PhpLanguage(LockedCommits::upstream(), ['acme'], ['library'])->decideDependencies(ComposerFiles::sample()->files(), $after->files());
-        $trustingSymfony = new PhpLanguage(LockedCommits::upstream(), ['symfony'], ['library'])->decideDependencies(ComposerFiles::sample()->files(), $after->files());
+        $trustingAcme = new PhpLanguage(LockedCommits::upstream(), ['acme'], ['library'])->decideDependencies([ComposerFiles::sample()->files()], $after->files());
+        $trustingSymfony = new PhpLanguage(LockedCommits::upstream(), ['symfony'], ['library'])->decideDependencies([ComposerFiles::sample()->files()], $after->files());
 
         self::assertFalse($trustingAcme->needsOwner());
         self::assertTrue($trustingSymfony->needsOwner());

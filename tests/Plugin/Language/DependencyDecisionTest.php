@@ -60,6 +60,24 @@ final class DependencyDecisionTest extends TestCase
         self::assertEquals([new NewPackage('acme/tool')], $combined->newPackages);
     }
 
+    // In either order, because git promises none for the merge bases.
+    public function testCombinedDecisionsAreNamedByAllOfThemAndNotAtAllOnceOneIsUnread(): void
+    {
+        [$first, $second, $unread] = [DependencyDecision::of([], [], 'one'), DependencyDecision::of([], [], 'two'), DependencyDecision::of([], [])];
+
+        self::assertSame('one', DependencyDecision::combined($first, $first)->identity);
+        self::assertSame(DependencyDecision::combined($first, $second)->identity, DependencyDecision::combined($second, $first)->identity);
+        self::assertNotContains(DependencyDecision::combined($first, $second)->identity, ['one', 'two', null]);
+        self::assertNull(DependencyDecision::combined($first, $unread)->identity);
+    }
+
+    public function testAChangeComparedWithNothingNeedsTheOwnerAndHasNoIdentity(): void
+    {
+        $decision = DependencyDecision::combined();
+
+        self::assertSame([true, null], [$decision->needsOwner(), $decision->identity]);
+    }
+
     public function testFindingsWhoseSubjectAndReasonOnlyJoinAlikeStayApart(): void
     {
         $decision = DependencyDecision::of([new DependencyFinding('a', 'bc'), new DependencyFinding('ab', 'c')], []);

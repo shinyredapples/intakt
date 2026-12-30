@@ -35,7 +35,7 @@ final class ComposerPolicySettingTest extends KernelTestCase
 
         self::assertSame(['acme'], self::getContainer()->getParameter(PhpLanguageServices::TRUSTED_VENDORS));
         $after = ComposerFiles::sample()->requiring('symfony/tool', '^1.0')->locking(ComposerFiles::entry('symfony/tool', '1.0.0', LockedCommits::OTHER));
-        $decision = self::getContainer()->get('test.intakt.language')->decideDependencies(ComposerFiles::sample()->files(), $after->files());
+        $decision = self::getContainer()->get('test.intakt.language')->decideDependencies([ComposerFiles::sample()->files()], $after->files());
         self::assertEquals([new DependencyFinding('symfony/tool', 'is not from a trusted vendor')], $decision->findings);
         self::assertContains('library', self::getContainer()->getParameter(PhpLanguageServices::PACKAGE_TYPES));
     }

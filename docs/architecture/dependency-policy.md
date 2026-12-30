@@ -2,16 +2,35 @@
 
 ## In short
 
-The PHP language plugin decides whether a head's change to `composer.json` and `composer.lock` is routine or needs the owner. A new package is routine only from a trusted vendor (`symfony`, `doctrine` by default), of a listed type, from that vendor's own GitHub repository at the commit its release tag names upstream, with no binaries, no Composer plugin and no autoload files or classmap. Any change to Composer's own settings, a removed package and a file that cannot be read need the owner. `intakt:dependencies:decide <project> <head>` reads the files at each merge base of the head with main, never at main's tip, and prints the decision. Nothing holds or merges a head on it yet.
+The PHP language plugin decides whether a head's change to `composer.json` and `composer.lock` is routine or needs the owner. A new package is routine only from a trusted vendor (`symfony`, `doctrine` by default), of a listed type, from that vendor's own GitHub repository at the commit its release tag names upstream, with no binaries, no Composer plugin and no autoload files or classmap.
 
-Whether a head's change to its dependencies is routine or needs the owner (plan task T52, design: [Merge, mechanical checks](../design/05-architecture/08-merge.md#mechanical-checks)). The policy belongs to the `language` plugin kind; the PHP plugin decides Composer's `composer.json` and `composer.lock`. The container wires the PHP plugin as the `Language` contract, with the owner's rules and the tag lookup over git; `php bin/console intakt:dependencies:decide <project> <head>` runs it on the project's mirror, and nothing parks or merges on its answer yet (T62 and T64). The checks against OSV.dev and deps.dev (advisories, release age) are T77.
+Any change to Composer's own settings, a removed package and a file that cannot be read need the owner. `intakt:dependencies:decide <project> <head>` reads the files at each merge base of the head with main, never at main's tip, and prints the decision. Nothing holds or merges a head on it yet.
+
+Whether a head's change to its dependencies is routine or needs the owner (plan task T52, design: [Merge, mechanical checks](../design/05-architecture/08-merge.md#mechanical-checks)). The policy belongs to the `language` plugin kind; the PHP plugin decides Composer's `composer.json` and `composer.lock`.
+
+The container wires the PHP plugin as the `Language` contract, with the owner's rules and the tag lookup over git; `php bin/console intakt:dependencies:decide <project> <head>` runs it on the project's mirror.
+
+`DecisionHeads` reads it together with the protected diff of a head ([Protected paths](protected-paths.md)), and nothing asks, parks or merges on either answer yet (T62 and T64). The checks against OSV.dev and deps.dev (advisories, release age) are T77.
 
 ## Modules
 
-- `src/Plugin/Language/Contract/`: the `Language` interface (`dependencyFiles()`, the files the policy reads from the repository's root, each a `DependencyPath`, and `decideDependencies($old, $new)`), `DependencyFiles` (a list of `DependencyFile`s, each a path and its contents, one per path; a missing file is left out, so `of()` reads it as null and an empty file as an empty string).
+- `src/Plugin/Language/Contract/`: the `Language` interface (`dependencyFiles()`, the files the policy reads from the repository's root, each a `DependencyPath`, and `decideDependencies($bases, $new)`, one decision about the head's files against those of every merge base), `DependencyFiles` (a list of `DependencyFile`s, each a path and its contents, one per path; a missing file is left out, so `of()` reads it as null and an empty file as an empty string).
 - `DependencyDecision`, in the same folder (the `DependencyFinding`s, each a subject and a reason, and the new packages as `NewPackage`s, each a name, listed once and sorted by name; `needsOwner()` is true when there is a finding).
+- `DependencyDecision::$identity` names the whole dependency change; [Identity of a change](#identity-of-a-change) says what it covers and when there is none.
 - `src/Plugin/PhpLanguage/`: `Infrastructure/PhpLanguage`, the only implementation, so the container autowires it; `Domain/ComposerPolicy` and its rules, with `Domain/UpstreamTags`, the interface that answers which commit a release tag names (the policy test uses a recorded fake); `Infrastructure/GitUpstreamTags`, which reads a tag with `git ls-remote`; `Infrastructure/ComposerPolicyConfiguration`, the owner's settings.
-- `src/Core/Git/UseCase/DecideDependencyChange/`: `DecideDependencyChange` reads the plugin's files at the head and at each merge base of the head with main (`RevisionFiles`: `ls-tree -z`, then `cat-file blob`, through `HardenedGit`) and asks the plugin once per base; the decisions are combined, so a criss-cross history hides nothing. Main, the merge bases (the empty tree without a common ancestor), the full-commit-id rule and the refusal of a shallow mirror are those of [protected paths](protected-paths.md) (`ChangedPaths`).
+- `src/Core/Git/UseCase/DecideDependencyChange/`: `DecideDependencyChange` reads the plugin's files at the head and at each merge base of the head with main (`RevisionFiles`: `ls-tree -z`, then `cat-file blob`, through `HardenedGit`). It asks the plugin once, with the files of all bases, read one by one; the plugin combines its comparisons, so a criss-cross history hides nothing.
+- Main, the merge bases (the empty tree without a common ancestor), the full-commit-id rule and the refusal of a shallow mirror are those of [protected paths](protected-paths.md) (`ChangedPaths`).
+
+## Identity of a change
+
+`DependencyDecision::$identity` stays the same while the same dependency change would reach main, so an answer to it can carry to a later head. `ComposerChangeDigest` makes it from each changed entry with its value at the merge base and at the head. Keeping 1.1 is an update of 1.0, but a downgrade once main has 1.2, so the two get different identities.
+
+A file that is there and makes no sense gets an identity too, because reading it again never helps:
+
+- one that cannot be parsed is named by both files at the merge base and at the head;
+- one that is no regular file, such as a symbolic link, is named by the head commit and its merge bases. The link can lead to any file, and that file can change while the link stays the same, so every new head is a new question.
+
+A failed read has no identity: a git call that fails or times out, a commit the mirror lacks, a shallow mirror, a tag that could not be looked up, or a time limit that was reached.
 
 ## The old side is the merge base
 
@@ -35,9 +54,23 @@ The old files are read at the merge base, never at main's tip: a branch behind m
   - its version is a release tag (no `dev-` branch, no `-dev`), and the upstream repository's tag names exactly that commit.
 - An updated package (another version, `source`, `dist` or `transport-options`, or any key that is not release data, compared as written) is routine when every key of its entry besides the release data above and the places stays as written (`type`, `bin`, `autoload`, `include-path`, `target-dir`, `notification-url`, `extra` without its `branch-alias`, and any other key, so a key Composer adds later counts too), its source and dist still name one commit in the same repository under the rules above, and that commit is the upstream tag of its version. A changed key is named `its <key>, <key> changed`. `extra.branch-alias` is left out because it follows the version (`3.8-dev`, then `3.9-dev`), so Dependabot's updates stay routine. A package whose places cannot be checked (another host, mirrors) stays routine only while its entry is unchanged.
 
-The tag check is needed because GitHub serves a commit pushed to any fork under the upstream repository's address too. `UpstreamTags` answers with the commit a version's tag names; a tag that does not exist, a commit that differs and a tag that cannot be read (`UpstreamTagNotRead`) all need the owner.
+The tag check is needed because GitHub serves a commit pushed to any fork under the upstream repository's address too.
 
-`GitUpstreamTags` runs `git ls-remote <clone URL> refs/tags/<version> refs/tags/<version>^{}` through `NetworkGit` (retried after 10 and 30 seconds) and takes the peeled commit of an annotated tag; only exact ref names count. The URL is the `https://github.com/<owner>/<repository>.git` that the policy builds from the checked owner and repository, never one copied from the lock file. Git runs with `--git-dir=/nonexistent`, so no repository config applies, in an empty folder of Intakt's own (`var/cache/<env>/upstream-tags`, created when missing) rather than the shared temp folder. `HardenedGit::callOutsideRepositories()` sets `GIT_CEILING_DIRECTORIES` to that folder's parent and `GIT_DIR=/nonexistent`, both for the call and for its own `rev-parse` of the empty tree, because git splits the ceiling list at a colon and a parent path with one would otherwise let git find the repository above; so no repository's config or `info/attributes` applies to the call or refuses it (Intakt's own checkout included) (`GitUpstreamTagsTest`, `HardenedGitTest`). A folder that cannot be created, a remote that cannot be read, a refused call and a git process that is signaled or times out all end as `UpstreamTagNotRead`.
+`UpstreamTags` answers with the commit a version's tag names; a tag that does not exist and a commit that differs need the owner. A tag that cannot be read (`UpstreamTagNotRead`) is no decision: the command names it as a finding, but the decision has no `identity`, so a caller can tell it from a decision and read the head again.
+
+The lookups are bounded, because the watcher's pass will wait for them (T64). `TagLookups` gives each tag at most 10 seconds and all tags of one head at most 30, shared by its merge bases: the last lookup gets only what is left, and a tag already read is not asked for again. It stops after the first lookup that failed.
+
+`DecideDependencyChange` starts no further merge base after 60 seconds. Both limits are measured on Symfony's `MonotonicClock`.
+
+An update with more tags than fit into 30 seconds therefore has no identity on any read. It still needs the owner, who decides about the head itself.
+
+`GitUpstreamTags` runs `git ls-remote <clone URL> refs/tags/<version> refs/tags/<version>^{}` through `NetworkGit::runOnce()` (one attempt of at most the seconds `TagLookups` gives it) and takes the peeled commit of an annotated tag; only exact ref names count.
+
+The URL is the `https://github.com/<owner>/<repository>.git` that the policy builds from the checked owner and repository, never one copied from the lock file. Git runs with `--git-dir=/nonexistent`, so no repository config applies, in an empty folder of Intakt's own (`var/cache/<env>/upstream-tags`, created when missing) rather than the shared temp folder.
+
+`HardenedGit::callOutsideRepositories()` sets `GIT_CEILING_DIRECTORIES` to that folder's parent and `GIT_DIR=/nonexistent`, both for the call and for its own `rev-parse` of the empty tree, because git splits the ceiling list at a colon and a parent path with one would otherwise let git find the repository above.
+
+So no repository's config or `info/attributes` applies to the call or refuses it (Intakt's own checkout included) (`GitUpstreamTagsTest`, `HardenedGitTest`). A folder that cannot be created, a remote that cannot be read, a refused call and a git process that is signaled or times out all end as `UpstreamTagNotRead`.
 
 A file that cannot be read needs the owner, with the reason: invalid JSON, no JSON object (an empty list `[]` included), `packages` or `packages-dev` that is no JSON list (`null` or an object keyed `"0"` included), a package without a name or version, a name locked or required twice (in any case, or in both groups), a constraint that is no string, `stability-flags` or a requirement section that is no map (`null` included, `[]` read as empty) or names a package by a number (JSON `"0"`, which PHP reads as an integer key), a requirement or `stability-flags` name that is neither a platform requirement (`php`, `php-*`, `ext-*`, `lib-*`, `composer`, `composer-*`) nor matches Composer's package-name rule in any case (`PackageName`), and a locked package name that does not match that rule (a platform name included): Composer installs a package to the vendor folder plus its name, so a new `symfony/../../src` at a real `symfony/uid` tag would be written outside `vendor/`.
 

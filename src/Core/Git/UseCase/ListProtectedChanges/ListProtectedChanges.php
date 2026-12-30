@@ -7,9 +7,11 @@ namespace Intakt\Core\Git\UseCase\ListProtectedChanges;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\Contract\ProtectedDiff;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\Git\Domain\ChangedPath;
 use Intakt\Core\Git\Domain\ChangeNotRead;
+use Intakt\Core\Git\Domain\ComparedHead;
 use Intakt\Core\Git\Domain\ProtectedPaths;
 use NoDiscard;
 
@@ -37,6 +39,45 @@ final readonly class ListProtectedChanges
         }
 
         return ProtectedChanges::touching(new Paths(...$protected->touchedBy($changes)));
+    }
+
+    // The head against the repository's main of this moment, for every later read of it. Null unless that main holds the newest main in the head, because an older one shows main's own changes as the head's; also when that cannot be told.
+    /**
+     * @throws CommitNameRefused
+     */
+    #[NoDiscard]
+    public function againstMain(string $repository, string $head, string $newestMainInHead): ?ComparedHead
+    {
+        $this->changed->mustBeFullCommitName($head);
+        $this->changed->mustBeFullCommitName($newestMainInHead);
+
+        try {
+            $repository = $this->changed->repositoryAt($repository);
+            $main = $this->changed->mainOf($repository);
+
+            return $this->changed->isHeldBy($repository, $main, $newestMainInHead) ? new ComparedHead($repository, $main, $head) : null;
+        } catch (ChangeNotRead|RepositoryAttributesRefused) {
+            return null;
+        }
+    }
+
+    // Null when the change cannot be read. The digest covers each protected path with what the head changes there against each merge base, so it stays only while the same change would reach main.
+    #[NoDiscard]
+    public function diffOf(ComparedHead $compared, ProtectedPaths $protected): ?ProtectedDiff
+    {
+        [$repository, $main, $head] = [$compared->repository, $compared->main, $compared->head];
+
+        try {
+            $this->changed->mustBeCommit($repository, $head);
+            $this->changed->mustBeComplete($repository);
+            $sinceEachBase = array_map(fn (string $base): array => $this->changed->between($repository, $base, $head), $this->changed->mergeBases($repository, $main, $head));
+            // Each commit against its own merge base too, so a path changed and put back counts, while an earlier merge of main does not list what main added.
+            $paths = $protected->touchedBy([...array_merge(...$sinceEachBase), ...$this->changed->ofEachCommitSinceItsMergeBase($repository, $main, $head)]);
+        } catch (ChangeNotRead|RepositoryAttributesRefused) {
+            return null;
+        }
+
+        return new ProtectedDiff(new Paths(...$paths), $this->digestOf($paths, array_map(static fn (array $changes): array => array_column($changes, 'record', 'path'), $sinceEachBase)));
     }
 
     // Main as the landing read it and not as the repository's HEAD names it, because a landing fetches main without moving the mirror's own ref.
@@ -74,5 +115,23 @@ final readonly class ListProtectedChanges
         $this->changed->mustBeComplete($repository);
 
         return $this->changed->sinceMergeBase($repository, $main, $head);
+    }
+
+    /**
+     * @param list<string>                $paths
+     * @param list<array<string, string>> $recordsSinceEachBase
+     */
+    private function digestOf(array $paths, array $recordsSinceEachBase): string
+    {
+        $changes = [];
+        foreach ($paths as $path) {
+            // In one order, because git promises none for the merge bases.
+            $records = array_unique(array_map(static fn (array $records): string => $records[$path] ?? '', $recordsSinceEachBase));
+            sort($records, SORT_STRING);
+            $changes[] = [$path, $records];
+        }
+
+        // Serialized, because a path may hold any byte and each name's end is marked.
+        return hash('sha256', serialize($changes));
     }
 }

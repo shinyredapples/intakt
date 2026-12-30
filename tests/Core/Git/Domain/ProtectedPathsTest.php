@@ -62,7 +62,11 @@ final class ProtectedPathsTest extends TestCase
 
     public function testASubmoduleIsProtectedWithoutAnEntry(): void
     {
-        $touched = new ProtectedPaths([])->touchedBy([new ChangedPath('lib', submodule: true)]);
+        $touched = new ProtectedPaths([])->touchedBy([new ChangedPath(
+            'lib',
+            submodule: true,
+            record: '',
+        )]);
 
         self::assertSame(['lib'], $touched);
     }
@@ -70,9 +74,21 @@ final class ProtectedPathsTest extends TestCase
     public function testEachPathIsListedOnceInOrder(): void
     {
         $touched = new ProtectedPaths(['bin'])->touchedBy([
-            new ChangedPath('bin/z', submodule: false),
-            new ChangedPath('bin/a', submodule: false),
-            new ChangedPath('bin/z', submodule: false),
+            new ChangedPath(
+                'bin/z',
+                submodule: false,
+                record: '',
+            ),
+            new ChangedPath(
+                'bin/a',
+                submodule: false,
+                record: '',
+            ),
+            new ChangedPath(
+                'bin/z',
+                submodule: false,
+                record: '',
+            ),
         ]);
 
         self::assertSame(['bin/a', 'bin/z'], $touched);
@@ -108,6 +124,10 @@ final class ProtectedPathsTest extends TestCase
      */
     private function touched(array $entries, string $path): array
     {
-        return new ProtectedPaths($entries)->touchedBy([new ChangedPath($path, submodule: false)]);
+        return new ProtectedPaths($entries)->touchedBy([new ChangedPath(
+            $path,
+            submodule: false,
+            record: '',
+        )]);
     }
 }

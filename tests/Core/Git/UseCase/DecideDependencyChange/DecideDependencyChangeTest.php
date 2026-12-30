@@ -7,7 +7,9 @@ namespace Intakt\Tests\Core\Git\UseCase\DecideDependencyChange;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Domain\ChangeNotRead;
+use Intakt\Core\Git\Domain\ComparedHead;
 use Intakt\Core\Git\UseCase\DecideDependencyChange\DecideDependencyChange;
+use Intakt\Core\Git\UseCase\DecideDependencyChange\DependencyFileNotRegular;
 use Intakt\Core\Git\UseCase\DecideDependencyChange\RevisionFiles;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\CommitNameRefused;
@@ -15,6 +17,7 @@ use Intakt\Plugin\Language\Contract\DependencyDecision;
 use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
+use Intakt\Plugin\Language\Contract\Language;
 use Intakt\Plugin\Language\Contract\NewPackage;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerPolicy;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerState;
@@ -30,13 +33,17 @@ use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Plugin\PhpLanguage\ComposerFiles;
 use Intakt\Tests\Plugin\PhpLanguage\LockedCommits;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(DecideDependencyChange::class)]
 #[CoversClass(RevisionFiles::class)]
+#[CoversClass(DependencyFileNotRegular::class)]
 #[UsesClass(ChangedPaths::class)]
 #[UsesClass(ChangeNotRead::class)]
+#[UsesClass(ComparedHead::class)]
 #[UsesClass(CommitNameRefused::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
@@ -108,7 +115,39 @@ final class DecideDependencyChangeTest extends TestCase
 
         self::assertTrue($decision->needsOwner());
         self::assertSame('the change', $decision->findings[0]->subject);
-        self::assertStringContainsString('composer.lock at '.$head.' is not a regular file', $decision->findings[0]->reason);
+        self::assertSame('the change could not be read: composer.lock at '.$head.' is not a regular file', $decision->findings[0]->reason);
+    }
+
+    // The link leads to a file of the same repository, so what Composer installs changes while the link's own object stays the same.
+    public function testALockFileThatIsASymbolicLinkIsADecisionAboutThisHeadOnly(): void
+    {
+        $this->repository->checkoutNewBranch('feat/link');
+        $this->repository->commitFile('real.lock', 'one');
+        $linked = $this->linkLockFileTo('real.lock');
+        $behindTheLink = $this->repository->commitFile('real.lock', 'two');
+
+        $identity = $this->decide($linked)->identity;
+
+        self::assertNotNull($identity);
+        self::assertSame($identity, $this->decide($linked)->identity);
+        self::assertNotContains($this->decide($behindTheLink)->identity, [$identity, null]);
+    }
+
+    public function testALinkTheHeadReplacesIsADecisionToo(): void
+    {
+        $this->linkLockFileTo('/etc/hostname');
+        $this->repository->checkoutNewBranch('feat/file');
+        unlink($this->repository->path.'/composer.lock');
+
+        $decision = $this->decide($this->commit(ComposerFiles::sample()));
+
+        self::assertTrue($decision->needsOwner());
+        self::assertNotNull($decision->identity);
+    }
+
+    public function testAHeadTheRepositoryLacksIsNoDecision(): void
+    {
+        self::assertNull($this->decide(str_repeat('a', 40))->identity);
     }
 
     public function testAHeadThatIsNoCommitOfTheRepositoryNeedsTheOwner(): void
@@ -154,6 +193,46 @@ final class DecideDependencyChangeTest extends TestCase
         self::assertFalse($this->decide($head)->needsOwner());
     }
 
+    /**
+     * @return iterable<string, array{?string, int, int}>
+     */
+    public static function firstComparisons(): iterable
+    {
+        yield 'read in time' => ['read', 0, 2];
+        yield 'read too slowly' => [null, 60, 1];
+    }
+
+    // On a criss-cross history, because only that has more than one merge base to compare with.
+    #[DataProvider('firstComparisons')]
+    public function testTheComparisonsWithMainEndAtTheirTimeLimit(?string $identity, int $seconds, int $comparisons): void
+    {
+        $this->repository->checkoutNewBranch('feat/side');
+        $this->repository->commitFile('src/a.php', 'side');
+        $this->repository->checkout('main');
+        $this->repository->commitFile('src/b.php', 'main');
+        $this->repository->checkoutNewBranch('feat/earlier-main');
+        $this->repository->checkout('main');
+        $this->repository->merge('feat/side');
+        $this->repository->checkout('feat/side');
+        $head = $this->repository->merge('feat/earlier-main');
+        $this->repository->checkout('main');
+        $clock = new MockClock();
+        $made = 0;
+        $language = self::createStub(Language::class);
+        $language->method('decideDependencies')->willReturnCallback(static function (iterable $bases) use ($clock, $seconds, &$made): DependencyDecision {
+            foreach ($bases as $_) {
+                ++$made;
+                $clock->sleep($seconds);
+            }
+
+            return DependencyDecision::of([], [], 'read');
+        });
+
+        $decision = new DecideDependencyChange(new ChangedPaths(new HardenedGit()), new RevisionFiles(new HardenedGit()), $language, $clock)->of($this->repository->path.'/.git', $head);
+
+        self::assertSame([$identity, $comparisons], [$decision->identity, $made]);
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -173,6 +252,14 @@ final class DecideDependencyChangeTest extends TestCase
         }
 
         return $head;
+    }
+
+    private function linkLockFileTo(string $target): string
+    {
+        unlink($this->repository->path.'/composer.lock');
+        symlink($target, $this->repository->path.'/composer.lock');
+
+        return $this->repository->commitFile('README.md', $target);
     }
 
     private function decide(string $head): DependencyDecision
