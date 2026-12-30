@@ -27,6 +27,33 @@ services:
         decorates: Intakt\Core\Git\Domain\Mirrors
         factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'mirrors']
         arguments: ['@.inner']
+    intakt.journey.branch_archives:
+        class: Intakt\Core\Git\Domain\Mirrors
+        decorates: intakt.git.branch_archives
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'branchArchives']
+        arguments: ['@.inner']
+    intakt.journey.main_merge:
+        class: Intakt\Core\Git\Contract\MainMerge
+        decorates: Intakt\Core\Git\Contract\MainMerge
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'mainMerge']
+        arguments: ['@.inner']
+    intakt.journey.main_advance:
+        class: Intakt\Core\Git\Contract\MainAdvance
+        decorates: Intakt\Core\Git\Contract\MainAdvance
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'mainAdvance']
+        arguments: ['@.inner']
+    # The test environment keeps a close in memory, which the journey's next process would not see, so an armed process closes the task through GitHub's own code.
+    intakt.journey.task_closes:
+        class: Intakt\Plugin\GitHubForge\Contract\TaskCloses
+        decorates: Intakt\Plugin\GitHubForge\Contract\TaskCloses
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'taskCloses']
+        arguments: ['@.inner', '@Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskCloses']
+    # The transport and not http_client, because GitHub's scoped client is built on the transport itself and would reach GitHub past a decorated http_client.
+    intakt.journey.github:
+        class: Symfony\Contracts\HttpClient\HttpClientInterface
+        decorates: http_client.transport
+        factory: ['@Intakt\Tests\Journeys\Support\TaskSubstitutes', 'httpClient']
+        arguments: ['@.inner', '@clock']
 
     Intakt\Tests\Journeys\Support\ScriptedForge:
         decorates: Intakt\Plugin\Forge\Contract\ChangeOpening

@@ -14,7 +14,9 @@ final readonly class TaskRemote
 {
     public const string FILE = 'src/shipping.js';
     public const string TITLE = 'feat(shop): charge shipping by weight';
-    private const string SAMPLE = __DIR__.'/../../../fixtures/sample-repository';
+    public const int PULL_REQUEST = 8;
+    private const string PULL_REQUEST_HEAD = 'refs/pull/'.self::PULL_REQUEST.'/head';
+    private const string SAMPLE =__DIR__.'/../../../fixtures/sample-repository';
     // Because a machine's own git settings (commit signing, hooks) must not reach the repositories a journey makes.
     private const array GIT_ENVIRONMENT = ['GIT_CONFIG_GLOBAL' => '/dev/null', 'GIT_CONFIG_NOSYSTEM' => '1'];
     private const array IDENTITY = ['-c', 'user.name=Builder', '-c', 'user.email=builder@example.com'];
@@ -49,6 +51,31 @@ final readonly class TaskRemote
         $files->dumpFile($output.'/'.RunCheckJob::RESULT, "passed\n");
         $files->dumpFile($output.'/'.RunCheckJob::LOG, "ok\n");
         $files->remove($job);
+    }
+
+    // The clone an owner names in the watch section, with the remote as its origin, because the review reads the change from it.
+    public function cloneTo(string $directory): void
+    {
+        $this->git(dirname($this->path), 'clone', '--quiet', $this->path, $directory);
+    }
+
+    // The ref GitHub adds for an opened pull request, because Intakt fetches a reviewed head from it and not from the branch.
+    public function showPullRequest(string $branch): string
+    {
+        $this->git($this->path, 'update-ref', self::PULL_REQUEST_HEAD, 'refs/heads/'.$branch);
+
+        return $this->pullRequestHead();
+    }
+
+    public function pullRequestHead(): string
+    {
+        return $this->lines('rev-parse', '--verify', self::PULL_REQUEST_HEAD)[0];
+    }
+
+    // As GitHub tells it: a pull request is merged once its base holds its head, whoever pushed it there.
+    public function holdsPullRequestOnMain(): bool
+    {
+        return [] !== $this->lines('for-each-ref', '--contains='.$this->pullRequestHead(), 'refs/heads/main');
     }
 
     /**
