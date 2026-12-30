@@ -18,4 +18,10 @@ final readonly class VendorReview
         public ?string $fallbackFor = null,
     ) {
     }
+
+    // The rest stays, because which model answered does not change with what Intakt counts of its answer.
+    public function withVerdict(Verdict $verdict): self
+    {
+        return clone ($this, ['verdict' => $verdict]);
+    }
 }

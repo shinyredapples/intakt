@@ -387,6 +387,44 @@ final class ScopedFindingsTest extends TestCase
         self::assertSame([[], true], [$verdict->resolved, $verdict->findings[0]->repeat]);
     }
 
+    public function testARepeatOfAClosedFindingKeepsTheSeverityTheLedgerHolds(): void
+    {
+        $verdict = $this->counted($this->briefClosing($this->finding('F1', Severity::P1)), $this->changes($this->finding('F1', Severity::P3)));
+
+        self::assertSame([[], true, Severity::P1], [$verdict->resolved, $verdict->findings[0]->repeat, $verdict->findings[0]->severity]);
+    }
+
+    public function testARepeatOfAClosedClaimStillOutOfScopeStartsAgainAsAP3WithoutResolvingItsId(): void
+    {
+        $verdict = $this->counted($this->briefClosing($this->claim('Cart::total')->withId('F1'), scoped: [$this->claim('Cart::total')]), $this->changes($this->repeated('F1')));
+
+        self::assertSame([[], false, Severity::P3], [$verdict->resolved, $verdict->findings[0]->repeat, $verdict->findings[0]->severity]);
+    }
+
+    public function testAClosedDefectRepeatedWithTheWordsOfAMovedClaimStaysARepeatAndBlocking(): void
+    {
+        $verdict = $this->counted($this->briefClosing($this->finding('F1', Severity::P2), scoped: [$this->claim('Cart::total')]), $this->changes($this->repeated('F1')));
+
+        self::assertSame([[], true, Severity::P2], [$verdict->resolved, $verdict->findings[0]->repeat, $verdict->findings[0]->severity]);
+    }
+
+    public function testAClosedRepeatTheScopeHeldAtP3CountsAtTheReviewersSeverityOnceTheScopeEnded(): void
+    {
+        $lowered = $this->claim('Cart::total')->withId('F2')->withSeverity(Severity::P3);
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', self::UNLINKED, self::DECLARED), [], 3, backInScope: [$lowered], closed: [$lowered]);
+
+        $verdict = $this->counted($brief, $this->changes($this->repeated('F2')));
+
+        self::assertSame([[], false, Severity::P2], [$verdict->resolved, $verdict->findings[0]->repeat, $verdict->findings[0]->severity]);
+    }
+
+    public function testAClosedP3TheScopeLoweredIsBackInScopeOnceTheLinkIsLost(): void
+    {
+        $history = [$this->tracked('F1', Severity::P2, 1)->resolved(), $this->tracked('F2', Severity::P3, 2)->resolved()];
+
+        self::assertSame(['F2'], $this->backInScopeIds(self::UNLINKED, $history, [1 => self::TASK, 2 => self::TASK]));
+    }
+
     public function testAnOpenRepeatTheScopeHeldAtP3CountsAtTheReviewersSeverityOnceTheScopeEnded(): void
     {
         $lowered = $this->claim('Cart::total')->withId('F2')->withSeverity(Severity::P3);
@@ -514,6 +552,19 @@ final class ScopedFindingsTest extends TestCase
     private function briefWith(array $open, array $scoped): ReviewBrief
     {
         return new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), $open, 2, scoped: $scoped);
+    }
+
+    /**
+     * @param list<Finding> $scoped
+     */
+    private function briefClosing(Finding $closed, array $scoped = []): ReviewBrief
+    {
+        return new ReviewBrief(new ChangeUnderReview('alpha', self::TASK, self::DECLARED), [], 3, scoped: $scoped, closed: [$closed]);
+    }
+
+    private function finding(string $id, Severity $severity): Finding
+    {
+        return new Finding($id, $severity, 'src/Cart.php', 9, 'Cart::total', 'The total drops the discount.', FixableBy::Developer, true, null, null);
     }
 
     private function changes(Finding $finding): Verdict

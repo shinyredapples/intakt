@@ -98,6 +98,60 @@ final class TechnicalWriterLaneTest extends KernelTestCase
         self::assertSame(['F1'], $this->stillOpen());
     }
 
+    #[DataProvider('answersNamingF1')]
+    public function testTheTechnicalWriterMayNotNameAClosedFindingOnCode(Verdict $answer): void
+    {
+        $this->closeAFindingAt('src/Cart.php');
+
+        $this->deliverAll($answer);
+
+        self::assertSame(VerdictUnreadable::IN_WORDS.': the verdict names ids that were not open: F1.', $this->writersFailure());
+        self::assertSame([], $this->stillOpen());
+    }
+
+    /**
+     * @return iterable<string, array{Verdict}>
+     */
+    public static function answersNamingF1(): iterable
+    {
+        yield 'resolved' => [new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], [])];
+        yield 'repeated on a page' => [new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Still wrong.', FixableBy::Developer, true, 'SOLID', null)], [], [])];
+    }
+
+    public function testAResolutionOfAClosedFindingOnAPageIsLeftOutOfTheTechnicalWritersStoredVerdict(): void
+    {
+        $this->closeAFindingAt('docs/user/cart.md');
+
+        $this->deliverAll(new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], []));
+
+        self::assertNull($this->writersFailure());
+        self::assertStringContainsString('"resolved":[]', $this->writer()?->verdictJson() ?? '');
+    }
+
+    public function testARepeatOfTheTechnicalWriterOpensAClosedFindingOnAPageAgain(): void
+    {
+        $this->closeAFindingAt('docs/user/cart.md');
+
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Still wrong.', FixableBy::Developer, true, 'SOLID', null)], [], []));
+
+        self::assertNull($this->writersFailure());
+        self::assertSame(['F1'], $this->stillOpen());
+    }
+
+    #[DataProvider('repeatsThatDropTheOwnerRouting')]
+    public function testARepeatOfAClosedOwnerProposalKeepsItsOwnerRouting(?string $requirement, FixableBy $fixableBy): void
+    {
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('X', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter.', FixableBy::Developer, false, 'Proposal: user guide structure', null)], [], []));
+        $this->startRound();
+        $this->deliverAll(new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], []));
+        $this->startRound();
+
+        $this->deliverAll(new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'docs/user/cart.md', 1, null, 'Split the chapter now.', $fixableBy, true, $requirement, null)], [], []));
+
+        self::assertNull($this->writersFailure());
+        self::assertSame([[Severity::P3, FixableBy::Owner, true]], array_map(static fn (TrackedFinding $tracked): array => [$tracked->latest->severity, $tracked->latest->fixable_by, $tracked->latest->proposesToOwner()], $this->fixture->storedFindings(RoundFixture::CHANGE)));
+    }
+
     public function testAFindingOfTheTechnicalWriterOnCodeStoresNothingAndFailsItsReviewAsUnreadable(): void
     {
         $this->deliverAll(new Verdict(Decision::Changes, [$this->blockingAt('src/Cart.php')], [], []));
@@ -234,6 +288,16 @@ final class TechnicalWriterLaneTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+        $this->startRound();
+    }
+
+    // F1, reported and then closed by the Code reviewer, with a new round started after it.
+    private function closeAFindingAt(string $file): void
+    {
+        $approval = new Verdict(Decision::Approve, [], [], []);
+        $this->deliverAll($approval, new Verdict(Decision::Changes, [$this->blockingAt($file)], [], []));
+        $this->startRound();
+        $this->deliverAll($approval, new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], []));
         $this->startRound();
     }
 

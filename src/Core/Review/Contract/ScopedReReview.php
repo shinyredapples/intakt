@@ -9,6 +9,7 @@ final readonly class ScopedReReview
 {
     public function __construct(
         public string $reviewedHead,
+        // Its findings under the ledger's ids, because two reviewers can give different findings the same id of their own, and the reviewer names a finding by the id it is shown here.
         public Verdict $earlier,
     ) {
     }

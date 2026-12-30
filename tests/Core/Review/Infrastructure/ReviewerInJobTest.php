@@ -1122,6 +1122,16 @@ final class ReviewerInJobTest extends TestCase
         self::assertMatchesRegularExpression('/'.preg_quote(ReviewerPrompt::ESCALATIONS_INTRO, '/').'\s+<<<UNTRUSTED '.UntrustedSource::EscalationVerdicts->value.' (fence-[0-9a-f]{16})>>>\nF1 rejected\n  The retry in send\(\) delivers it\.\n<<<END \1>>>/', $this->seen['prompt'] ?? '');
     }
 
+    public function testAJobsVerdictThatResolvesAFindingClosedAlreadyCountsWithoutThatId(): void
+    {
+        $closed = new Finding('F1', Severity::P1, 'src/Cart.php', 3, null, 'The bus loses a message.', FixableBy::Developer, false, null, null);
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', self::DIFF), [], 2, closed: [$closed]);
+
+        $verdict = $this->jobVerdictOf($this->answering('{"verdict":"approve","findings":[],"resolved":["F1"],"follow_ups":[]}'), request: $this->requestIn(ReviewLane::Code, brief: $brief))->verdict();
+
+        self::assertSame([Decision::Approve, []], [$verdict->verdict, $verdict->resolved]);
+    }
+
     // The inner JSON may escape any character, so only its decoded form shows the login; whatever cannot be decoded and written again is refused.
     #[DataProvider('verdictsQuotingTheLoginEscaped')]
     public function testALoginEscapedInTheVerdictsOwnJsonReachesNoVerdictAndNoExceptionOfItsChain(string $json, ?string $text): void
