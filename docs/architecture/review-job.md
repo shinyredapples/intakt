@@ -250,7 +250,7 @@ The rule is the build job's: nothing the model runs may read the login of the ac
 
 Beyond the switched-off features, Codex 0.179.0 still offers `apply_patch`, `tool_search` and three tools for MCP resources, which neither server has. `apply_patch` opens the file a patch names. It refuses every change here and never returns content, but its error tells whether a line the model guessed is in the file.
 
-Both pinned CLIs ran through the real script outside the tests, with a made-up login and a local stand-in for the vendor that asked for these reads:
+Both CLIs ran through the real script outside the tests, at the versions below, with a made-up login and a local stand-in for the vendor that asked for these reads:
 
 - Claude Code 2.1.354 signed in through the gateway. It refused `Bash`, `/proc/self/environ`, `/input/login`, the prompt, `HOME`, a `Grep` in `/proc/self` and a `Glob` outside the checkout, and read a file of the checkout.
 - Codex 0.179.0 answered `shell`, `shell_command`, `exec_command` and `view_image` with `unsupported call`, and refused to update, move, delete or overwrite `auth.json`. It ran with a made-up API key as its login, because the stand-in does not serve its ChatGPT account check.

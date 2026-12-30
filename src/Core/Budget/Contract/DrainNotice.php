@@ -13,7 +13,8 @@ final readonly class DrainNotice
 {
     public function __construct(
         public DateTimeImmutable $placedAt,
-        public DateTimeImmutable $until,
+        // Null for a drain with no end of its own, such as a deploy's, because the last moment a database can store tells the owner nothing.
+        public ?DateTimeImmutable $until,
         public DateTimeImmutable $noticedAt,
     ) {
     }

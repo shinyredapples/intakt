@@ -13,6 +13,7 @@ use Intakt\Core\Budget\Contract\OutageNotice;
 use Intakt\Core\Budget\Contract\OwnerNoticesOfTheDay;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OutageNoticeRecord;
+use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
@@ -33,6 +34,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(OwnerHolds::class)]
 #[UsesClass(SharedHold::class)]
 #[UsesClass(SharedHoldRecord::class)]
+#[UsesClass(OwnerHoldEnd::class)]
 #[UsesClass(OwnerHoldRecord::class)]
 #[UsesClass(OutageNotice::class)]
 #[UsesClass(OutageNoticeRecord::class)]
@@ -74,6 +76,15 @@ final class LongDrainNoticeTest extends KernelTestCase
         $expected = [['2026-11-02 08:00:00', '2026-11-02 14:00:00', '2026-11-02 10:00:00']];
         self::assertSame($expected, $this->drainsIn($this->notices()->stillRunningOldestFirst()));
         self::assertSame($expected, $this->drainsIn($this->notices()->waitingAndEndedOnTheDayOf($this->clock->now())->waitingOldestFirst));
+    }
+
+    public function testALongDrainThatNeverEndsByItselfIsANoticeWithoutAnEnd(): void
+    {
+        $this->ownerHolds()->place(SharedHold::Drain, OwnerHoldEnd::last());
+
+        $this->clock->sleep(2 * 3600 + 1);
+
+        self::assertSame([['2026-11-02 08:00:00', null, '2026-11-02 10:00:00']], $this->drainsIn($this->notices()->stillRunningOldestFirst()));
     }
 
     #[DataProvider('holdStores')]
@@ -224,13 +235,13 @@ final class LongDrainNoticeTest extends KernelTestCase
     /**
      * @param list<OutageNotice|DrainNotice> $notices
      *
-     * @return list<array{string, string, string}>
+     * @return list<array{string, ?string, string}>
      */
     private function drainsIn(array $notices): array
     {
         $drains = array_values(array_filter($notices, static fn (OutageNotice|DrainNotice $notice): bool => $notice instanceof DrainNotice));
 
-        return array_map(static fn (DrainNotice $notice): array => [$notice->placedAt->format('Y-m-d H:i:s'), $notice->until->format('Y-m-d H:i:s'), $notice->noticedAt->format('Y-m-d H:i:s')], $drains);
+        return array_map(static fn (DrainNotice $notice): array => [$notice->placedAt->format('Y-m-d H:i:s'), $notice->until?->format('Y-m-d H:i:s'), $notice->noticedAt->format('Y-m-d H:i:s')], $drains);
     }
 
     /**

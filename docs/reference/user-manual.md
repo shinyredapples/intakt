@@ -247,7 +247,7 @@ A drain is meant for the minutes an update takes, so one that has held new build
 
 - A first line with the drain's start ("A drain has held new builds since 2026-11-02 08:00 UTC, more than two hours").
 - "All projects" and how long it has waited, counted from two hours after the drain's start.
-- What is held: no free build slot takes a task until the drain ends (its UTC end is named). Running builds finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until `intakt:undrain` lifts the drain. Check whether the update it was placed for has stalled.
+- What is held: no free build slot takes a task until the drain ends (its UTC end is named; for a deploy's drain, what lifts it). Running builds finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until that deploy or `intakt:undrain` lifts the drain. Check whether the update it was placed for has stalled.
 - The button "See the queue on the board", which says that the build queue waits while the drain lasts and that the card leaves when the drain ends.
 
 The card appears on the next load of a page once the drain is more than two hours old (at exactly two hours it does not), and leaves on the first load after the drain ends. It is never listed under You handled today. You place a drain with `intakt:drain` ([Draining and undraining](#draining-and-undraining)).
@@ -3096,7 +3096,7 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 - **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while a running build finishes and the review lane goes on queuing pushed work. You place it with `intakt:drain` and lift it with `intakt:undrain` ([Draining and undraining](#draining-and-undraining)). A drain in effect for more than two hours shows on the Waiting on you page ([The dashboard](#the-dashboard)).
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
-When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt ends by itself at the time it was given (your pause also when you resume, a budget back-off also by an [override](#overriding-a-ceiling)).
+When several are in effect, the strictest wins: a watchdog halt, then drain, then failure back-off, then pause, then budget back-off, then an account's cooldown, then the ceilings. Each one except the watchdog halt and a [deploy's drain](#draining-and-undraining) ends by itself at the time it was given (your pause also when you resume, a budget back-off also by an [override](#overriding-a-ceiling)).
 
 A free build slot is the one exception to that order: a pause wins over a drain there, so its log line names `pause` when both are in effect.
 
@@ -3116,7 +3116,7 @@ Before a call to an AI company, nothing checks a hold yet, the failure back-off 
 
 Two lanes read holds before they start work, though: the build lane reads a pause or a drain to keep free slots free, and the review lane reads a pause. During a pause, no new review round opens and a queued reviewer waits, asking again every minute.
 
-Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
+Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until that deploy or `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
 
 To see what Intakt would decide over a day, write a script and replay it:
 
@@ -3183,15 +3183,33 @@ A running deploy keeps its drain. Before it lifts anything, undrain takes the de
 
 A drain takes the same lock before it writes its end, so a drain during a deploy is refused the same way: `intakt:drain` fails at once with `The deploy lock is busy` and exit code 1, and the deploy's drain keeps its end. Run it again once that deploy has ended.
 
-A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
+A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`.
 
-Once drained, a deploy is to wait only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. Intakt can already tell the two apart; the command that waits on it is planned.
+You run a deploy with the command after `--`; without `--`, nothing is drained and the exit code is 1:
 
-Your own drain lets reviews go on. A deploy's drain differs once the deploy finds the install idle: from then on no new review round starts until the deploy has ended and that drain is lifted (or ends); the head waits in the review queue and starts on a later tick. A time limit or a stop reached during that last look wins, and reviews go on.
+```bash
+php bin/console intakt:drain --wait -- <command>
+```
+
+It drains the install, waits until no build runs, runs the command, then lifts its drain. An earlier drain of yours, or of a deploy killed while it still waited, is replaced and ends with it. The exit code is 0 only when the command succeeded and the drain was lifted.
+
+Once drained, a deploy waits only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. A build that already has its slot but still waits in the queue does not hold it up either: once the deploy finds the install idle, that build waits, keeps its slot, and starts by itself after the drain is lifted.
+
+After 4 hours, or when you press Ctrl-C, stop it (`SIGTERM`) or close its terminal while it waits, the deploy lifts the drain and exits 1 without starting the command. `nohup` does not change this: to let a deploy outlast its terminal, start it with `setsid` or in a terminal multiplexer.
+
+The command has no time limit, and its drain never ends by itself: no build starts and nothing merges however long the command runs. The command's process group and every process that keeps the deploy's mark end before the drain ends; a process the command detaches with a cleared environment is not tracked.
+
+When Intakt cannot confirm that they ended, or the deploy itself is stopped while the command runs or killed at any time, the drain stays: check what still runs, then run `intakt:undrain`. A drain that stays for more than two hours shows on [Waiting on you](#the-dashboard).
+
+Until you run `intakt:undrain`, or replace that drain with one of your own, another deploy is refused with exit code 1, `An earlier deploy ended without lifting its drain, so its command may still run`, and nothing changes. A deploy killed while it still waited started no command, so the next deploy simply takes over from it.
+
+Your own drain lets reviews go on. A deploy's drain differs once the deploy finds the install idle: from then on no new review round starts until the deploy has ended and that drain is lifted; the head waits in the review queue and starts on a later tick. A time limit or a stop reached during that last look wins, and reviews go on.
 
 While a deploy holds reviews back, a review you ask for yourself (`intakt:review`, the MCP tool, the bench or the dashboard's button) is refused with a message saying so, and a re-review after a rejected escalation starts later.
 
-That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back even if that drain ends (a drain of your own is refused then, as above). Once the deploy has ended, `intakt:undrain` (also after a killed deploy) removes it and reopens reviews, and a drain you placed or place later lets them go on.
+That hold lives in `deploy/review-admission-closed` beside the deploy lock and names the deploy's exact drain. While the deploy still runs, it holds reviews back whatever happens to that drain (a drain of your own is refused then, as above).
+
+A deploy that lifts its own drain removes that file and reopens reviews; when a deploy ended without that lift, such as a killed one, `intakt:undrain` does. Once the deploy has ended, a drain you placed or place later lets them go on.
 
 If something else stands at that path (a symbolic link, a folder, a file Intakt did not write), or Intakt cannot read it, reviews stay held back, and `intakt:drain` and `intakt:undrain` fail and say why without changing the drain; remove what stands there yourself, as Intakt never deletes or writes through it.
 
