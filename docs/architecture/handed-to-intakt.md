@@ -129,7 +129,7 @@ The marker names the head, not the round or the text. So a later round, or a ret
 
 Earlier releases wrote the round into the marker instead (`<round> part <n>`, later `<round> <digest> part <n>`). A comment of this App with such a marker counts as that part when its first line is the request's heading for this head (`OwnerAskMarker::marks()`). So a request an earlier release posted but could not record is only recorded after an upgrade, not posted again. Tests: `OwnerAskMarkerTest`, `FinalAskTest`.
 
-The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules. A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`). [A request a verdict raises](#a-request-a-verdict-raises) is posted again without the reviewer's reason instead.
+The secret scan covers the parts too, in two forms (`GitHubForge::scannedFormsOf()`): as written, and without the `<code>` tags and with entities decoded, because the escaped file name inside `<code>` would hide a key from gitleaks's rules. No other tag is taken out, so a key in angle brackets is scanned too. A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`). [A request a verdict raises](#a-request-a-verdict-raises) is posted again without the reviewer's reason instead.
 
 A question about a decision is posted before the review comment. `DecisionReadings` passes its file names and findings through the `Redactor` before the ledger keeps them, so a credential Intakt holds or a known key shape reads `[redacted]` in both, and the review comment follows. A secret only the scan knows ends the publication there, with the `error` and neither comment. The rest of this section is about a head without such a question.
 
@@ -254,7 +254,11 @@ Tests:
 
 A head gets one such request, and then no request at the end. The owner's decision on that head, or a request already made about it, stops it. An approval carried from an earlier head does not, and a class never carries to a later head.
 
-The request quotes the reviewer's reason, redacted, on one line inside `<code>`, so a mention or an address in it stays plain text. Line breaks and control bytes become spaces. A reason over 2000 bytes is not cut: the request says it is left out. When the forge's secret scan refuses the text (`ReviewTextHoldsSecret`), the request is posted without the reason.
+Each code reviewer classes the whole change again on every head, also in a re-review whose delta leaves the protected files alone ([Review flow](review-flow.md#a-scoped-re-review)). So a rework that keeps the protected diff and is classed neutral again asks nothing new, and the carried approval stands.
+
+The request quotes the reviewer's reason, redacted, on one line in a Markdown code span whose fence is longer than any run of backticks in it, so a mention or an address in it links nowhere. Line breaks and control bytes become spaces.
+
+A reason over 2000 bytes, or one that would need a fence of more than 80 backticks (GitHub reads no longer one), is not cut: the request says it is left out. When the forge's secret scan refuses the text (`ReviewTextHoldsSecret`), the request is posted without the reason.
 
 Messenger gives the message up after a few failed tries. So every watcher pass also looks for a request that a stored verdict of the listed head calls for and no line records (`OwedVerdictRequests`, called by `RecoverVerdictPublication`), and posts it under the same lock. It does so for a head whose protected diff was read (`WatchedHeads::mayAVerdictAskAt()`), and leaves withdrawn and replayed rounds out. This also covers a verdict that arrived before the hand-over was recorded.
 

@@ -197,6 +197,8 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   The findings are model text from an earlier head, so they stay fenced, and the verdict only chooses what the reviewer is shown: plain code never counts it as a vote on the new head, and a steered one can at most mislead the reviewer as any finding text can.
 
+  Protected part (#6089): on a head that touches protected paths, each Code reviewer is also given those paths and, beside a delta, their part of the whole diff, fenced as `protected part`. Plain code picks both from the list the owner's request goes by. They serve the class alone, and a steered class approves nothing ([below](#the-class-of-the-protected-part)).
+
   The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given.
 
   The result decides nothing: no guard reads it, a failed or missing one blocks no review, and a steered result can only mislead a reviewer that still judges the code.
@@ -671,4 +673,6 @@ A steered build or check job can harm an external dependency within its credenti
 
 A reviewer's `protected` class only ever adds a request to the owner: no class approves or lands anything.
 
-Its `protected_reason` is untrusted text. The request quotes it on one line, redacted and as code with its markup escaped, so it holds no working mention or link. It is never cut: the forge scans what is posted, and a secret without its end can pass that scan. So a reason over 2000 bytes, or one the secret scan refuses, is left out, and the ledger never keeps one.
+Its `protected_reason` is untrusted text. The request quotes it on one line, redacted and in a code span whose fence is longer than any run of backticks in it, so it holds no working mention or link.
+
+It is never cut: the forge scans what is posted, text in angle brackets included, and a secret without its end can pass that scan. So a reason over 2000 bytes, one with more backticks in a row than a fence can enclose, or one the secret scan refuses is left out, and the ledger never keeps one.

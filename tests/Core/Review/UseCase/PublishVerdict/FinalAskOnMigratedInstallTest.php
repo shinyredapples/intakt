@@ -30,6 +30,7 @@ use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictNeed;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -764,7 +765,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([['loosening_class', 'role-1', $this->head, $roundId]], $this->verdictRequests());
         self::assertStringContainsString('(head '.$this->head.')', $this->lastAsk());
         self::assertStringContainsString('A code reviewer (<code>role-1</code>) classed the protected part of this head as loosening.', $this->lastAsk());
-        self::assertStringContainsString("Their reason, quoted:\n> <code>It drops a check.</code>", $this->lastAsk());
+        self::assertStringContainsString("Their reason, quoted:\n> ` It drops a check. `", $this->lastAsk());
         self::assertStringContainsString("Protected paths:\n- <code>bin/check</code>", $this->lastAsk());
         self::assertSame([ProtectedAskState::Open, []], [$this->answerAtTheHead(), $this->statuses()]);
 
@@ -860,6 +861,30 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertStringContainsString('(head '.$this->head.')', $this->lastAsk());
     }
 
+    // Each reviewer is told the protected path again, because one that is not would give no class, which counts as loosening and would ask anew.
+    public function testAReworkThatLeavesTheProtectedDiffAloneAndIsClassedNeutralAgainKeepsTheCarriedApproval(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+        $this->arrives($reviewers[0], self::neutral());
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head]);
+        $this->passAt('+10 minutes');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        [, $reworked] = $this->started();
+        $vendor = self::neutral();
+
+        $this->arrives($reworked[0], $vendor);
+        $this->arrives($reworked[1], $vendor);
+        $this->passAt('+30 minutes');
+
+        self::assertSame([['bin/check'], ['bin/check']], array_values(array_map(static fn (ReviewBrief $brief): array => [...$brief->protected->changes->paths ?? []], $vendor->briefs)));
+        self::assertSame([], $this->verdictRequests());
+        self::assertSame([ProtectedAskState::Approved, 1], [$this->answerAtTheHead(), $this->shown()[0]]);
+    }
+
     public function testAVerdictAfterTheOwnersApprovalOfItsHeadAsksNothing(): void
     {
         $this->openPullOf('bin/check');
@@ -941,7 +966,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         self::assertSame([['security_disagreement', null, $this->head, $roundId]], $this->verdictRequests());
         self::assertStringContainsString('The security review of this head does not agree', $this->lastAsk());
-        self::assertStringContainsString('> <code>The gate passes what it failed.</code>', $this->lastAsk());
+        self::assertStringContainsString('> ` The gate passes what it failed. `', $this->lastAsk());
     }
 
     // On a rework whose diff question is already answered, because the request at the end then asks nothing and the head would read as approved for good.
@@ -1033,6 +1058,9 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $bounded = 'npm_'.str_repeat('a1B2c3D4e', 4);
 
         yield 'inside a sentence' => ['It prints '.$token.' now.', $token];
+        yield 'in angle brackets' => ['It prints <'.$token.'> now.', $token];
+        yield 'after a lone angle bracket' => ['It prints a<b and '.$token.' now.', $token];
+        yield 'right after an entity written out' => ['It prints &#97;'.$bounded.' now.', $bounded];
         yield 'after a line break' => ["It prints\n".$bounded.' now.', $bounded];
         yield 'after a control byte' => ["It prints\0".$bounded.' now.', $bounded];
         yield 'before a line break written out' => ['It prints "'.$bounded.'\n" now.', $bounded];
@@ -1046,7 +1074,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $request = $this->requestAfterTheReason(str_pad('', 2001 - strlen($token), 'It is so. ').$token);
 
         self::assertCount(1, $this->verdictRequests());
-        self::assertStringContainsString("\nTheir reason is too long to quote here, so it is left out.\n", $request);
+        self::assertStringContainsString("\nTheir reason cannot be quoted whole here, so it is left out.\n", $request);
         self::assertStringNotContainsString('shpat', html_entity_decode($request, ENT_QUOTES | ENT_HTML5));
     }
 
@@ -1054,14 +1082,34 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     {
         $reason = str_pad('', 1998, 'It is so. ').'é';
 
-        self::assertStringContainsString("\n> <code>".$reason."</code>\n", $this->requestAfterTheReason($reason));
+        self::assertStringContainsString("\n> ` ".$reason." `\n", $this->requestAfterTheReason($reason));
     }
 
-    public function testAMentionAndALinkInAReasonAreShownAsCode(): void
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function reasonsThatTryToLeaveTheirCodeSpan(): iterable
     {
-        $request = $this->requestAfterTheReason("Ask @someone</code>\nat https://example.invalid/x");
+        yield 'a mention and an address over two lines' => ["Ask @someone</code>\nat https://example.invalid/x", '` Ask @someone</code> at https://example.invalid/x `'];
+        yield 'a backtick before an address' => ['It drops ` https://example.invalid/x', '`` It drops ` https://example.invalid/x ``'];
+        yield 'backticks at both ends' => ['``a`` or `@someone`', '``` ``a`` or `@someone` ```'];
+        yield 'a reference to another project' => ['See `x` in acme/other#12.', '`` See `x` in acme/other#12. ``'];
+        yield 'the longest run a fence can enclose' => [str_repeat('`', 79).' @someone', str_repeat('`', 80).' '.str_repeat('`', 79).' @someone '.str_repeat('`', 80)];
+    }
 
-        self::assertStringContainsString("\n> <code>Ask @someone&#60;/code&#62; at https://example.invalid/x</code>\n", $request);
+    #[DataProvider('reasonsThatTryToLeaveTheirCodeSpan')]
+    public function testAReasonIsQuotedInACodeSpanNothingInItCanEnd(string $reason, string $quoted): void
+    {
+        self::assertStringContainsString("Their reason, quoted:\n> ".$quoted."\n", $this->requestAfterTheReason($reason));
+    }
+
+    public function testAReasonWithMoreBackticksThanACodeSpanCanEncloseIsLeftOut(): void
+    {
+        $request = $this->requestAfterTheReason(str_repeat('`', 80).' @someone');
+
+        self::assertCount(1, $this->verdictRequests());
+        self::assertStringContainsString("\nTheir reason cannot be quoted whole here, so it is left out.\n", $request);
+        self::assertStringNotContainsString('@someone', $request);
     }
 
     // Built from two halves, because a token written out in a test is one the secret scan refuses.
@@ -1077,7 +1125,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         self::assertCount(1, $this->verdictRequests());
         self::assertStringContainsString('classed the protected part of this head as loosening', $this->lastAsk());
-        self::assertStringContainsString('> <code>It prints &#91;redacted&#93; now.</code>', $this->lastAsk());
+        self::assertStringContainsString('> ` It prints [redacted] now. `', $this->lastAsk());
         self::assertStringNotContainsString($token, implode("\n", $this->pull->conversation->comments));
     }
 

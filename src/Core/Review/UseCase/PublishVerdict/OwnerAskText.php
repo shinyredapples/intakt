@@ -32,9 +32,11 @@ final readonly class OwnerAskText
     private const string UNCLASSED = 'A code reviewer (%s) gave no valid class for the protected part of this head, which counts as loosening.';
     private const string DISAGREES = 'The security review of this head does not agree that the change keeps or tightens the rules.';
     private const string REASON = 'Their reason, quoted:';
-    private const string REASON_TOO_LONG = 'Their reason is too long to quote here, so it is left out.';
+    private const string REASON_LEFT_OUT = 'Their reason cannot be quoted whole here, so it is left out.';
     private const string THIS_HEAD = 'This is about this head alone: what was said of it carries to no later head. Approve it with an approving review or a comment `approve` followed by its full commit id.';
     private const int REASON_BYTES = 2000;
+    // The longest run of backticks GitHub reads as the fence of a code span, because the text inside a longer one is no code and its links work.
+    private const int LONGEST_FENCE = 80;
     // Bytes per part of the ask, below GitHub's 65536 characters per comment with room for the marker, because a part past the limit is refused and a byte is never fewer characters.
     private const int PART_BYTES = 60000;
     // Each written as an entity, because GitHub renders markdown inside <code>, and a newline, a comment opener, emphasis or an issue link in a file name would forge a line of the ask or hide the rest of it.
@@ -196,31 +198,35 @@ final readonly class OwnerAskText
         return '<code>'.$this->escaped($name).'</code>';
     }
 
-    // The judge's reason as code on one line, because it is the model's own text and must neither mention anyone, link anywhere nor forge a line of the request. Whole or not at all, because the forge scans only what is posted, and a secret without its end no longer has the shape that gives it away.
+    // The judge's reason in a code span on one line, because it is the model's own text and must neither mention anyone, link anywhere nor forge a line of the request, and GitHub links a plain address inside <code> tags. Whole or not at all, because the forge scans only what is posted, and a secret without its end no longer has the shape that gives it away.
     /**
      * @return list<string>
      */
     private function reasonLinesOf(string $reason): array
     {
         // Line breaks and control bytes as a space, never spelled out as in a file name, because a letter next to a secret hides it from the scan too.
-        $line = trim((string) preg_replace('/[\x00-\x20\x7F]+/', ' ', $this->redactor->redact($reason)));
+        $line = trim((string) preg_replace('/[\x00-\x20\x7F]+/', ' ', mb_scrub($this->redactor->redact($reason), 'UTF-8')));
+        $fence = $this->fenceAround($line);
 
         return match (true) {
             '' === $line => [],
-            strlen($line) > self::REASON_BYTES => [self::REASON_TOO_LONG],
-            default => [self::REASON, '> <code>'.$this->asEntities($line).'</code>'],
+            strlen($line) > self::REASON_BYTES, strlen($fence) > self::LONGEST_FENCE => [self::REASON_LEFT_OUT],
+            // Set apart by spaces, which GitHub drops, because a backtick at either end of the reason would otherwise join the fence.
+            default => [self::REASON, '> '.$fence.' '.$line.' '.$fence],
         };
     }
 
-    // Control bytes and backslashes spelled out first, so a newline in a name stays on its line.
-    private function escaped(string $text): string
+    // Longer than every run of backticks in the text, because only a run of the fence's own length ends the code span.
+    private function fenceAround(string $line): string
     {
-        return $this->asEntities(addcslashes($text, "\0..\37\177\\"));
+        preg_match_all('/`+/', $line, $runs);
+
+        return str_repeat('`', max([0, ...array_map(strlen(...), $runs[0])]) + 1);
     }
 
-    // Invalid UTF-8 replaced, because git allows any bytes in a file name and the forge takes only text.
-    private function asEntities(string $text): string
+    // Control bytes and backslashes spelled out first, so a newline in a name stays on its line; invalid UTF-8 replaced, because git allows any bytes in a file name and the forge takes only text.
+    private function escaped(string $text): string
     {
-        return (string) preg_replace_callback(self::MARKUP, static fn (array $match): string => '&#'.ord($match[0]).';', mb_scrub($text, 'UTF-8'));
+        return (string) preg_replace_callback(self::MARKUP, static fn (array $match): string => '&#'.ord($match[0]).';', mb_scrub(addcslashes($text, "\0..\37\177\\"), 'UTF-8'));
     }
 }
