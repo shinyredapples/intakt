@@ -59,7 +59,7 @@ final readonly class StoredFindings
         return $this->findingsIn($round->openFindingsJson());
     }
 
-    // Open and resolved alike, under the ledger's ids, because a reviewer that resolved a claim the decisions moved out of scope may raise it again on a later head; only those first seen before the round, so a newer round of the change recorded meanwhile adds nothing. Read without the lock, because the brief only lowers what the decisions already move.
+    // Open and resolved alike, under the ledger's ids, because a reviewer that resolved a claim the decisions moved out of scope may raise it again on a later head; only those first seen before the round, so a newer round of the change recorded meanwhile adds nothing. A reader that holds no lock is safe, because it writes nothing from this: ids are only added to the ledger, the round's snapshot decides what is open, so a status changed meanwhile can at most get a named id refused or show the whole diff, and completion reads the ledger again under the lock.
     /**
      * @return list<TrackedFinding>
      */

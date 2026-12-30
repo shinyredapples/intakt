@@ -16,11 +16,11 @@ final readonly class OwnerRouting
     }
 
     /**
-     * @param list<Finding> $open
+     * @param list<Finding> $earlier
      */
-    public function keptOn(Verdict $verdict, array $open): Verdict
+    public function keptOn(Verdict $verdict, array $earlier): Verdict
     {
-        $owners = $this->openOwnerFindings($open);
+        $owners = $this->ownerFindingsOf($earlier);
 
         $kept = $verdict->withFindings(array_map(
             static fn (Finding $finding): Finding => $finding->repeat && isset($owners[$finding->id]) ? $finding->withRoutingOf($owners[$finding->id]) : $finding,
@@ -31,14 +31,14 @@ final readonly class OwnerRouting
     }
 
     /**
-     * @param list<Finding> $open
+     * @param list<Finding> $earlier
      *
      * @return array<string, Finding>
      */
-    private function openOwnerFindings(array $open): array
+    private function ownerFindingsOf(array $earlier): array
     {
         $owners = [];
-        foreach ($open as $finding) {
+        foreach ($earlier as $finding) {
             if ($finding->proposesToOwner() || $finding->asksTheOwnerForEvidence()) {
                 $owners[$finding->id] = $finding;
             }

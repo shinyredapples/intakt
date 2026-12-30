@@ -167,8 +167,8 @@ final readonly class ReviewWithReviewerHandler
         $brief = $request->brief;
 
         try {
-            $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
-            $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
+            $answered = $this->vendor->review($round->project(), $reviewer->tier(), $request);
+            $review = $answered->withVerdict($this->checked($lane, $brief, $answered->verdict));
         } catch (LockedBeforeTheCall $locked) {
             // Only the vendor's own word, because a lock it throws as it is may follow a paid call.
             throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $locked);
@@ -237,39 +237,66 @@ final readonly class ReviewWithReviewerHandler
     private function requestFor(RoundReviewer $reviewer, ReviewLane $lane): ReviewRequest
     {
         $round = $reviewer->round();
-        $open = $this->openFor($lane, $round);
+        $recorded = $this->rounds->recordedFindingsBefore($round);
+        $openInRound = $this->rounds->openFindingsOf($round);
+        $open = $this->onTheLane($lane, $openInRound);
+        $closed = $this->onTheLane($lane, $this->closedOf($recorded, $openInRound));
         // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
-        [$scoped, $backInScope] = $this->scopedOf($round);
-        $shown = $this->reReviews->scopeOf($reviewer, fn (string $diff): string => $this->diffFor($lane, $diff));
-        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since);
+        [$scoped, $backInScope] = $this->scopedOf($round, $recorded);
+        $shown = $this->reReviews->scopeOf($reviewer, fn (string $diff): string => $this->diffFor($lane, $diff), [...$open, ...$closed]);
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since, $closed);
 
         return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()), $reviewer->substitution());
     }
 
-    // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
+    // Only the findings on pages the Technical writer is given, because a reviewer that never saw the code must not be able to close or reopen a finding on it.
     /**
+     * @param list<Finding> $findings
+     *
      * @return list<Finding>
      */
-    private function openFor(ReviewLane $lane, ReviewRound $round): array
+    private function onTheLane(ReviewLane $lane, array $findings): array
     {
-        $open = $this->rounds->openFindingsOf($round);
-
-        return ReviewLane::Docs === $lane ? array_values(array_filter($open, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $open;
+        return ReviewLane::Docs === $lane ? array_values(array_filter($findings, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $findings;
     }
 
-    // Judged on the round's whole diff on every lane, because the docs lane's part lacks the code that would add the caller; the earlier rounds' task and diff too, so whether the scope lowered an open claim is read from the rounds already stored rather than stored again.
+    // By the ledger's own state and never by absence from the open list alone, because another round of the change may have recorded an open finding since this round began.
     /**
+     * @param list<TrackedFinding> $recorded
+     * @param list<Finding>        $open
+     *
+     * @return list<Finding>
+     */
+    private function closedOf(array $recorded, array $open): array
+    {
+        $closed = $this->underTheirIds(array_values(array_filter($recorded, static fn (TrackedFinding $tracked): bool => !$tracked->isOpen())));
+
+        return array_values(array_udiff($closed, $open, static fn (Finding $one, Finding $other): int => $one->id <=> $other->id));
+    }
+
+    /**
+     * @param list<TrackedFinding> $tracked
+     *
+     * @return list<Finding>
+     */
+    private function underTheirIds(array $tracked): array
+    {
+        return array_map(static fn (TrackedFinding $finding): Finding => $finding->latest->withId($finding->id), $tracked);
+    }
+
+    // Judged on the round's whole diff on every lane, because the docs lane's part lacks the code that would add the caller; the earlier rounds' task and diff too, so whether the scope lowered a claim is read from the rounds already stored rather than stored again.
+    /**
+     * @param list<TrackedFinding> $recorded
+     *
      * @return array{list<Finding>, list<Finding>}
      */
-    private function scopedOf(ReviewRound $round): array
+    private function scopedOf(ReviewRound $round, array $recorded): array
     {
         $whole = new ChangeUnderReview($round->project(), $round->task(), $round->diff());
-        $tracked = $this->rounds->recordedFindingsBefore($round);
-        $recorded = array_map(static fn (TrackedFinding $finding): Finding => $finding->latest->withId($finding->id), $tracked);
         $earlier = $this->rounds->changesUnderReviewBefore($round);
 
-        return [$this->scoped->outOfScope($whole, $recorded, $this->scoped->previousOf($earlier)), $this->scoped->backInScope($whole, $tracked, $earlier)];
+        return [$this->scoped->outOfScope($whole, $this->underTheirIds($recorded), $this->scoped->previousOf($earlier)), $this->scoped->backInScope($whole, $recorded, $earlier)];
     }
 
     private function diffFor(ReviewLane $lane, string $diff): string
@@ -288,15 +315,20 @@ final readonly class ReviewWithReviewerHandler
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.
-    private function refuseWhatTheWriterMayNotSay(ReviewLane $lane, ReviewBrief $brief, Verdict $verdict): void
+    private function checked(ReviewLane $lane, ReviewBrief $brief, Verdict $verdict): Verdict
     {
-        if (ReviewLane::Docs !== $lane || $verdict->isIntakts()) {
-            return;
+        if ($verdict->isIntakts()) {
+            return $verdict;
         }
 
-        $this->ids->checkedAgainst($brief, $verdict);
-        $this->refuseFindingsOffThePages($verdict);
-        $this->refuseRepeatedProposals($verdict, $brief->open);
+        $checked = $this->ids->checkedAgainst($brief, $verdict);
+
+        if (ReviewLane::Docs === $lane) {
+            $this->refuseFindingsOffThePages($checked);
+            $this->refuseRepeatedProposals($checked, $brief->earlier());
+        }
+
+        return $checked;
     }
 
     // A new attempt that uses the one restart, never an outage, because the CLI answered that it holds no such session; the new attempt starts without one, so it cannot lose a session again.
@@ -338,8 +370,8 @@ final readonly class ReviewWithReviewerHandler
 
         $lane = ReviewLane::ofRole($reviewer->roleName());
         $counted = $this->scoped->counted($brief, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $this->goalposts);
-        $verdict = $this->ownerRouting->keptOn($counted, $brief->open);
-        $this->verdicts->store($reviewer, PendingVerdict::of($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel, $review->fallbackModel, $review->fallbackFor)));
+        $verdict = $this->ownerRouting->keptOn($counted, $brief->earlier());
+        $this->verdicts->store($reviewer, PendingVerdict::of($reviewer, $review->withVerdict($verdict)));
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.
@@ -352,13 +384,13 @@ final readonly class ReviewWithReviewerHandler
         }
     }
 
-    // Refused, because the goalpost rule gives a repeat the open finding's severity and would undo the owner's P3 a proposal is lowered to; not for a repeat of an open proposal, because the writer is asked to repeat what is still there and the owner routing below keeps it a proposal.
+    // Refused, because the goalpost rule gives a repeat the earlier finding's severity and would undo the owner's P3 a proposal is lowered to; not for a repeat of an earlier proposal, because the writer is asked to repeat what is still there and the owner routing below keeps it a proposal.
     /**
-     * @param list<Finding> $open
+     * @param list<Finding> $earlier
      */
-    private function refuseRepeatedProposals(Verdict $verdict, array $open): void
+    private function refuseRepeatedProposals(Verdict $verdict, array $earlier): void
     {
-        $proposals = $this->openProposals($open);
+        $proposals = $this->proposalsIn($earlier);
         foreach ($verdict->findings as $finding) {
             if ($finding->repeat && $finding->namesProposal() && !isset($proposals[$finding->id])) {
                 throw VerdictUnreadable::becauseKeySafe('the Technical writer repeated an open finding as a proposal.');
@@ -373,12 +405,12 @@ final readonly class ReviewWithReviewerHandler
     }
 
     /**
-     * @param list<Finding> $open
+     * @param list<Finding> $earlier
      *
      * @return array<string, Finding>
      */
-    private function openProposals(array $open): array
+    private function proposalsIn(array $earlier): array
     {
-        return array_column(array_filter($open, static fn (Finding $finding): bool => $finding->proposesToOwner()), null, 'id');
+        return array_column(array_filter($earlier, static fn (Finding $finding): bool => $finding->proposesToOwner()), null, 'id');
     }
 }
