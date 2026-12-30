@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\Forge\Contract;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -42,6 +43,9 @@ final class NewestOwnerDecisionTest extends TestCase
 
     private static function at(string $time): DateTimeImmutable
     {
-        return new DateTimeImmutable('2026-11-25T'.$time.':00+00:00');
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, '2026-11-25T'.$time.':00+00:00', new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+
+        return $moment;
     }
 }

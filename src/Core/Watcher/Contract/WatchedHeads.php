@@ -111,7 +111,7 @@ final readonly class WatchedHeads
         return new DecisionAnswers($this->decisionLinesOf($listed->project, $listed->change))->isSentBackSinceTheQuestion($listed->head);
     }
 
-    // The heads the owner may still answer on, or take an answer back from, for this one.
+    // Read beside the listed head, because the owner may still answer on these, or take an answer back there, and it then counts for this one too.
     /**
      * @return list<ListedHead>
      */

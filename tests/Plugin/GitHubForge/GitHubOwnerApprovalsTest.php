@@ -338,7 +338,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
 
     /**
      * @param Closure(RecordedOwnerDecisions): void $left
-     * @param list<string>                         $shown
+     * @param list<string>                          $shown
      */
     #[DataProvider('whatIsLeftOfAnApproval')]
     public function testAnEarlierHeadShowsEveryApprovalThatWasNotWithdrawn(Closure $left, array $shown): void
@@ -428,6 +428,12 @@ final class GitHubOwnerApprovalsTest extends TestCase
         return $this->said($this->pull->reader()->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD)));
     }
 
+    private function movedTo(string $head): void
+    {
+        $this->pull->source['sha'] = $head;
+        $this->pull->pushes = [$this->pull->push($head, '2026-11-25T10:00:00Z'), $this->pull->push(self::HEAD, RecordedOwnerDecisions::PUSHED_AT)];
+    }
+
     private function said(NewestOwnerDecision $newest): ?string
     {
         $decision = $newest->decision;
@@ -438,12 +444,6 @@ final class GitHubOwnerApprovalsTest extends TestCase
     private function inOneLine(OwnerDecisionKind $kind, DateTimeImmutable $decidedAt, string $note): string
     {
         return sprintf('%s %s %s', $kind->value, $decidedAt->format('H:i:s'), $note);
-    }
-
-    private function movedTo(string $head): void
-    {
-        $this->pull->source['sha'] = $head;
-        $this->pull->pushes = [$this->pull->push($head, '2026-11-25T10:00:00Z'), $this->pull->push(self::HEAD, RecordedOwnerDecisions::PUSHED_AT)];
     }
 
     /**
