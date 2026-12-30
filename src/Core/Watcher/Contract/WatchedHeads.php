@@ -111,15 +111,22 @@ final readonly class WatchedHeads
         return new DecisionAnswers($this->decisionLinesOf($listed->project, $listed->change))->isSentBackSinceTheQuestion($listed->head);
     }
 
-    // Read beside the listed head, because the owner may still answer on these, or take an answer back there, and it then counts for this one too. Null while nobody knows them.
+    // Read beside the listed head, because the owner may still answer on these, or take an answer back there, and it then counts for this one too.
     /**
-     * @return ?list<ListedHead>
+     * @return list<ListedHead>
      */
-    public function otherHeadsSharingItsDecisions(ListedHead $listed): ?array
+    public function otherHeadsSharingItsDecisions(ListedHead $listed): array
     {
-        $sharing = $this->decisionLinesOf($listed->project, $listed->change)->otherHeadsSharing($listed->head);
+        return array_map(
+            static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head),
+            $this->decisionLinesOf($listed->project, $listed->change)->otherHeadsSharing($listed->head),
+        );
+    }
 
-        return null === $sharing ? null : array_map(static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head), $sharing);
+    // Whether an earlier head may share a decision with this one unseen, because only the reading of this head shows which do.
+    public function isUnreadAfterAQuestion(ListedHead $listed): bool
+    {
+        return $this->decisionLinesOf($listed->project, $listed->change)->isUnreadAfterAQuestion($listed->head);
     }
 
     // Whether the owner's approval of this very head stands, because an approval of an earlier head that shows the same decision may have been withdrawn there since.

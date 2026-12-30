@@ -32,7 +32,7 @@ final class OwnerDecisionsRecordedOverGitHubTest extends KernelTestCase
     private const string HEAD = '2222222222222222222222222222222222222222';
     private const string OTHER = '3333333333333333333333333333333333333333';
     private const string LATER = '4444444444444444444444444444444444444444';
-    private const string OWNER =RecordedOwnerDecisions::OWNER;
+    private const string OWNER = RecordedOwnerDecisions::OWNER;
 
     private RecordedOwnerDecisions $pull;
 

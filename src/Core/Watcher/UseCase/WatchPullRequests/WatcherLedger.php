@@ -133,7 +133,7 @@ final readonly class WatcherLedger
         $line = ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'decided_at' => $decision->decidedAt->format(DATE_ATOM)];
 
         match ($decision->kind) {
-            OwnerDecisionKind::Approval => $this->append(LedgerEventKind::OwnerApprovedHead, $line + (null === $decision->review ? [] : ['review' => $decision->review])),
+            OwnerDecisionKind::Approval => $this->append(LedgerEventKind::OwnerApprovedHead, $line + array_filter(['review' => $decision->review], is_string(...))),
             OwnerDecisionKind::Changes => $this->append(LedgerEventKind::OwnerSentBackHead, $line + ['note' => $decision->note]),
         };
     }

@@ -187,26 +187,6 @@ final class EarlierOwnerAnswersInAPassTest extends KernelTestCase
         $this->append(LedgerEventKind::OwnerApprovedHead, self::ASKED, ['decided_at' => '2026-10-30T09:00:00+00:00']);
     }
 
-    private function showsTheDecision(string $head): void
-    {
-        $this->append(LedgerEventKind::OwnerDecisionsShown, $head, ['decisions' => [['decision' => 'protected_paths:one']]]);
-    }
-
-    /**
-     * @param array<string, mixed> $fields
-     */
-    private function append(LedgerEventKind $kind, string $head, array $fields): void
-    {
-        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => $head, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
-    }
-
-    private function approval(): NewestOwnerDecision
-    {
-        $at = new DateTimeImmutable('2026-10-30T09:00:00+00:00');
-
-        return new NewestOwnerDecision(new OwnerHeadDecision(OwnerDecisionKind::Approval, $at), null, [$at]);
-    }
-
     private function watcher(): StatusMirrors
     {
         $entities = $this->fixture->entities;
@@ -264,9 +244,29 @@ final class EarlierOwnerAnswersInAPassTest extends KernelTestCase
         return array_key_exists(self::PULL, $this->labels->labels);
     }
 
+    private function showsTheDecision(string $head): void
+    {
+        $this->append(LedgerEventKind::OwnerDecisionsShown, $head, ['decisions' => [['decision' => 'protected_paths:one']]]);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function append(LedgerEventKind $kind, string $head, array $fields): void
+    {
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => $head, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
+    }
+
     private function answerAtTheRework(): ?ProtectedAskState
     {
         return new WatchedHeads($this->fixture->ledger())->protectedAskStateAt('alpha', self::PULL, self::REWORK);
+    }
+
+    private function approval(): NewestOwnerDecision
+    {
+        $at = new DateTimeImmutable('2026-10-30T09:00:00+00:00');
+
+        return new NewestOwnerDecision(new OwnerHeadDecision(OwnerDecisionKind::Approval, $at), null, [$at]);
     }
 
     /**

@@ -87,21 +87,20 @@ final readonly class DecisionLines
         ));
     }
 
-    // Every other head that ever showed a decision of this one the owner was asked about, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed; null when this one was never read although the owner was asked something.
+    // Every other head that ever showed a decision of this one the owner was asked about, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed.
     /**
-     * @return ?list<string>
+     * @return list<string>
      */
-    public function otherHeadsSharing(string $head): ?array
+    public function otherHeadsSharing(string $head): array
     {
-        $shown = $this->shownAt($head);
-
-        if (null === $shown && array_any($this->lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerAsked === $line->event->kind)) {
-            return null;
-        }
-
-        $asked = array_values(array_filter($shown ?? [], $this->isAsked(...)));
+        $asked = array_values(array_filter($this->shownAt($head) ?? [], $this->isAsked(...)));
 
         return array_values(array_diff(array_unique(array_merge(...array_map($this->headsEverShowing(...), $asked))), [$head]));
+    }
+
+    public function isUnreadAfterAQuestion(string $head): bool
+    {
+        return null === $this->shownAt($head) && array_any($this->lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerAsked === $line->event->kind);
     }
 
     // The heads whose send-back or void ends an older approval of the decision: every head that ever showed it, and every head Intakt never read, because what that one showed is unknown and an older approval must not carry past it.
