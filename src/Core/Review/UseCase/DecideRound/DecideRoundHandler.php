@@ -70,12 +70,12 @@ final readonly class DecideRoundHandler
         }
     }
 
-    // Before the judge and the act list, so a finding quoting code that neither the change nor, for a P3, the file it names holds, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name, file or test skips the quote check, because its quote is the target it says is absent.
+    // Before the judge and the act list, so a finding quoting code that neither the change nor, for a P3, the file it names holds, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name, file or test skips the quote check, because its quote is the target it says is absent. The third list names the kept findings about an unchanged line, because the verdict step judges them by a rule of their own.
     /**
      * @param list<Finding> $findings
      * @param list<string>  $moved
      *
-     * @return array{list<Finding>, list<DroppedFinding>, list<Finding>} the kept findings, the dropped ones and the kept ones about an unchanged line
+     * @return array{list<Finding>, list<DroppedFinding>, list<Finding>}
      */
     private function sortedBeforeTheVerdictStep(ReviewRound $round, array $findings, array $moved): array
     {

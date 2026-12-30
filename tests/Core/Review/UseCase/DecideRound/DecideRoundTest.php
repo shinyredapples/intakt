@@ -839,7 +839,7 @@ final class DecideRoundTest extends KernelTestCase
     public function testAP3NamingALinkToAFileThatHoldsItsQuoteIsStillDropped(): void
     {
         $this->checkOutHead(['src/Real.php' => "ghostTotal();\n"]);
-        self::assertTrue(symlink('Real.php', $this->checkout?->path.'/src/Order.php'));
+        self::assertTrue(symlink('Real.php', $this->checkout->path.'/src/Order.php'));
 
         $this->assertDroppedForItsQuote($this->unchanged('A', Severity::P3));
     }
@@ -848,7 +848,7 @@ final class DecideRoundTest extends KernelTestCase
     {
         $this->checkOutHead(['src/Order.php' => "ghostTotal();\n"]);
         $round = $this->roundReporting([$this->unchanged('A', Severity::P3)]);
-        $this->checkout?->remove();
+        $this->checkout->remove();
         $this->checkout = null;
         $model = new ScriptedDecision(new VerdictStepCall([]));
 
