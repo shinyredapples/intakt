@@ -60,10 +60,9 @@ final readonly class OwnerApprovedHeads
      */
     public function recordEarlierFor(string $project, OpenChange $change): bool
     {
-        $listed = new ListedHead($project, $change->id->value, $change->head->hash);
-        $earlier = $this->heads->otherHeadsSharingItsDecisions($listed);
+        $earlier = $this->heads->otherHeadsSharingItsDecisions($this->listed($project, $change));
 
-        if ($this->heads->isUnreadAfterAQuestion($listed) || !$this->reads->isDue($project, $change, $earlier)) {
+        if (null === $earlier || !$this->reads->isDue($project, $change, $earlier)) {
             return false;
         }
 

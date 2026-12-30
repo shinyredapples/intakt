@@ -1409,7 +1409,7 @@ Heads that show the same owner decision share its answer, so a void on one of th
 
 A dismissed review there voids approvals as above. An approval recorded before the read that GitHub no longer shows, because its comment was deleted or edited, is void too, up to its own time ([how it is told apart](forge-contract.md#owner-decisions-are-read-per-head)). The later head then waits again, with no second request. While the head stays the listed one, a deleted comment is not noticed.
 
-The pull request counts as [read](forge-contract.md#what-the-watcher-last-read) only after both reads. It stays unread while the listed head's own decisions were never read although the owner was asked something, for example after a failed question step or a busy lock, because nobody then knows which earlier heads share them.
+The pull request counts as [read](forge-contract.md#what-the-watcher-last-read) only after both reads. It stays unread while the listed head's own decisions were never read although the owner was asked something, for example after a failed question step or a busy lock, because nobody then knows which earlier heads share them. `otherHeadsSharingItsDecisions()` answers null then, from the same ledger read as the list, so a reading another pass records meanwhile counts from the next pass.
 
 An approval carries to a later head from the head the question named, and from a head first read after the question. When its own line stands does not matter there, so one recorded before the question carries too: the owner approved the same decision, and landing asks for an approval of the head itself. From any other head it counts for that head alone, and a send-back before it still ends the older approvals.
 

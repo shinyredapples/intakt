@@ -6,9 +6,12 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use DateTimeImmutable;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\BootHandOverRecovery;
 use Intakt\Core\Review\Contract\ChangeSource;
@@ -75,6 +78,8 @@ final class EarlierOwnerAnswersInAPassTest extends KernelTestCase
 
     private OpenChange $listed;
 
+    private Ledger $read;
+
     /** @var Closure(): void */
     private Closure $question;
 
@@ -111,6 +116,21 @@ final class EarlierOwnerAnswersInAPassTest extends KernelTestCase
         $retried = $this->isReadAfter($watcher);
 
         self::assertSame([[false, true], true, ProtectedAskState::Open], [$first, $retried, $this->answerAtTheRework()]);
+    }
+
+    // The other pass holds the lock of the question step and records its reading right after this pass read the ledger, because only that order pairs a list of earlier heads from before the reading with a check from after it.
+    public function testAReadingAnotherPassRecordsAfterTheEarlierHeadsWereLookedUpLeavesThePullRequestUnread(): void
+    {
+        $this->approvedOnTheAskedHead();
+        $this->forge = static fn (): NewestOwnerDecision => new NewestOwnerDecision(null, null, []);
+        $this->question = static function (): void {};
+        $this->read = $this->ledgerWithAReadingAfterItsFirstLookAtDecisions();
+        $watcher = $this->watcher();
+
+        $overtaken = [$this->isReadAfter($watcher), $this->answers()];
+        $next = [$this->isReadAfter($watcher), $this->answers()];
+
+        self::assertSame([[false, ['owner_approved_head']], [true, ['owner_approved_head', 'owner_approvals_voided']], ProtectedAskState::Open], [$overtaken, $next, $this->answerAtTheRework()]);
     }
 
     public function testAFailedReadOfAnEarlierHeadLeavesThePullRequestUnreadAndItsLabelReconciled(): void
@@ -171,6 +191,7 @@ final class EarlierOwnerAnswersInAPassTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+        $this->read = $this->fixture->ledger();
         $this->locks = new LockFactory(new InMemoryStore());
         $this->labels = new RecordedStatusLabels();
         $this->question = fn () => $this->showsTheDecision(self::REWORK);
@@ -185,6 +206,24 @@ final class EarlierOwnerAnswersInAPassTest extends KernelTestCase
     private function approvedOnTheAskedHead(): void
     {
         $this->append(LedgerEventKind::OwnerApprovedHead, self::ASKED, ['decided_at' => '2026-10-30T09:00:00+00:00']);
+    }
+
+    private function ledgerWithAReadingAfterItsFirstLookAtDecisions(): Ledger
+    {
+        $isRead = false;
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readOfKindsMentioning')->willReturnCallback(function (Mentions $texts, LedgerEventKind ...$kinds) use (&$isRead): RecordedEvents {
+            $lines = $this->fixture->ledger()->readOfKindsMentioning($texts, ...array_values($kinds));
+
+            if (!$isRead && in_array(LedgerEventKind::OwnerDecisionsShown, $kinds, true)) {
+                $isRead = true;
+                $this->showsTheDecision(self::REWORK);
+            }
+
+            return $lines;
+        });
+
+        return $ledger;
     }
 
     private function watcher(): StatusMirrors
@@ -211,12 +250,11 @@ final class EarlierOwnerAnswersInAPassTest extends KernelTestCase
 
     private function approvedHeads(): OwnerApprovedHeads
     {
-        $ledger = $this->fixture->ledger();
         $approvals = self::createStub(OwnerApprovals::class);
         $approvals->method('newestDecisionOn')->willReturn(new NewestOwnerDecision(null));
         $approvals->method('newestDecisionsOnEarlier')->willReturnCallback(fn (): array => [self::ASKED => ($this->forge)()]);
 
-        return new OwnerApprovedHeads(new WatchedHeads($ledger), $approvals, new ChangePublications($this->locks), new WatcherLedger($ledger), self::createStub(Redactor::class), new OwnerDecisionReads(new ArrayAdapter(), $this->fixture->clock));
+        return new OwnerApprovedHeads(new WatchedHeads($this->read), $approvals, new ChangePublications($this->locks), new WatcherLedger($this->fixture->ledger()), self::createStub(Redactor::class), new OwnerDecisionReads(new ArrayAdapter(), $this->fixture->clock));
     }
 
     // One whole pass ten minutes later over a listing five minutes old, so the read is due and quiet.
