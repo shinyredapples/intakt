@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Closure;
+use Doctrine\DBAL\Connection;
 use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
@@ -26,6 +27,7 @@ final readonly class DrainedDeploy
         private DeployReviewAdmissionMark $admission,
         private DeployIdle $idle,
         private DeployProcesses $processes,
+        private Connection $connection,
     ) {
     }
 
@@ -110,6 +112,8 @@ final readonly class DrainedDeploy
         }
 
         $report->commandEnded($run->end);
+        // Closed, so the lift opens a new one: this connection is from before the command, and a command that restarted the database server left it dead.
+        $this->connection->close();
 
         return $this->undrain($drain, $report) && DeployEnd::Succeeded === $run->end ? Command::SUCCESS : Command::FAILURE;
     }

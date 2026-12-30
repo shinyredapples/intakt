@@ -45,13 +45,13 @@ Until `take-over` is built, outside work is handled this way ([contributor guide
 - An issue from someone without write access is not built as it stands. A maintainer opens a task of their own from it, with the issue's text copied between `<!-- external -->` and `<!-- /external -->`.
 - A pull request from someone without write access, in a repository Intakt watches, is reviewed once the review lane admits its head (CI finished or pending 30 minutes), with no label. When that repository's CI skips its jobs on a fork's pull request, the skipped jobs count as green, so the review follows the approved run. The review only reads it (its code is never started), and a maintainer merges it by hand.
 
-The Technical writer has its own trigger, the label `review:technical_writer` on a pull request: with it, the writer also reads changed reference and technical pages, not only the user guide, these guides and the README. A change with no changed page under `docs/` and no README still gets no writer, label or not, and `review:full` does not add it.
+The Technical writer has its own trigger, the label `review:technical_writer` on a pull request: with it, the writer also reads changed reference and technical pages, not only the user guide, these guides and the README. A change with no changed page under `docs/` and no README gets no writer, label or not.
 
 Until a dashboard button exists, the labels are the control.
 
 ## Checking which reviewers a change would get
 
-Ask which reviewers a change would get, without model cost. Run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from your configuration file. For now you type the size, paths and labels: Intakt does not yet read them from a pull request.
+Without model cost, run `php bin/console intakt:review:panel <project> --lines=300 --path=src/Foo.php`, adding `--label=review:full` to see every Code reviewer the change could get. It lists the reviewers and the rule for agreeing. Extra reviewers for big or sensitive changes come from your configuration file. For now, type the size, paths and labels: Intakt does not yet read them from a pull request.
 
 ## Checking which model tier a build would get
 
@@ -100,7 +100,8 @@ For a merge, a clean update from main that leaves the change identical keeps you
 
 ## Pausing and priorities across projects
 
-- **Pause** (`intakt:pause`) and **drain** (`intakt:drain`) start no builds; unlike a drain, a pause holds reviews. `intakt:resume`, `intakt:undrain` end each. Drain and undrain fail during a deploy, which holds reviews from idle until both end. [Dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
+- **Pause** (`intakt:pause`) and **drain** (`intakt:drain`) start no builds; unlike a drain, a pause holds reviews. `intakt:resume`, `intakt:undrain` end each. [Dashboard](a-tour-of-the-dashboard.md#pausing) pausing is planned.
+- **Deploy** (`intakt:drain --wait -- <command>`): Intakt drains, waits until no build runs, runs your command, then lifts the drain; from idle on, no new review starts. The command's process group and every process that keeps the deploy's mark end before the drain ends, but a process the command detaches with a cleared environment is not tracked. `intakt:undrain` leaves a live deploy's drain in place, and `intakt:drain` is refused until that deploy ends.
 - A drain held over two hours is a card on [Waiting on you](a-tour-of-the-dashboard.md#waiting-on-you).
 - **Shares:** for now a share only decides which project gets a free build slot, counted in builds started this week; 0 keeps it out of build slots. Reviews and pausing open pull requests are not affected yet. The rest is planned ([several projects](several-projects.md)).
 
@@ -114,6 +115,4 @@ When two values of one family (two `model:` labels, say) are present, the one ap
 
 A reviewed pull request has one status label. `status:waiting-on-you` means its newest version needs you: approve a protected head or a finding only you can settle, or answer its rework's question. Your approval moves the label and its card ([board](a-tour-of-the-dashboard.md#the-board)) on at the next watcher pass; a question waits until a newer build clears it. Otherwise it is `status:in-review`. It's read-only.
 
-Intakt tries to write the label when a worker picks up the round's start message, and again right after publishing a verdict. If you change it, the first watcher pass that starts online and writes it puts it back; one that starts offline reconciles nothing.
-
-A pass that finds another writer holding the lock, or cannot read the round, leaves the repair to a later pass. When a pass undid your change, it posts one comment saying so; a failed comment is not retried and can leave the repair unfinished until a later pass, which posts no comment.
+Intakt tries to write the label when a worker picks up the round's start message, and again right after publishing a verdict. If you change it, the next watcher pass that can write it puts it back and posts one comment saying so; a failed comment is not retried.

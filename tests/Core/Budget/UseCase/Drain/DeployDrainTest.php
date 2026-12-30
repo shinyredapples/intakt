@@ -327,6 +327,70 @@ final class DeployDrainTest extends TestCase
         self::assertSame(1, $this->drainsInTheDatabase());
     }
 
+    // The deploy's command ends only on the test's word, so both refusals come while it surely runs, and the lift comes after them.
+    public function testADrainAndAnUndrainAreRefusedWhileTheDeploysCommandRunsAndTheDeploysDrainIsLiftedAtItsEnd(): void
+    {
+        $this->migrateTheInstall();
+        $deploy = $this->deployUntilTold();
+        $placed = $this->drainEnd();
+
+        $drain = $this->console(['intakt:drain', '+3 hours']);
+        $undrain = $this->console(['intakt:undrain']);
+        $afterTheRefusals = $this->drainEnd();
+        $this->tellTheCommandToEnd();
+        $deploy->wait();
+
+        self::assertSame([1, 1], [$drain->getExitCode(), $undrain->getExitCode()], $drain->getOutput().$undrain->getOutput());
+        self::assertStringContainsString('The deploy lock is busy', $this->oneLine($drain->getOutput()));
+        self::assertStringContainsString('The deploy lock is busy', $this->oneLine($undrain->getOutput()));
+        self::assertSame($placed, $afterTheRefusals);
+        self::assertSame(0, $deploy->getExitCode(), $deploy->getOutput().$deploy->getErrorOutput());
+        self::assertStringContainsString("the command ends\n", $deploy->getOutput());
+        self::assertStringContainsString('the deploy\'s drain is lifted', $this->oneLine($deploy->getOutput()));
+        self::assertSame(0, $this->drainsInTheDatabase());
+        self::assertFileDoesNotExist($this->markFile());
+    }
+
+    public function testASecondDeployIsRefusedWhileTheFirstOnesCommandRunsAndStartsNoCommand(): void
+    {
+        $this->migrateTheInstall();
+        $first = $this->deployUntilTold();
+        $placed = $this->drainEnd();
+        $mark = (string) file_get_contents($this->markFile());
+
+        $second = $this->deployConsole(['intakt:drain', '--wait', '--', 'touch', $this->directory.'/second-started']);
+        $second->run();
+        $markAfterTheRefusal = (string) file_get_contents($this->markFile());
+        $endAfterTheRefusal = $this->drainEnd();
+        $this->tellTheCommandToEnd();
+        $first->wait();
+
+        self::assertSame(1, $second->getExitCode(), $second->getOutput());
+        self::assertStringContainsString('Another deploy is running', $this->oneLine($second->getOutput()));
+        self::assertFileDoesNotExist($this->directory.'/second-started');
+        self::assertSame([$placed, $mark], [$endAfterTheRefusal, $markAfterTheRefusal]);
+        self::assertSame(0, $first->getExitCode(), $first->getOutput().$first->getErrorOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+    }
+
+    public function testUndrainReleasesTheDrainOfADeployKilledWhileItsCommandRan(): void
+    {
+        $this->migrateTheInstall();
+        $this->owner = $this->deployUntilTold();
+
+        $this->killTheOwner();
+        $drainsAfterTheKill = $this->drainsInTheDatabase();
+        $heldBack = $this->runTheFixture(['--start-a-round']);
+        $undrain = $this->console(['intakt:undrain']);
+        $afterTheLift = $this->runTheFixture(['--start-a-round']);
+
+        self::assertSame(1, $drainsAfterTheKill);
+        self::assertStringStartsWith('round held back: A deploy found the install idle', $heldBack->getOutput(), $heldBack->getErrorOutput());
+        self::assertSame(0, $undrain->getExitCode(), $undrain->getOutput());
+        self::assertSame(0, $this->drainsInTheDatabase());
+        self::assertSame("round started\n", $afterTheLift->getOutput(), $afterTheLift->getErrorOutput());
+    }
+
     public function testAManualDrainAfterADeployClosedReviewAdmissionKeepsAdmittingRounds(): void
     {
         $this->migrateTheInstall();
@@ -491,6 +555,38 @@ final class DeployDrainTest extends TestCase
         return $process;
     }
 
+    // The deploy command itself, through the console; it returns once the deploy's command reports that it runs, so the install is idle, drained and held by the deploy.
+    private function deployUntilTold(): Process
+    {
+        return $this->started(
+            $this->deployConsole(['intakt:drain', '--wait', '--', $this->php(), __DIR__.'/Fixtures/deploy-command.php', 'run-until-told', $this->word()]),
+            '/^the command runs\n/m',
+        );
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function deployConsole(array $arguments): Process
+    {
+        return new Process([$this->php(), __DIR__.'/Fixtures/deploy-console.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), timeout: self::SECONDS_TO_WAIT);
+    }
+
+    private function word(): string
+    {
+        return $this->directory.'/the-command-may-end';
+    }
+
+    private function tellTheCommandToEnd(): void
+    {
+        new Filesystem()->touch($this->word());
+    }
+
+    private function markFile(): string
+    {
+        return $this->share.'/test/deploy/review-admission-closed';
+    }
+
     // Joined, because SymfonyStyle wraps its blocks at the terminal width and a phrase may span two lines.
     private function oneLine(string $output): string
     {
@@ -563,7 +659,11 @@ final class DeployDrainTest extends TestCase
      */
     private function start(array $arguments, string $ready, ?InputStream $input = null): Process
     {
-        $process = new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), $input, self::SECONDS_TO_WAIT);
+        return $this->started(new Process([$this->php(), __DIR__.'/Fixtures/deploy-owner.php', ...$arguments], dirname(__DIR__, 5), $this->environment(), $input, self::SECONDS_TO_WAIT), $ready);
+    }
+
+    private function started(Process $process, string $ready): Process
+    {
         $this->processes[] = $process;
         $process->start();
         $process->waitUntil(static fn (): bool => 1 === preg_match($ready, $process->getOutput()));

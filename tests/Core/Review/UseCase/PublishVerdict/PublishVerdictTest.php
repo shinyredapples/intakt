@@ -28,6 +28,8 @@ use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictPublished;
@@ -177,6 +179,7 @@ final class PublishVerdictTest extends KernelTestCase
     private const string STATUS = 'POST '.self::API.'/statuses/'.SampleIdentity::HEAD;
     private const string COMMENT = 'POST '.self::API.'/issues/7/comments';
     private const string HEADING = '**Review by Intakt** (head aaaaaaaaaaaa)';
+    private const string ALL_DROPPED = 'Intakt dropped every finding the reviewers reported on this head, so this round has no verdict. The dropped findings, each with its reason:';
     private const array WITHDRAWN = ['state' => 'failure', 'context' => 'intakt/review', 'description' => 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).'];
 
     private RoundFixture $fixture;
@@ -1091,6 +1094,133 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
     }
 
+    public function testARoundWhoseFindingsWereAllDroppedNamesEachWithItsReasonThenPostsAnErrorStatus(): void
+    {
+        $roundId = $this->publishRoundJudgedOn([
+            'Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, '`missingProbeSymbol` runs without a guard.'), $this->unplaced('F2', Severity::P2, '`absentProbeName` and `absentProbeCall` are never tested.')),
+            'Look at part 2.' => $this->changes($this->placed('F1', Severity::P3, 'Rename `strayProbeLabel`.')),
+        ]);
+
+        self::assertSame([
+            [self::COMMENT, ['body' => implode("\n", [
+                self::HEADING,
+                '',
+                self::ALL_DROPPED,
+                '',
+                '- [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.',
+                '  - Dropped: none of its 1 quoted code fragments is in the change',
+                '- [P2] (no file): `absentProbeName` and `absentProbeCall` are never tested.',
+                '  - Dropped: none of its 2 quoted code fragments is in the change',
+                '- [P3] src/Thing.php:3: Rename `strayProbeLabel`.',
+                '  - Dropped: none of its 1 quoted code fragments is in the change',
+                '',
+                $this->marker($roundId),
+            ])]],
+            [self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']],
+        ], $this->github->writes);
+    }
+
+    public function testADroppedFindingThatLeavesAnApprovalShortOfItsQuorumIsNamedInTheErrorComment(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, '`missingProbeSymbol` runs without a guard.'))]);
+
+        self::assertStringContainsString(self::ALL_DROPPED."\n\n- [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.\n  - Dropped: none of its 1 quoted code fragments is in the change\n\n<!-- ", $this->commentBody());
+    }
+
+    public function testADroppedFindingBesideAFailedReviewerIsNamedWithThatReviewersReason(): void
+    {
+        $this->publishRoundJudgedOn([
+            'Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, '`missingProbeSymbol` runs without a guard.')),
+            'Look at part 2.' => Verdict::noTools(),
+        ]);
+
+        self::assertStringContainsString("is in the change\n\nReviewers without a verdict:\n\n- role-2 reviewer blocked, ".Verdict::noTools()->blockedReason()."\n\n<!-- ", $this->commentBody());
+    }
+
+    public function testAnAllDroppedExplanationIsPostedOnceWithoutAVerdictBlockAndLeavesTheRoundUnpublished(): void
+    {
+        $roundId = $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, '`missingProbeSymbol` runs without a guard.'))]);
+
+        $this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']))(new PublishVerdict($roundId));
+
+        self::assertCount(1, array_filter($this->github->writes, static fn (array $write): bool => self::COMMENT === $write[0]));
+        self::assertSame(LoopVerdict::Unreadable, $this->loopReadingOfTheComment());
+        $this->assertStaysInReviewAfterItsErrorStatus($roundId);
+    }
+
+    /**
+     * @return iterable<string, array{Verdict}>
+     */
+    public static function failedReviews(): iterable
+    {
+        yield 'a reviewer without tools' => [Verdict::noTools()];
+        yield 'a request for changes under a reserved failure id' => [new Verdict(Decision::Changes, Verdict::noTools()->findings, [], [])];
+    }
+
+    // The approval stands although its own note was dropped, so the failed review alone is why the round has no verdict.
+    #[DataProvider('failedReviews')]
+    public function testADroppedFindingOfAnApprovalIsNotBlamedForARoundAFailedReviewLeftWithoutAVerdict(Verdict $failed): void
+    {
+        $this->publishRoundJudgedOn([
+            'Look at part 1.' => $failed,
+            'Look at part 2.' => $this->approval($this->placed('F1', Severity::P3, 'Rename `strayProbeLabel`.')),
+        ]);
+
+        self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
+    }
+
+    public function testARequestForChangesWithARefutedAndAQuoteDroppedFindingNamesBothWithTheirReasons(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes(
+            $this->refutedByTheHead('F1'),
+            $this->placed('F2', Severity::P1, '`missingProbeSymbol` runs without a guard.'),
+        )]);
+
+        self::assertStringContainsString(implode("\n", [
+            self::ALL_DROPPED,
+            '',
+            '- [P1] src/Thing.php:3: The file `RecordingBus.php` does not exist.',
+            '  - Dropped: the head contains the file `RecordingBus.php` that the finding says is missing',
+            '- [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.',
+            '  - Dropped: none of its 1 quoted code fragments is in the change',
+            '',
+            '<!-- ',
+        ]), $this->commentBody());
+    }
+
+    // A request for changes whose every finding the head refuted counts as an approval, so the failed review alone is why the round has no verdict.
+    public function testDroppedRefutedFindingsAreNotBlamedForARoundAFailedReviewerLeftWithoutAVerdict(): void
+    {
+        $this->publishRoundJudgedOn([
+            'Look at part 1.' => $this->changes($this->refutedByTheHead('F1')),
+            'Look at part 2.' => Verdict::noTools(),
+        ]);
+
+        self::assertSame([[self::STATUS, ['state' => 'error', 'context' => 'intakt/review', 'description' => 'Intakt could not review this head.']]], $this->github->writes);
+    }
+
+    public function testABlockedRoundWithAFindingThatWasKeptDoesNotSayEveryFindingWasDropped(): void
+    {
+        $this->publishRoundJudgedOn([
+            'Look at part 1.' => $this->changes($this->placed('F1', Severity::P1, '`missingProbeSymbol` runs without a guard.')),
+            'Look at part 2.' => $this->changes($this->placed('F1', Severity::P3, 'The name reads oddly.')),
+        ]);
+
+        self::assertStringNotContainsString('dropped', $this->commentBody());
+        self::assertStringNotContainsString('missingProbeSymbol', $this->commentBody());
+    }
+
+    public function testAFindingToActOnBesideADroppedOneIsPublishedAsChangesWithoutTheDroppedOne(): void
+    {
+        $this->publishRoundJudgedOn(['Look at part 1.' => $this->changes(
+            $this->placed('F1', Severity::P1, '`missingProbeSymbol` runs without a guard.'),
+            $this->placed('F2', Severity::P2, 'The thing breaks.'),
+        )]);
+
+        self::assertSame(LoopVerdict::Changes, $this->loopReadingOfTheComment());
+        self::assertStringNotContainsString('missingProbeSymbol', $this->commentBody());
+    }
+
     public function testARoundWhoseJudgingFailedForGoodGetsAnErrorStatusAndNoComment(): void
     {
         $roundId = $this->reviewedRound(self::PULL, []);
@@ -1993,6 +2123,12 @@ final class PublishVerdictTest extends KernelTestCase
     private function unplaced(string $id, Severity $severity, string $text): Finding
     {
         return new Finding($id, $severity, null, null, null, $text, FixableBy::Builder, false, null, null);
+    }
+
+    // RecordingBus.php is a file of the fixture's checkout, so the declaration check refutes the claim.
+    private function refutedByTheHead(string $id): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/Thing.php', 3, null, 'The file `RecordingBus.php` does not exist.', FixableBy::Builder, false, null, null, search_target: new SearchTarget(SearchTargetKind::File, 'RecordingBus.php'));
     }
 
     /**

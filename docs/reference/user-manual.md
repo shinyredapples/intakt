@@ -585,7 +585,7 @@ The title is the reviewer's short title, or, for a finding written without one, 
 
 The hub gets that and never the reviewer's raw answer, and the review page adds it to the reviewer's live text as a verdict line and one line per finding, or as the single note.
 
-The checks Intakt runs on a verdict it could read (a malformed tool call, a finding id reserved for failed reviews such as `reviewer-stopped`, an id that was not open, an id marked both resolved and repeated) come after that, so an answer they refuse still shows its verdict line and findings in the live log.
+The checks Intakt runs on a verdict it could read (a malformed tool call, a finding id reserved for failed reviews such as `reviewer-stopped`, an id never given for the change, an id marked both resolved and repeated) come after that, so an answer they refuse still shows its verdict line and findings in the live log.
 
 The reviewer is then asked once more (the second try's text replaces it, as below) or, on a second refused answer, fails, and the refused verdict never counts.
 
@@ -2204,7 +2204,7 @@ The Technical writer is given only the changed Markdown pages under `docs/` and 
 
 A finding of it whose requirement starts with `Proposal:` (the user guide's structure, the docs gate's limits) is always stored as a P3 that only you can fix. The Code reviewers' verdict step can only make it a follow-up or reject it, so it never sends a change back.
 
-A repeat of an open proposal is accepted with or without the `Proposal:` marker and keeps its owner routing (P3, only you can fix it), whatever any reviewer writes. A repeat that names a proposal for any other open finding is refused as unreadable.
+A repeat of a proposal, open or closed, is accepted with or without the `Proposal:` marker and keeps its owner routing (P3, only you can fix it), whatever any reviewer writes. A repeat that names a proposal for any other finding is refused as unreadable.
 
 ### Reviewer-for-loop mode
 
@@ -2214,11 +2214,22 @@ With a `watch` section, Intakt reviews every new head of the project's open pull
 
 Once a round is judged, or its verdict step has failed for good (after the worker's retries, for example because the verdict step's tier has no model), Intakt publishes its verdict on that exact head under its GitHub App. This is the whole contract with the loop:
 
-- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with a finding on the act list, for example because reviewers failed, or the Code reviewers' verdict step failed for good);
+- a commit status named `intakt/review` on the head: `success` when the panel approves, `failure` when it asks for changes with a finding to act on, when Intakt withdrew its review (see below) or when the head's CI run was [cancelled](#a-cancelled-head), `error` when Intakt could not review the head (no quorum and no reviewer asking for changes with an act-list finding, for example because reviewers failed or every finding was dropped, or the Code reviewers' verdict step failed for good);
 
   When no reviewer gave a verdict at all (every reviewer failed or was blocked), the `error` comes after one comment that says why: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, the line `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason, such as `- correctness reviewer blocked, <reason>`, in the words `intakt:review` prints.
 
-  The comment has no `json` block, so the loop reads no verdict from it, and a retry finds it and posts no second comment.
+  When the round has no verdict because every finding was [dropped](#sorting-findings-in-the-code-reviewers-verdict-step), the comment says that instead, also when another reviewer approved but the quorum was missed. Under the same heading it lists each dropped finding with its severity, place and text, and its reason below it:
+
+  ```text
+  Intakt dropped every finding the reviewers reported on this head, so this round has no verdict. The dropped findings, each with its reason:
+
+  - [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.
+    - Dropped: none of its 1 quoted code fragments is in the change
+  ```
+
+  When a reviewer also failed, its reason follows under `Reviewers without a verdict:`.
+
+  Neither comment has a `json` block, so the loop reads no verdict from it, and a retry finds it and posts no second comment.
 
   A verdict that was judged but not taken by GitHub (a refused comment or status, a worker that stopped, a restart) is posted again by itself. The round stores the time of its next attempt from the moment it opens, and every pass over an open pull request queues one retry once that time has come.
 
@@ -3215,7 +3226,7 @@ After 4 hours, or when you press Ctrl-C, stop it (`SIGTERM`) or close its termin
 
 The command has no time limit, and its drain never ends by itself: no build starts and nothing merges however long the command runs. The command's process group and every process that keeps the deploy's mark end before the drain ends; a process the command detaches with a cleared environment is not tracked.
 
-When Intakt cannot confirm that they ended, or the deploy itself is stopped while the command runs or killed at any time, the drain stays: check what still runs, then run `intakt:undrain`. A drain that stays for more than two hours shows on [Waiting on you](#the-dashboard).
+The command may restart the database server: Intakt opens a new connection to lift the drain. When that lift fails, when Intakt cannot confirm that the processes ended, or when the deploy itself is stopped while the command runs or killed at any time, the drain stays: check what still runs, then run `intakt:undrain`. A drain that stays for more than two hours shows on [Waiting on you](#the-dashboard).
 
 Until you run `intakt:undrain`, or replace that drain with one of your own, another deploy is refused with exit code 1, `An earlier deploy ended without lifting its drain, so its command may still run`, and nothing changes. A deploy killed while it still waited started no command, so the next deploy simply takes over from it.
 
@@ -3299,11 +3310,11 @@ A reviewer gave an answer Intakt cannot read as a verdict when it does one of th
 
 - It keeps asking for tools without answering (30 rounds of requests, however many files one round asks for).
 - It makes a malformed tool request (a missing argument, a path that is not text, or a tool that does not exist).
-- It answers with something that is not a verdict. That includes a verdict that names finding ids that were not open, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`.
+- It answers with something that is not a verdict. That includes a verdict that names finding ids never given for the change, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`.
 
 Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit. When the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict", then a colon and what was wrong.
 
-Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were not open, finding ids kept for failed reviews, a blank field or a line number below 1). For example: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
+Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were never given, finding ids kept for failed reviews, a blank field or a line number below 1). For an id never given, it says: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
 
 Text from the model's answer is never shown, because it could hold a key. When the exact problem would repeat that text, one of these fixed texts follows the colon instead:
 
@@ -3580,19 +3591,43 @@ A model without a price, for example one you add to a tier later, still gives `c
 
 ## Finding ids across review rounds
 
-Intakt keeps a list of the findings of a change across its review rounds. Each new finding gets an id (`F1`, `F2`, ... in the order they first appear), and a finding reported again under that id in a later round keeps it, so the same problem has the same id in every round. When several reviewers report the same existing id in one round, it stays one finding. A finding marked resolved is closed: later rounds are not shown it, cannot mark it as a repeat, and the same problem reported again gets a new id. From round two on, every reviewer of a round is shown the open findings as they were when the round started, with their ids (marked as untrusted text in the prompt); the Technical writer, which reads only the docs pages, is shown only the open findings on docs pages. A reviewer lists the ids it finds fixed as resolved, and marks a finding that is still there as a repeat under the same id; any other finding gets a new id. A verdict that resolves or repeats an id that was not open, marks the same id both resolved and repeat, or names a finding with an id Intakt keeps for its own failed reviews, cannot be read as a verdict, like any answer that is not a valid verdict: it is asked for once more and then fails the reviewer. The list is kept in the database for each change and updated once every reviewer of a round is in; when one reviewer finds a finding fixed and another reports it again in the same round, it stays open. From round two on, a new finding that is P1 or P2 is lowered to P3 before the reviewer's verdict is stored, so the panel's decision and the list both see P3, unless the reviewer marked it a regression (the change broke something that worked before) or named a requirement it breaks; a finding reported again under its id keeps the severity it was first stored with, and round one is never lowered. A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's. When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again. When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
+Intakt keeps a list of the findings of a change across its review rounds. Each new finding gets an id (`F1`, `F2`, ... in the order they first appear), and a finding reported again under that id in a later round keeps it, so the same problem has the same id in every round. When several reviewers report the same existing id in one round, it stays one finding.
+
+A finding marked resolved is closed: later rounds do not list it with the open findings, and the same problem reported as a new finding gets a new id. A reviewer may still name the closed id, for example because it missed the round in which another reviewer resolved it.
+
+Marking a closed id as a repeat opens that finding again under its id. Listing it as resolved changes nothing, and the rest of the verdict counts.
+
+From round two on, every reviewer of a round is shown the open findings as they were when the round started, with their ids (marked as untrusted text in the prompt). The Technical writer, which reads only the docs pages, is shown only the open findings on docs pages.
+
+A reviewer lists the ids it finds fixed as resolved, and marks a finding that is still there as a repeat under the same id; any other finding gets a new id.
+
+A verdict cannot be read, like any answer that is not a valid verdict, when it resolves or repeats an id never given for the change, marks one id both resolved and repeat, or names a finding with an id Intakt keeps for its own failed reviews. For the Technical writer, an id of a finding outside the docs pages counts as never given. Such an answer is asked for once more and then fails the reviewer.
+
+The list is kept in the database for each change and updated once every reviewer of a round is in; when one reviewer finds a finding fixed and another reports it again in the same round, it stays open.
+
+From round two on, a new finding that is P1 or P2 is lowered to P3 before the reviewer's verdict is stored, so the panel's decision and the list both see P3, unless the reviewer marked it a regression (the change broke something that worked before) or named a requirement it breaks. A finding reported again under its id keeps the severity it was first stored with, and round one is never lowered.
+
+A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's.
+
+When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again.
+
+In the same way, a finding that was closed when the round started can be named by all its reviewers, even when the other round opens it again between them.
+
+When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
 
 ### A re-review sees what changed
 
 The first time a reviewer reviews a change, it is shown the whole diff. On a later round, a reviewer that gave a verdict of its own on an earlier head of the change is shown only the delta from the newest such head to the head under review, without what a merge of main brought in and without what main gained that the branch has not merged.
 
-It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text).
+It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text). Each finding stands under the change's id and says whether it is `open now` or `closed now`.
+
+The reviewer is shown the whole diff, without the earlier verdict, when Intakt cannot tell the change's id and state of every finding in it. That happens, for example, with a round that never completed.
 
 A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head.
 
 The reviewer is shown the whole diff again when the earlier head is not part of the new history (a rebase or a rewrite), when merging main into the earlier head conflicts, when the delta is empty or not shorter than the whole diff, or when git cannot compute it. The same holds when the delta touches a generated, vendored or lock file: a `vendor/`, `node_modules/` or `generated/` folder, a `.lock`, `.min.js`, `.min.css` or `.generated.` file, `package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`.
 
-After the reviewer's own approval, a new P2 it reports on a line the delta does not add is stored as a P3 (an unchanged line next to an added one counts as not added), so only a P1 reopens code it already approved; a repeat of an open finding, and a finding that names no file and line, keep their severity.
+After the reviewer's own approval, a new P2 it reports on a line the delta does not add is stored as a P3 (an unchanged line next to an added one counts as not added), so only a P1 reopens code it already approved; a repeated finding, and a finding that names no file and line, keep their severity.
 
 Each reviewer's verdict, the findings of a round and this list are kept in the database as JSON with snake_case field names (such as `fixable_by` and `follow_ups`). Verdicts and findings stored by an earlier version of Intakt use the same fields and read back with the values they were stored with (except `fixable_by` `builder`, which reads back as `developer`, below), so updating Intakt needs no step to convert them.
 
@@ -3676,7 +3711,7 @@ A finding that says more is kept too: one that quotes an error or a diagnostic, 
 
 A reviewer whose findings are all refuted (or P3 findings the verdict step set aside) counts as approving; a quote drop never counts that way.
 
-The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call.
+The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call. When the dropped findings are why such a round has no verdict, its published comment [names them](#reviewer-for-loop-mode).
 
 Each dropped finding is recorded with the round in the ledger, in the round's `judge_done` event, with the reason it was dropped (such as "none of its 1 quoted code fragments is in the change"). `bin/console intakt:ledger:events` prints that event. The MCP tool `review_status` returns the dropped findings, with their reasons, under `dropped` once the round is judged (see [Connecting an agent through MCP](mcp.md)).
 

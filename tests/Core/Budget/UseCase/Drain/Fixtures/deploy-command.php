@@ -27,6 +27,26 @@ if ('fail' === $mode) {
     exit((int) ($arguments[2] ?? 1));
 }
 
+// Runs until the test writes the given file. It ends too once the test removed its folder, or after a minute, so a deploy the test killed leaves no command behind.
+if ('run-until-told' === $mode) {
+    echo "the command runs\n";
+    $word = $arguments[2];
+    $until = hrtime(true) + 60 * 1_000_000_000;
+
+    while (!is_file($word)) {
+        if (!is_dir(dirname($word)) || hrtime(true) >= $until) {
+            exit(3);
+        }
+
+        usleep(10_000);
+        clearstatcache();
+    }
+
+    echo "the command ends\n";
+
+    exit(0);
+}
+
 if ('leave-a-child' === $mode) {
     $child = proc_open(
         [PHP_BINARY, '-r', 'echo getmypid(), "\n"; sleep(600);'],
