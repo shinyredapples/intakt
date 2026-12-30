@@ -186,6 +186,8 @@ It covers the question on the first head, reworks, the one request once CI is gr
 
 It also covers answers on a head the branch moved past: a late approval by review and by comment, one withdrawn there by a dismissed review or a deleted comment, a late send-back, and a rework that changes one part of the dependency, which a late approval does not cover.
 
+An approval recorded before the push, which the rework already had, is withdrawn there in both ways too, for a dependency change and for a protected diff, while CI is red. The rework then waits again, without a second question.
+
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
 
 Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask reads differently, an ask an earlier release left half posted, another account's copy of one, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.

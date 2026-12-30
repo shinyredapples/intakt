@@ -273,8 +273,8 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     public static function lateApprovals(): iterable
     {
         $untrusted = '{"require": {"acme/tool": "^1.0"}}';
-        $review = static fn (RecordedOwnerDecisions $owner, string $head) => $owner->reviewed('APPROVED', '2026-11-25T10:08:00Z', ['commit_id' => $head]);
-        $comment = static fn (RecordedOwnerDecisions $owner, string $head) => $owner->commented(RecordedOwnerDecisions::OWNER, 'approve '.$head, '2026-11-25T10:08:00Z');
+        $review = self::reviewAt('2026-11-25T10:08:00Z', 'APPROVED');
+        $comment = self::approveCommentAt('2026-11-25T10:08:00Z');
 
         yield 'a dependency change, by review' => ['composer.json', $untrusted, $review];
         yield 'a dependency change, by comment' => ['composer.json', $untrusted, $comment];
@@ -309,17 +309,12 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
      */
     public static function withdrawalsOnEarlierHeads(): iterable
     {
-        $review = static fn (string $state): Closure => static function (RecordedOwnerDecisions $owner, string $head) use ($state): void {
-            $owner->reviews = [];
-            $owner->reviewed($state, '2026-11-25T10:24:00Z', ['commit_id' => $head]);
-        };
-        $comment = static fn (RecordedOwnerDecisions $owner, string $head) => $owner->commented(RecordedOwnerDecisions::OWNER, 'approve '.$head, '2026-11-25T10:24:00Z');
-        $deleted = static function (RecordedOwnerDecisions $owner): void { $owner->comments = []; };
+        $at = '2026-11-25T10:24:00Z';
 
-        yield 'the review of the asked head dismissed' => ['first', $review('APPROVED'), $review('DISMISSED')];
-        yield 'the comment on the asked head deleted' => ['first', $comment, $deleted];
-        yield 'the review of a rework dismissed' => ['rework', $review('APPROVED'), $review('DISMISSED')];
-        yield 'the comment on a rework deleted' => ['rework', $comment, $deleted];
+        yield 'the review of the asked head dismissed' => ['first', self::reviewAt($at, 'APPROVED'), self::reviewAt($at, 'DISMISSED')];
+        yield 'the comment on the asked head deleted' => ['first', self::approveCommentAt($at), self::deletedComments()];
+        yield 'the review of a rework dismissed' => ['rework', self::reviewAt($at, 'APPROVED'), self::reviewAt($at, 'DISMISSED')];
+        yield 'the comment on a rework deleted' => ['rework', self::approveCommentAt($at), self::deletedComments()];
     }
 
     /**
@@ -351,6 +346,56 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         self::assertSame([ProtectedAskState::Open, ProtectedAskState::Approved, ProtectedAskState::Open, ProtectedAskState::Open], $answers);
         self::assertSame([1, ['owner_asked first', 'owner_approved_head '.$on, 'owner_approvals_voided '.$on]], [$this->shown()[0], $this->ownerLines($heads)]);
+    }
+
+    /**
+     * @return iterable<string, array{array{string, string}, Closure(RecordedOwnerDecisions, string): void, Closure(RecordedOwnerDecisions, string): void}>
+     */
+    public static function withdrawalsOfACarriedApproval(): iterable
+    {
+        $at = '2026-11-25T10:04:00Z';
+        $dependency = ['composer.json', '{"require": {"acme/tool": "^1.0"}}'];
+        $protected = ['bin/check', "changed\n"];
+
+        yield 'a dependency change, the review dismissed' => [$dependency, self::reviewAt($at, 'APPROVED'), self::reviewAt($at, 'DISMISSED')];
+        yield 'a dependency change, the comment deleted' => [$dependency, self::approveCommentAt($at), self::deletedComments()];
+        yield 'a protected diff, the review dismissed' => [$protected, self::reviewAt($at, 'APPROVED'), self::reviewAt($at, 'DISMISSED')];
+        yield 'a protected diff, the comment deleted' => [$protected, self::approveCommentAt($at), self::deletedComments()];
+    }
+
+    // Recorded while its head was still the listed one, because the ledger then holds an approval no pass reads again unless it looks back at that head.
+    /**
+     * @param array{string, string}                         $change
+     * @param Closure(RecordedOwnerDecisions, string): void $approve
+     * @param Closure(RecordedOwnerDecisions, string): void $withdraw
+     */
+    #[DataProvider('withdrawalsOfACarriedApproval')]
+    public function testAnApprovalCarriedToAReworkEndsWhenItIsWithdrawnOnItsOwnHead(array $change, Closure $approve, Closure $withdraw): void
+    {
+        $this->openPullOf(...$change);
+        $this->pull->ciConclusion = 'failure';
+        $this->passAt('+0 minutes');
+        $heads = ['first' => $this->head];
+        $approve($this->pull->owner, $heads['first']);
+        $this->passAt('+10 minutes');
+        $answers = ['approved' => $this->answerAtTheHead()];
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        $heads['rework'] = $this->head;
+        $answers['rework'] = $this->answerAtTheHead();
+        $withdraw($this->pull->owner, $heads['first']);
+        $this->passAt('+30 minutes');
+        $answers['withdrawn'] = $this->answerAtTheHead();
+        $this->passAt('+7 days');
+        $answers['a week later'] = $this->answerAtTheHead();
+
+        self::assertSame([
+            'approved' => ProtectedAskState::Approved,
+            'rework' => ProtectedAskState::Approved,
+            'withdrawn' => ProtectedAskState::Open,
+            'a week later' => ProtectedAskState::Open,
+        ], $answers);
+        self::assertSame([1, ['owner_asked first', 'owner_approved_head first', 'owner_approvals_voided first']], [$this->shown()[0], $this->ownerLines($heads)]);
     }
 
     public function testALateSendBackOfAnEarlierHeadEndsItsApprovalAndLeavesTheLaterHeadWaiting(): void
@@ -633,6 +678,34 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $lines = $this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided);
 
         return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.array_search(PayloadFields::of($line)->text('head'), $heads, true), iterator_to_array($lines, false));
+    }
+
+    // In place of the review before it, because GitHub keeps a dismissed review and only changes its state.
+    /**
+     * @return Closure(RecordedOwnerDecisions, string): void
+     */
+    private static function reviewAt(string $at, string $state): Closure
+    {
+        return static function (RecordedOwnerDecisions $owner, string $head) use ($at, $state): void {
+            $owner->reviews = [];
+            $owner->reviewed($state, $at, ['commit_id' => $head]);
+        };
+    }
+
+    /**
+     * @return Closure(RecordedOwnerDecisions, string): void
+     */
+    private static function approveCommentAt(string $at): Closure
+    {
+        return static fn (RecordedOwnerDecisions $owner, string $head) => $owner->commented(RecordedOwnerDecisions::OWNER, 'approve '.$head, $at);
+    }
+
+    /**
+     * @return Closure(RecordedOwnerDecisions, string): void
+     */
+    private static function deletedComments(): Closure
+    {
+        return static function (RecordedOwnerDecisions $owner): void { $owner->comments = []; };
     }
 
     private static function lockFrom(string $artifact, string $source = 'https://example.invalid/tool.git'): string
