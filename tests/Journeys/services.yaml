@@ -1,3 +1,7 @@
+imports:
+    # The scripted forge and the local git remote of the task journey; it registers nothing in a container built without INTAKT_JOURNEY_FORGE.
+    - { resource: 'task-forge.php' }
+
 parameters:
     # Empty unless a journey arms a script directory for the process it starts, so every other test-environment process keeps JourneyVendor's answers and the real HTTP client.
     env(INTAKT_JOURNEY_SCRIPTS): ''
