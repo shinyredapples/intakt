@@ -601,6 +601,8 @@ Example: the head `d21035a879` of #5347 changes 61 files against its merge base 
 
 `DecideRoundHandler` checks each reported finding but a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)) with `Domain\QuotesInChange::reasonToDrop()` before the `VerdictStepRequest` is built, and passes only the findings it keeps to the verdict step and to `DecidedFindings::of()`. So a dropped finding is neither decided on, nor on the act list, nor among the `findings` of `judge_done`, and `OnePerPlace` never merges a real finding under it.
 
+One P3 is not dropped by it: one that quotes the head's version of an untouched file it names ([P3 findings about an unchanged line](#p3-findings-about-an-unchanged-line)).
+
 The change it checks against is `Infrastructure\ChangeText::of()`, reached through `DecidedRounds::changeOf()`: the round's diff and the content of each file `DiffPaths` names in it, read under the round's checkout through `Contract\Checkout`. A file gone from the checkout or a path outside it is skipped, and a checkout that is gone leaves the diff alone.
 
 The checked quotes are the inline backtick quotes of `Finding::$text` (single or double backticks; a quote may wrap onto the next line but never runs across a blank line) after fenced blocks are removed. A quote that is a path (holding a slash) or a file name (`name.ext`), a number, or one with no name in it is left out.
