@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MonotonicClock;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 // Stops the deploy's group, every process that left the group but stayed in the deploy's session, and every one that left the session with the deploy's marker. A zombie (see DeployProcessStatus::isZombie()) counts as gone because it holds no memory and runs nothing; only its parent has not reaped it.
 final readonly class DeployGroupCleanup
@@ -23,6 +24,8 @@ final readonly class DeployGroupCleanup
      * @param Closure(int, int): int $signal
      */
     public function __construct(
+        // Named for the container too, because it would otherwise pass the wall clock, and one set back would lengthen the wait.
+        #[Autowire(service: MonotonicClock::class)]
         private ClockInterface $clock = new MonotonicClock(),
         string $processTable = '/proc',
         // Sends a signal as kill(2) does and returns 0 or the error number of its failure, so a test can stand in for a refused kill.

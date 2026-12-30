@@ -13,11 +13,15 @@ use Symfony\Component\Clock\ClockInterface;
 // Every owner control carries an expiry (docs/design/05-architecture/13-dashboard.md#controls), so pause and drain read their end by one rule.
 final readonly class OwnerHoldEnd
 {
-    private const int LAST_YEAR = 9999;
-
     public function __construct(
         private ClockInterface $clock,
     ) {
+    }
+
+    // The databases store and compare an end as text with a four-digit year, so a later one would sort before today and the hold would never hold. A hold with this end never ends by itself.
+    public static function last(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('9999-12-31T23:59:59Z');
     }
 
     public function read(SharedHold $hold, string $until): DateTimeImmutable
@@ -44,9 +48,8 @@ final readonly class OwnerHoldEnd
             throw new OwnerHoldEndRefused(sprintf('The %s would end at %s UTC, which is not ahead of now; nothing was placed.', $hold->value, $end->format('Y-m-d H:i:s')));
         }
 
-        // The databases store and compare the end as text with a four-digit year, so a later year would sort before today and the hold would never hold.
-        if ((int) $end->format('Y') > self::LAST_YEAR) {
-            throw new OwnerHoldEndRefused(sprintf('The %s would end at %s UTC, after the year %d, the last one Intakt can store; nothing was placed.', $hold->value, $end->format('Y-m-d H:i:s'), self::LAST_YEAR));
+        if ($end > self::last()) {
+            throw new OwnerHoldEndRefused(sprintf('The %s would end at %s UTC, after the year %s, the last one Intakt can store; nothing was placed.', $hold->value, $end->format('Y-m-d H:i:s'), self::last()->format('Y')));
         }
 
         return $end;

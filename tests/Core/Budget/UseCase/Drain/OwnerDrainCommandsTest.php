@@ -25,7 +25,11 @@ use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
+use Intakt\Core\Budget\UseCase\Drain\DeployGroupCleanup;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
+use Intakt\Core\Budget\UseCase\Drain\DrainedDeploy;
+use Intakt\Core\Budget\UseCase\Drain\DrainInput;
+use Intakt\Core\Budget\UseCase\Drain\DrainInputRefused;
 use Intakt\Core\Budget\UseCase\Pause\PauseCommand;
 use Intakt\Core\Budget\UseCase\Resume\ResumeCommand;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
@@ -41,15 +45,21 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[Group('persistence')]
 #[CoversClass(DrainCommand::class)]
+#[CoversClass(DrainInput::class)]
+#[CoversClass(DrainInputRefused::class)]
 #[CoversClass(UndrainCommand::class)]
 #[CoversClass(OwnerHoldEnd::class)]
 #[CoversClass(OwnerHoldEndRefused::class)]
+#[UsesClass(DrainedDeploy::class)]
+#[UsesClass(DeployGroupCleanup::class)]
 #[UsesClass(PauseCommand::class)]
 #[UsesClass(ResumeCommand::class)]
 #[UsesClass(OwnerHolds::class)]
@@ -156,6 +166,70 @@ final class OwnerDrainCommandsTest extends KernelTestCase
 
         self::assertSame([Command::FAILURE, StartDecision::Start], [$drain->getStatusCode(), $this->decide()]);
         self::assertStringContainsString('UTC', $drain->getDisplay());
+    }
+
+    /**
+     * @param list<string> $words
+     */
+    #[TestWith([['--wait', 'true'], 'after "--"'], 'a deploy without the separator')]
+    #[TestWith([['--wait', '+2 hours'], 'after "--"'], 'an end word without the separator')]
+    #[TestWith([['--wait'], 'after "--"'], 'a deploy without anything')]
+    #[TestWith([['--wait', '--'], 'no command follows'], 'a separator without a command')]
+    #[TestWith([['--wait', '--', ''], 'no command follows'], 'an empty command name')]
+    #[TestWith([['--wait', '--', '', 'true'], 'no command follows'], 'an empty command name before other words')]
+    #[TestWith([['+2 hours', '--wait', '--', 'true'], '--wait takes no end'], 'an end before the separator')]
+    #[TestWith([['+2 hours', '--', 'true'], 'a drain takes only its end'], 'a command without --wait')]
+    #[TestWith([['+2', 'hours'], 'a drain takes only its end'], 'an end without quotes')]
+    #[TestWith([[], 'give the end of the drain'], 'nothing at all')]
+    public function testTheDrainCommandRefusesWordsItCannotTellApartAndDrainsNothing(array $words, string $reason): void
+    {
+        $kernel = self::$kernel;
+        self::assertNotNull($kernel);
+        $output = new BufferedOutput();
+
+        $exit = new Application($kernel)->find('intakt:drain')->run(new ArgvInput(['bin/console', 'intakt:drain', ...$words]), $output);
+
+        self::assertSame([Command::FAILURE, StartDecision::Start], [$exit, $this->decide()]);
+        self::assertStringContainsString($reason, preg_replace('/\s+/', ' ', $output->fetch()) ?? '');
+    }
+
+    // Through the whole console, because it reads options too, and with -v, because the suite silences it; only the process table is a stand-in, an empty one, so the machine's other processes cannot decide the end.
+    public function testADeployRunsTheCommandAfterTheSeparatorWithItsWordsAsTypedAndLiftsItsDrain(): void
+    {
+        $kernel = self::$kernel;
+        self::assertNotNull($kernel);
+        $files = new Filesystem();
+        $table = sys_get_temp_dir().'/intakt-empty-process-table-'.bin2hex(random_bytes(6));
+        $files->mkdir($table);
+        self::getContainer()->set('test.intakt.deploy_group_cleanup', new DeployGroupCleanup(processTable: $table));
+        $mark = self::getContainer()->getParameter('kernel.share_dir').'/deploy/review-admission-closed';
+        $console = new Application($kernel);
+        $console->setAutoExit(false);
+        $output = new BufferedOutput();
+
+        try {
+            $exit = $console->run(new ArgvInput(['bin/console', 'intakt:drain', '-v', '--wait', '--', 'sh', '-c', 'cat "$0"; printf "[%s]" "$@"', $mark, '--wait', '--help', '--', '', 'two words']), $output);
+        } finally {
+            $files->remove($table);
+        }
+
+        $printed = $output->fetch();
+        self::assertSame(Command::SUCCESS, $exit, $printed);
+        self::assertStringContainsString('"closed":true}[--wait][--help][--][][two words]', $printed);
+        self::assertStringContainsString('the deploy\'s drain is lifted', $printed);
+        self::assertSame(StartDecision::Start, $this->decide());
+        self::assertFileDoesNotExist($mark);
+    }
+
+    public function testAnEmptyCommandNameLeavesTheOwnersDrainInPlace(): void
+    {
+        $this->console('intakt:drain', ['until' => '2999-01-02T08:00Z'])->assertCommandIsSuccessful();
+        $kernel = self::$kernel;
+        self::assertNotNull($kernel);
+
+        $exit = new Application($kernel)->find('intakt:drain')->run(new ArgvInput(['bin/console', 'intakt:drain', '--wait', '--', '']), new BufferedOutput());
+
+        self::assertSame([Command::FAILURE, StartDecision::Draining], [$exit, $this->decide()]);
     }
 
     public function testTheUndrainCommandSucceedsWhenNoDrainIsInEffect(): void

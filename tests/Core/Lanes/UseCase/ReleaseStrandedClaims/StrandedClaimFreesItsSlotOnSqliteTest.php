@@ -50,6 +50,7 @@ use Intakt\Tests\Core\Build\UseCase\BuildTask\ScriptedBuildTask;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightChecks;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
 use Intakt\Tests\Core\Platform\DoctrineAsyncQueue;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -208,7 +209,7 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
         $repositories = self::createStub(ConfiguredRepositories::class);
         $repositories->method('nameOf')->willReturn('acme/alpha');
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), $this->standings(), $this->finished(), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($this->bus()));
+        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), $this->standings(), $this->finished(), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($this->bus()), new DeployAdmission());
     }
 
     private function fill(FillBuildSlot $fill, MessageBusInterface $bus): void

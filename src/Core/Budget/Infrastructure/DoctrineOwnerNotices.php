@@ -17,6 +17,7 @@ use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Budget\Contract\OwnerNoticesOfTheDay;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OutageNoticeRecord;
+use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Domain\OwnerHoldRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
 use Intakt\Core\Budget\Domain\WindowReadingRecord;
@@ -153,7 +154,9 @@ final readonly class DoctrineOwnerNotices implements OwnerNotices
         // The stored start keeps whole seconds, so the clock is cut to them too; otherwise a drain would count as older than two hours up to a second early.
         $nowToTheSecond = $now->setTime((int) $now->format('G'), (int) $now->format('i'), (int) $now->format('s'));
 
-        return $noticedAt < $nowToTheSecond ? new DrainNotice($placedAt, $this->momentOf($row['until']), $noticedAt) : null;
+        $until = $this->momentOf($row['until']);
+
+        return $noticedAt < $nowToTheSecond ? new DrainNotice($placedAt, $until < OwnerHoldEnd::last() ? $until : null, $noticedAt) : null;
     }
 
     /**
