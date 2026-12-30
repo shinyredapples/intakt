@@ -32,6 +32,7 @@ final readonly class OwnerAskText
     private const string UNCLASSED = 'A code reviewer (%s) gave no valid class for the protected part of this head, which counts as loosening.';
     private const string DISAGREES = 'The security review of this head does not agree that the change keeps or tightens the rules.';
     private const string REASON = 'Their reason, quoted:';
+    private const string REASON_TOO_LONG = 'Their reason is too long to quote here, so it is left out.';
     private const string THIS_HEAD = 'This is about this head alone: what was said of it carries to no later head. Approve it with an approving review or a comment `approve` followed by its full commit id.';
     private const int REASON_BYTES = 2000;
     // Bytes per part of the ask, below GitHub's 65536 characters per comment with room for the marker, because a part past the limit is refused and a byte is never fewer characters.
@@ -126,7 +127,6 @@ final readonly class OwnerAskText
         ];
     }
 
-    // The judge's reason as code on one line and cut, because it is the model's own text and must neither mention anyone, link anywhere or forge a line of the request, nor push it past the comment limit.
     /**
      * @return list<string>
      */
@@ -137,10 +137,24 @@ final readonly class OwnerAskText
             VerdictNeed::MissingClass => sprintf(self::UNCLASSED, $this->spelled((string) $verdict->role)),
             VerdictNeed::SecurityDisagreement => self::DISAGREES,
         };
-        // Redacted before it is cut, because a cut secret no longer has the shape that gives it away.
-        $reason = null === $verdict->reason || '' === trim($verdict->reason) ? [] : [self::REASON, '> '.$this->spelled(mb_strcut($this->redactor->redact($verdict->reason), 0, self::REASON_BYTES, 'UTF-8'))];
 
-        return [$concern, ...$reason, '', self::THIS_HEAD];
+        return [$concern, ...$this->reasonLinesOf((string) $verdict->reason), '', self::THIS_HEAD];
+    }
+
+    // The judge's reason as code on one line, because it is the model's own text and must neither mention anyone, link anywhere nor forge a line of the request. Whole or not at all, because the forge scans only what is posted, and a secret without its end no longer has the shape that gives it away.
+    /**
+     * @return list<string>
+     */
+    private function reasonLinesOf(string $reason): array
+    {
+        // Line breaks and control bytes as a space, never spelled out as in a file name, because a letter next to a secret hides it from the scan too.
+        $line = trim((string) preg_replace('/[\x00-\x20\x7F]+/', ' ', $this->redactor->redact($reason)));
+
+        return match (true) {
+            '' === $line => [],
+            strlen($line) > self::REASON_BYTES => [self::REASON_TOO_LONG],
+            default => [self::REASON, '> <code>'.$this->asEntities($line).'</code>'],
+        };
     }
 
     // The whole reason, because the owner approves by it. It never holds a failed lookup's or git's own message: a head with one shows no decision.
@@ -198,11 +212,15 @@ final readonly class OwnerAskText
         return '<code>'.$this->escaped($name).'</code>';
     }
 
-    // Control bytes and backslashes spelled out first, so a newline in a name stays on its line; invalid UTF-8 replaced, because git allows any bytes in a file name and the forge takes only text.
+    // Control bytes and backslashes spelled out first, so a newline in a name stays on its line.
     private function escaped(string $text): string
     {
-        $spelled = mb_scrub(addcslashes($text, "\0..\37\177\\"), 'UTF-8');
+        return $this->asEntities(addcslashes($text, "\0..\37\177\\"));
+    }
 
-        return (string) preg_replace_callback(self::MARKUP, static fn (array $match): string => '&#'.ord($match[0]).';', $spelled);
+    // Invalid UTF-8 replaced, because git allows any bytes in a file name and the forge takes only text.
+    private function asEntities(string $text): string
+    {
+        return (string) preg_replace_callback(self::MARKUP, static fn (array $match): string => '&#'.ord($match[0]).';', mb_scrub($text, 'UTF-8'));
     }
 }

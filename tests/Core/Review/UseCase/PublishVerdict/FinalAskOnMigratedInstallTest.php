@@ -1012,33 +1012,57 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([0, 1], [$before, count($this->verdictRequests())]);
     }
 
-    // A secret the redaction does not know and gitleaks does, built from two halves, because a token written out in a test is one the secret scan refuses.
-    public function testAReasonTheSecretScanRefusesIsLeftOutOfTheRequest(): void
+    // A secret the redaction does not know and gitleaks does.
+    #[DataProvider('reasonsWithASecret')]
+    public function testAReasonTheSecretScanRefusesIsLeftOutOfTheRequest(string $reason, string $token): void
     {
-        $token = 'shpat_'.str_repeat('a1b2c3d4', 4);
-        $this->openPullOf('bin/check');
-        $this->pull->ciConclusion = null;
-        $this->passAt('+0 minutes');
-        [, $reviewers] = $this->started();
-
-        $this->arrives($reviewers[0], new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens, 'It prints '.$token.' now.')));
+        $request = $this->requestAfterTheReason($reason);
 
         self::assertSame($token, new Redaction()->redact($token));
         self::assertCount(1, $this->verdictRequests());
-        self::assertStringContainsString('classed the protected part of this head as loosening', $this->lastAsk());
-        self::assertStringNotContainsString('Their reason', $this->lastAsk());
+        self::assertStringContainsString('classed the protected part of this head as loosening', $request);
+        self::assertStringNotContainsString('Their reason', $request);
+    }
+
+    // Built from two halves, because a token written out in a test is one the secret scan refuses.
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function reasonsWithASecret(): iterable
+    {
+        $token = 'shpat_'.str_repeat('a1b2c3d4', 4);
+        $bounded = 'npm_'.str_repeat('a1B2c3D4e', 4);
+
+        yield 'inside a sentence' => ['It prints '.$token.' now.', $token];
+        yield 'after a line break' => ["It prints\n".$bounded.' now.', $bounded];
+        yield 'after a control byte' => ["It prints\0".$bounded.' now.', $bounded];
+        yield 'before a line break written out' => ['It prints "'.$bounded.'\n" now.', $bounded];
+    }
+
+    // The scan sees only what is posted, and a token without its end no longer has the shape it knows.
+    public function testAReasonTooLongToQuoteIsLeftOutSoNoSecretIsPostedWithoutItsEnd(): void
+    {
+        $token = 'shpat_'.str_repeat('a1b2c3d4', 4);
+
+        $request = $this->requestAfterTheReason(str_pad('', 2001 - strlen($token), 'It is so. ').$token);
+
+        self::assertCount(1, $this->verdictRequests());
+        self::assertStringContainsString("\nTheir reason is too long to quote here, so it is left out.\n", $request);
+        self::assertStringNotContainsString('shpat', html_entity_decode($request, ENT_QUOTES | ENT_HTML5));
+    }
+
+    public function testAReasonAtTheLimitIsQuotedWhole(): void
+    {
+        $reason = str_pad('', 1998, 'It is so. ').'é';
+
+        self::assertStringContainsString("\n> <code>".$reason."</code>\n", $this->requestAfterTheReason($reason));
     }
 
     public function testAMentionAndALinkInAReasonAreShownAsCode(): void
     {
-        $this->openPullOf('bin/check');
-        $this->pull->ciConclusion = null;
-        $this->passAt('+0 minutes');
-        [, $reviewers] = $this->started();
+        $request = $this->requestAfterTheReason("Ask @someone</code>\nat https://example.invalid/x");
 
-        $this->arrives($reviewers[0], new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens, "Ask @someone</code>\nat https://example.invalid/x")));
-
-        self::assertStringContainsString("\n> <code>Ask @someone&#60;/code&#62;&#92;nat https://example.invalid/x</code>\n", $this->lastAsk());
+        self::assertStringContainsString("\n> <code>Ask @someone&#60;/code&#62; at https://example.invalid/x</code>\n", $request);
     }
 
     // Built from two halves, because a token written out in a test is one the secret scan refuses.
@@ -1225,6 +1249,17 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->head = $this->scenario->commitOn('intakt/task', $path, $content);
         $this->scenario->fetchIntoTheMirror('intakt/task');
         $this->pull->pushed($this->head);
+    }
+
+    private function requestAfterTheReason(string $reason): string
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+        $this->arrives($reviewers[0], new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens, $reason)));
+
+        return $this->lastAsk();
     }
 
     private function lastAsk(): string

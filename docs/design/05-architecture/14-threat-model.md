@@ -669,4 +669,4 @@ A steered build or check job can harm an external dependency within its credenti
 
 ## The class of the protected part
 
-A reviewer's `protected` class only ever adds a request to the owner: no class approves or lands anything. Its `protected_reason` is untrusted text. The request quotes it on one line, redacted, cut to 2000 bytes and as code with its markup escaped, so it holds no working mention or link. A reason the forge's secret scan refuses is left out, and the ledger never keeps one.
+A reviewer's `protected` class only ever adds a request to the owner: no class approves or lands anything. Its `protected_reason` is untrusted text. The request quotes it on one line, redacted and as code with its markup escaped, so it holds no working mention or link. It is never cut: the forge scans what is posted, and a secret without its end can pass that scan. So a reason over 2000 bytes, or one the secret scan refuses, is left out, and the ledger never keeps one.
