@@ -59,13 +59,13 @@ Start with the P1 cards.
 
 ## Why every finding quotes the code
 
-Reviewers sometimes report code that does not exist. A finding is dropped when the change holds none of the names it quotes between backticks.
+Reviewers sometimes report nonexistent code. A finding is dropped when the change holds none of the names it quotes between backticks.
 
-A P3 may also quote the file it names. In a file your change does not touch, the owl keeps it only when your change makes that line wrong; an old defect there becomes a follow-up and never blocks you.
+A P3 may also quote the file it names. In a file your change does not touch, the owl keeps it only when your change breaks that line; an old defect there becomes a follow-up and never blocks you.
 
-A dropped finding shows apart, marked **Quote not found in the code**. Its **Quoted code** shows what it quoted and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
+A dropped finding shows apart, marked **Quote not found in the code**. Its **Quoted code** shows its quotes and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
 
-A finding that only says a PHP name, a file or a test is missing skips that check: if the head surely holds it, the card reads **Refuted by the head's code** and it no longer counts.
+A finding that only says a PHP name, file or test is missing skips that check: if the head surely holds it, the card reads **Refuted by the head's code** and it stops counting.
 
 ## What the owl may drop, and what it may not
 

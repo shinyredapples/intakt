@@ -688,7 +688,11 @@ So a deferred one is a follow-up, off the act list, and its reviewer's `changes`
 
 A P3 in a file the change touches never carries the marker: the change text holds each touched file whole, so the quote check keeps it, and the ordinary P3 rules judge it, where a small local edit is `act`. A P1 or P2 that quotes only code outside the change is dropped as before.
 
-Tests: `DecideRoundTest` (both reviewers raise it and it is acted on; deferred, both votes count as approval; marked although the change holds one of its names; no marker in a touched file, for a quote only the change holds, without a sure quote or with a `search_target`; dropped when the quote is in no file, only in another file, outside the checkout or behind a link, and when the checkout is gone; a P1 and a P2 still dropped) and `VerdictStepAgentTest` (the marker and the rule in the prompt).
+Tests, with the marker and the rule in the prompt in `VerdictStepAgentTest` and the rest in `DecideRoundTest`:
+
+- Marked: both reviewers raise it and it is acted on; deferred, both votes count as approval; the change holds one of its names.
+- Kept without the marker: in a touched file, for a quote only the change holds, without a sure quote, with a `search_target`.
+- Dropped: the quote is in no file, only in another file, outside the checkout or behind a link; the checkout is gone; a P1 and a P2.
 
 ## Declaration check
 

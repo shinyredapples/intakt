@@ -314,7 +314,9 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
   For a round the watcher starts, the task opens with the pull request's title and description (a description too long for the reviewers' ceiling is split around the instruction, and the verdict step reads it all) only when its author is trusted (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
-  A P3 finding that plain code marks as about an unchanged line, because it quotes code of a file the change does not touch, is act only when the change makes that line wrong, else defer. The marker is one fixed word pair on the finding's first line inside the fence, set from the files of the diff and the head's version of the file the finding names, and never from the reviewer's answer. A finding's text that imitates it can at most turn a P3 into a follow-up.
+  A P3 finding that plain code marks as about an unchanged line, because it quotes code of a file the change does not touch, is act only when the change makes that line wrong, else defer.
+
+  The marker is one fixed word pair on the finding's first line inside the fence. Plain code sets it by comparing the file and the quotes of the finding with the diff and the head, so a reviewer cannot just claim it. A finding's text that imitates it can at most turn a P3 into a follow-up.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
 
