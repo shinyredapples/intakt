@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Domain;
 
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUp;
 use Intakt\Core\Review\Contract\Mark;
@@ -373,6 +375,42 @@ final class CountedVoteTest extends TestCase
         $judged = DecidedFindings::of(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Act)]), $reported);
 
         return [$first, $second, new CountedVote($reported, [], $judged)];
+    }
+
+    public function testADeferredOrRejectedP2AboutAnUnchangedLineApprovesAProvenVerdict(): void
+    {
+        $findings = [$this->finding('F1', Severity::P2, 'Old defect.'), $this->finding('F2', Severity::P1, 'Wrong claim.')];
+        $vote = new CountedVote($findings, [], $this->judgedUnchanged($findings, ['F1' => Mark::Defer, 'F2' => Mark::Reject]));
+
+        self::assertSame(Decision::Approve, $vote->of($this->changes(...$findings)->provedBy(ApprovalProof::CheckoutRead)));
+    }
+
+    public function testADeferredP2AboutAnUnchangedLineBlocksAVerdictWithoutAReadProof(): void
+    {
+        $findings = [$this->finding('F1', Severity::P2, 'Old defect.')];
+        $vote = new CountedVote($findings, [], $this->judgedUnchanged($findings, ['F1' => Mark::Defer]));
+
+        self::assertSame(Decision::Blocked, $vote->of($this->changes(...$findings)));
+    }
+
+    public function testAnActedOnFindingBesideADeferredUnchangedOneStillAsksForChanges(): void
+    {
+        $findings = [$this->finding('F1', Severity::P2, 'Old defect.'), $this->finding('F2', Severity::P2, 'New defect.')];
+        $vote = new CountedVote($findings, [], $this->judgedUnchanged($findings, ['F1' => Mark::Defer, 'F2' => Mark::Act]));
+
+        self::assertSame(Decision::Changes, $vote->of($this->changes(...$findings)->provedBy(ApprovalProof::CheckoutRead)));
+    }
+
+    /**
+     * @param list<Finding>       $findings
+     * @param array<string, Mark> $marks
+     */
+    private function judgedUnchanged(array $findings, array $marks): DecidedFindings
+    {
+        $judgement = new VerdictStepCall(array_map(static fn (string $id, Mark $mark): DecidedFinding => new DecidedFinding($id, $mark), array_keys($marks), $marks))
+            ->withUnchangedLines(new FindingIds(...array_column($findings, 'id')));
+
+        return DecidedFindings::of($judgement, $findings);
     }
 
     private function finding(string $id, Severity $severity, string $text): Finding

@@ -87,8 +87,8 @@ final readonly class ReviewerAgent implements Reviewer
 
         $checked = $this->ids->checkedAgainst($request->brief, $counted);
 
-        // Kept as the reviewer's changes, but marked, so a dissent on cut text never converges.
-        return $checked->mayConverge() && $cut ? $checked->withInputCut() : $checked;
+        // Kept as the reviewer's changes, but marked, so a dissent on cut text never counts as approval.
+        return $checked->needsReadProof() && $cut ? $checked->withInputCut() : $checked;
     }
 
     // Told that a cut diff can be approved only when plain code can prove the reads that lift the refusal, because the others are refused whatever they read.

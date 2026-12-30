@@ -12,12 +12,12 @@ use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
-use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
@@ -30,6 +30,7 @@ use Intakt\Core\Review\Domain\ReviewersAgree;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\DeclarationSearch;
 use Intakt\Core\Review\Infrastructure\SoughtName;
+use Intakt\Core\Review\Infrastructure\UntouchedFileQuotes;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -48,6 +49,7 @@ final readonly class DecideRoundHandler
         private EventDispatcherInterface $events,
         private Redactor $redactor,
         private RejectedFindings $rejected,
+        private UntouchedFileQuotes $untouched,
     ) {
     }
 
@@ -62,7 +64,8 @@ final readonly class DecideRoundHandler
         $reported = $this->rounds->findingsOf($round);
         $moved = [] === $reported ? [] : $this->rounds->movedClaimIdsOf($round, $reported);
         [$findings, $dropped, $unchanged] = $this->sortedBeforeTheVerdictStep($round, $reported, $moved);
-        $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($moved, $this->judgementOf($round, $findings, $unchanged)), $findings, $this->rounds->hunksOf($round));
+        $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($moved, $this->judgementOf($round, $findings, $unchanged)), $findings, $this->rounds->hunksOf($round))
+            ->withUnchangedLines(new FindingIds(...array_map(static fn (Finding $finding): string => $finding->id, $unchanged)));
         $judged = DecidedFindings::of($judgement, $findings, $dropped);
         // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
         if ($this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged))) {
@@ -70,7 +73,7 @@ final readonly class DecideRoundHandler
         }
     }
 
-    // Before the judge and the act list, so a finding quoting code that neither the change nor, for a P3, the file it names holds, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name, file or test skips the quote check, because its quote is the target it says is absent. The third list names the kept findings about an unchanged line of a file the change does not touch, because the verdict step judges them by a rule of their own.
+    // Before the judge and the act list, so a finding quoting code that neither the change nor the file it names holds, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name, file or test skips the quote check, because its quote is the target it says is absent. The third list names the kept findings about an unchanged line of a file the change does not touch, because the verdict step judges them by a rule of their own.
     /**
      * @param list<Finding> $findings
      * @param list<string>  $moved
@@ -91,7 +94,7 @@ final readonly class DecideRoundHandler
         };
         $kept = [];
         $dropped = [];
-        $unchanged = array_values(array_filter($findings, fn (Finding $finding): bool => !in_array($finding->id, $moved, true) && $this->quotesAnUntouchedFile($round, $finding)));
+        $unchanged = array_values(array_filter($findings, fn (Finding $finding): bool => !in_array($finding->id, $moved, true) && $this->untouched->holds($finding, $round)));
 
         foreach ($findings as $finding) {
             $drop = match (true) {
@@ -109,20 +112,6 @@ final readonly class DecideRoundHandler
         }
 
         return [$kept, $dropped, $unchanged];
-    }
-
-    // Only a P3, because a P1 or P2 stays on the act list whatever the verdict step marks it, so an old defect would block the change. Only the file the finding names, because a name found anywhere in the head would keep almost any invented quote. Never asked of the change, because one common name the change shares with the quote would hide that the line is unchanged. Not for a touched file, because a local edit there is act (docs/design/05-architecture/07-reviews.md).
-    private function quotesAnUntouchedFile(ReviewRound $round, Finding $finding): bool
-    {
-        $quotes = new QuotesInChange();
-
-        if (Severity::P3 !== $finding->severity || $finding->search_target instanceof SearchTarget || [] === $quotes->countedQuotes($finding->text) || in_array($finding->file, $this->rounds->filesOf($round), true)) {
-            return false;
-        }
-
-        $named = $this->rounds->headContentOf($round, $finding->file);
-
-        return null !== $named && null === $quotes->reasonToDrop($finding, $named);
     }
 
     // Null unless the head's checkout declares the name for certain, because an uncertain or failed search proves nothing and the claim then stays for the verdict step. Read before the round is announced judged, because a listener removes the checkout; redacted, because the name comes from the reviewer's text and the judge_done row is printed and served as it is stored.
@@ -184,13 +173,13 @@ final readonly class DecideRoundHandler
         $verdicts = $this->everyVerdictOf($round);
         $agree = new ReviewersAgree();
 
-        // Plain code ends the step when the reviewers agree, because the model would have nothing to sort (decision D4 of #4031).
-        if ($agree->agree($verdicts, $this->rounds->changeOf($round))) {
+        // Plain code ends the step when the reviewers agree, because the model would have nothing to sort (decision D4 of #4031), but never with a finding about an unchanged line, because only the model can tell whether the change makes that line wrong.
+        if ([] === $unchanged && $agree->agree($verdicts, $this->rounds->changeOf($round))) {
             return VerdictStepCall::agreed($findings, $agree->sameCauses($findings));
         }
 
-        // A blocking finding every reviewer raised is act without the model, so a P3 or an unshared finding that still needs a mark is all the model is asked about.
-        $shared = $agree->sharedBlocking($verdicts, $findings);
+        // A blocking finding every reviewer raised is act without the model, so a P3, an unshared finding or one about an unchanged line, which still needs a mark, is all the model is asked about.
+        $shared = array_values(array_filter($agree->sharedBlocking($verdicts, $findings), static fn (Finding $finding): bool => !in_array($finding, $unchanged, true)));
         $toMark = array_values(array_filter($findings, static fn (Finding $finding): bool => !in_array($finding, $shared, true)));
         $inPlainCode = VerdictStepCall::agreed($shared, $agree->sameCauses($shared));
 
@@ -247,7 +236,7 @@ final readonly class DecideRoundHandler
         }
     }
 
-    // Only the marks for the findings the model was asked about, and no link to another, because a shared blocking finding never goes through the model: an answer naming one must not put a note on it or fold a finding into its entry.
+    // Only the marks for the findings the model was asked about, and no link to another, because a shared blocking finding about a changed line never goes through the model: an answer naming one must not put a note on it or fold a finding into its entry.
     /**
      * @param non-empty-list<Finding> $asked
      *

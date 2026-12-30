@@ -86,7 +86,7 @@ final readonly class Verdict
         return in_array($this->protected, [ProtectedClass::Tightens, ProtectedClass::Neutral], true) ? clone ($this, ['protected' => null, 'protected_reason' => null]) : $this;
     }
 
-    // An approval without a proof is refused, and so is a changes of P3s only, because the quorum may count either as approval and neither may count unread; a dissent with a P2 is kept, because without a proof it still asks for changes and only cannot stand in for an approval.
+    // An approval without a proof is refused, and so is a changes of P3s only, because the quorum may count either as approval and neither may count unread; a dissent with a P1 or P2 is kept, because without a proof it still asks for changes and only cannot stand in for an approval.
     public function countedAsRead(?ApprovalProof $proof, self $refusal): self
     {
         if ($proof instanceof ApprovalProof) {
@@ -96,16 +96,15 @@ final readonly class Verdict
         return $this->mayCountAsApproval() ? $refusal : $this;
     }
 
-    // A changes verdict of only untagged P2 and P3 findings, which a split vote can count as approval from the second reviewed head (docs/design/05-architecture/07-reviews.md#review-convergence), so it must meet an approval's guards to carry a proof; P3s only included, because the judge may act on them all and the dissent then needs the proof as much as one with a P2. Like mayCountAsApproval(), only on a fresh verdict.
+    // A changes verdict with findings, which a round may count as approval (a split vote from the second reviewed head, docs/design/05-architecture/07-reviews.md#review-convergence, or findings about an unchanged line the verdict step sets aside), so it must meet an approval's guards to carry a proof. Like mayCountAsApproval(), only on a fresh verdict.
     #[Ignore]
-    public function mayConverge(): bool
+    public function needsReadProof(): bool
     {
         $recorded = $this->asRecorded();
 
         return Decision::Changes === $recorded->verdict
             && [] !== $recorded->findings
-            && !$recorded->isFailedReview()
-            && array_all($recorded->findings, static fn (Finding $finding): bool => Severity::P1 !== $finding->severity && !$finding->isTagged());
+            && !$recorded->isFailedReview();
     }
 
     // Null for a verdict no proof counted (an approval of a reviewer that reads the checkout through its own tools, or no approval at all); like isIntakts(), only on a fresh verdict, because a stored one reads back without it.

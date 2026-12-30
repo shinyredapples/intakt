@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\Infrastructure;
+
+use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\CheckoutNotADirectory;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Domain\QuotesInChange;
+use Intakt\Core\Review\Domain\ReviewRound;
+
+// Tells a finding about an unchanged line: one that quotes code of a file the change does not touch. One place for the rule, because the verdict step judges such a finding and the wait for a substitute must not take it as a certain rejection.
+final readonly class UntouchedFileQuotes
+{
+    public function __construct(private DiffPaths $paths)
+    {
+    }
+
+    // Only the file the finding names, because a name found anywhere in the head would keep almost any invented quote. Never asked of the change, because one common name the change shares with the quote would hide that the line is unchanged. Not for a touched file, because a local edit there is act (docs/design/05-architecture/07-reviews.md).
+    public function holds(Finding $finding, ReviewRound $round): bool
+    {
+        $quotes = new QuotesInChange();
+
+        if (null === $finding->file || $finding->search_target instanceof SearchTarget || [] === $quotes->countedQuotes($finding->text) || in_array($finding->file, $this->paths->in($round->diff()), true)) {
+            return false;
+        }
+
+        $named = $this->headContentOf($round, $finding->file);
+
+        return null !== $named && null === $quotes->reasonToDrop($finding, $named);
+    }
+
+    // Null when the head holds no regular file at exactly that path, read with the bounds of the declaration check, because the path comes from the reviewer's text and a link's target is another file.
+    private function headContentOf(ReviewRound $round, string $path): ?string
+    {
+        try {
+            return CheckedOutFile::contentBehindNoLinkOf(new Checkout($round->checkoutRoot()), $path);
+        } catch (CheckoutNotADirectory) {
+            return null;
+        }
+    }
+}
