@@ -13,7 +13,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\KernelInterface;
 
-// The tables the migrations build, without rows. On SQLite the migrations run once per test process and later tests get a copy of the file they left, because running every migration took about a second per test.
+// The tables the migrations build, with only the rows they write. On SQLite the migrations run once per test process and later tests get a copy of the file they left, because running every migration took about a second per test.
 final class MigratedDatabase
 {
     private const string FILE = '/migrated.db';
@@ -66,7 +66,11 @@ final class MigratedDatabase
         $console = new ApplicationTester($application);
         $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
         $console->assertCommandIsSuccessful($console->getDisplay());
-        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
-        $container->get('doctrine.dbal.default_connection')->close();
+        $connection = $container->get('doctrine.dbal.default_connection');
+
+        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open. A SQLite database in memory stays open, because it ends with its connection.
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform || null !== self::sqliteFile($connection)) {
+            $connection->close();
+        }
     }
 }

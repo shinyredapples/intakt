@@ -32,6 +32,25 @@ final class MigratedDatabaseTest extends KernelTestCase
         self::assertFalse($connection->createSchemaManager()->tablesExist(['left_behind']));
     }
 
+    public function testADatabaseInMemoryKeepsTheTablesOfTheMigrations(): void
+    {
+        $url = $_ENV['DATABASE_URL'] ?? null;
+        $_ENV['DATABASE_URL'] = 'sqlite:///:memory:';
+
+        try {
+            MigratedDatabase::in(self::bootKernel());
+
+            self::assertNotSame([], $this->connection()->fetchFirstColumn('SELECT version FROM doctrine_migration_versions'));
+        } finally {
+            self::ensureKernelShutdown();
+            if (null === $url) {
+                unset($_ENV['DATABASE_URL']);
+            } else {
+                $_ENV['DATABASE_URL'] = $url;
+            }
+        }
+    }
+
     private function connection(): Connection
     {
         $connection = self::getContainer()->get('doctrine.dbal.default_connection');

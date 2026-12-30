@@ -15,7 +15,7 @@ final class MigratedInstallTest extends TestCase
 {
     private string $directory;
 
-    // The prepared folder is gone before the copy runs, so a container that still pointed there would make it again or fail.
+    // The prepared folder and the one it was compiled in are gone before the copy runs, so a container that still pointed to either would make it again or fail.
     public function testACopyRunsOnItsOwnFoldersWithoutThePreparedInstall(): void
     {
         $install = MigratedInstall::ofThisProcess();
@@ -30,6 +30,7 @@ final class MigratedInstallTest extends TestCase
         self::assertSame([1, 0], [$this->drainsIn('first'), $this->drainsIn('second')]);
         self::assertDirectoryExists($this->directory.'/first/share/test/deploy');
         self::assertDirectoryDoesNotExist($install->prepared);
+        self::assertDirectoryDoesNotExist($install->prepared.'.partial');
     }
 
     protected function setUp(): void

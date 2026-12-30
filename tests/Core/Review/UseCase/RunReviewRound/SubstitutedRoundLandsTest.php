@@ -1250,7 +1250,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Only in the tests that prove the migrated install, because the migrations take longer than the rest of a test; the others keep the mapping's tables of the fixtures.
+    // Only in the tests that prove the migrated install, because the migrations take longer than the rest of a test when they run (once per process on SQLite, in every test on a server); the others keep the mapping's tables of the fixtures.
     private function migrateTheInstall(): void
     {
         MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
