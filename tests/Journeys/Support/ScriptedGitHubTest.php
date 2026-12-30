@@ -17,7 +17,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
-use Symfony\Component\Process\Exception\ProcessFailedException;
 
 // Each request goes through a client of its own, because every worker of a journey is a new process that shares only the folder.
 #[CoversClass(ScriptedGitHub::class)]
@@ -30,6 +29,8 @@ final class ScriptedGitHubTest extends TestCase
     private const string API = 'https://api.github.com';
     private const string REPOSITORY = '/repos/acme/alpha';
     private const string PULL_REQUEST = self::REPOSITORY.'/pulls/8';
+
+    private MockClock $clock;
 
     private TaskInstall $install;
 
@@ -84,6 +85,15 @@ final class ScriptedGitHubTest extends TestCase
         self::assertSame(TaskInstall::RECORDED_AT, $this->asked('GET', ScriptedGitHub::TASK)['updated_at']);
     }
 
+    public function testALabelAddedAfterACommentMovesTheUpdateTimeToTheLabel(): void
+    {
+        $this->asked('POST', ScriptedGitHub::THREAD.'/comments', ['body' => 'Approved.']);
+        $this->clock->sleep(60);
+        $this->asked('POST', ScriptedGitHub::THREAD.'/labels', ['labels' => ['status:in-review']]);
+
+        self::assertSame('2026-12-19T10:01:00Z', $this->asked('GET', self::PULL_REQUEST)['updated_at']);
+    }
+
     public function testAnAddedLabelShowsOnThePullRequest(): void
     {
         $this->asked('POST', ScriptedGitHub::THREAD.'/labels', ['labels' => ['status:in-review']]);
@@ -135,26 +145,88 @@ final class ScriptedGitHubTest extends TestCase
         self::assertSame([['filename' => TaskRemote::FILE, 'status' => 'added']], $compared['files']);
     }
 
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function comparedHistories(): iterable
+    {
+        yield 'main with its own commit' => ['main', 'main', 'identical'];
+        yield 'a change on top of main' => ['main', 'change', 'ahead'];
+        yield 'an empty commit on top of main' => ['main', 'empty', 'ahead'];
+        yield 'main with a change on top of it' => ['change', 'main', 'behind'];
+        yield 'two commits on top of main' => ['empty', 'change', 'diverged'];
+    }
+
+    #[DataProvider('comparedHistories')]
+    public function testTheComparisonTellsHowTheTwoHistoriesRelate(string $base, string $head, string $status): void
+    {
+        $remote = $this->install->remote();
+        [$main] = $remote->lines('rev-parse', 'main');
+        [$empty] = $remote->lines('-c', 'user.name=Builder', '-c', 'user.email=builder@example.com', 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'Change nothing');
+        $commits = ['main' => $main, 'change' => $this->head, 'empty' => $empty];
+
+        $compared = $this->asked('GET', self::REPOSITORY.'/compare/'.$commits[$base].'...'.$commits[$head]);
+
+        self::assertSame([$status, ['sha' => $main]], [$compared['status'], $compared['merge_base_commit']]);
+    }
+
     public function testADeletedBranchIsGoneFromTheRemoteAndTheListing(): void
     {
-        $answer = $this->asked('POST', '/graphql', $this->deletionAt($this->head));
+        $answer = $this->asked('POST', '/graphql', $this->deletion());
 
-        self::assertSame(['updateRefs' => ['clientMutationId' => 'once']], $answer['data']);
+        self::assertSame(['updateRefs' => ['clientMutationId' => $this->head]], $answer['data']);
         self::assertSame(['main'], array_column($this->asked('GET', self::REPOSITORY.'/branches'), 'name'));
     }
 
-    public function testABranchThatMovedOffTheNamedCommitIsNotDeleted(): void
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function otherMutations(): iterable
     {
+        $update = static fn (array $changed): array => ['variables' => ['input' => ['refUpdates' => [$changed]]]];
+
+        yield 'another mutation' => [['query' => 'mutation ($input: DeleteRefInput!) { deleteRef(input: $input) { clientMutationId } }']];
+        yield 'another repository' => [['variables' => ['input' => ['repositoryId' => 'R_beta']]]];
+        yield 'a branch moved to another commit' => [$update(['afterOid' => str_repeat('a', 40)])];
+        yield 'an update that names no new commit' => [$update(['afterOid' => null])];
+        yield 'a deletion of main' => [$update(['name' => 'refs/heads/main'])];
+        yield 'a branch that moved off the named commit' => [$update(['beforeOid' => str_repeat('a', 40)])];
+        yield 'a deletion wherever the branch is' => [$update(['beforeOid' => str_repeat('0', 40)])];
+        yield 'a second update' => [['variables' => ['input' => ['refUpdates' => [1 => ['name' => 'refs/heads/main', 'beforeOid' => str_repeat('a', 40), 'afterOid' => str_repeat('0', 40)]]]]]];
+    }
+
+    /**
+     * @param array<string, mixed> $changed
+     */
+    #[DataProvider('otherMutations')]
+    public function testAMutationThatIsNotTheRecordedDeletionLeavesTheRemoteAlone(array $changed): void
+    {
+        $remote = $this->install->remote();
+        $before = $remote->lines('for-each-ref');
+
         try {
-            $this->asked('POST', '/graphql', $this->deletionAt(str_repeat('a', 40)));
-            self::fail('the moved branch was deleted');
-        } catch (ProcessFailedException) {
-            self::assertSame(['sha' => $this->head], $this->asked('GET', self::REPOSITORY.'/branches/intakt/issue-7')['commit']);
+            $this->asked('POST', '/graphql', array_replace_recursive($this->deletion(), $changed));
+            self::fail('the mutation was answered as a deletion');
+        } catch (LogicException $refused) {
+            self::assertStringContainsString('no recorded answer to POST /graphql', $refused->getMessage());
         }
+
+        self::assertSame($before, $remote->lines('for-each-ref'));
+    }
+
+    public function testABranchThatIsAlreadyGoneIsNotDeletedAgain(): void
+    {
+        $this->asked('POST', '/graphql', $this->deletion());
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessageMatches('#no recorded answer to POST /graphql#');
+
+        $this->asked('POST', '/graphql', $this->deletion());
     }
 
     protected function setUp(): void
     {
+        $this->clock = new MockClock('2026-12-19 10:00:00', 'UTC');
         $this->install = new TaskInstall(sys_get_temp_dir().'/intakt-scripted-github-'.bin2hex(random_bytes(6)));
         $this->install->prepare();
         $this->install->remote()->lines('fetch', '--quiet', $this->install->folder.'/job-output/'.RunBuildJob::BUNDLE, TaskInstall::BRANCH.':refs/heads/'.TaskInstall::BRANCH);
@@ -179,14 +251,21 @@ final class ScriptedGitHubTest extends TestCase
 
     private function client(): MockHttpClient
     {
-        return new MockHttpClient(new ScriptedGitHub($this->install->folder, new MockClock('2026-12-19 10:00:00', 'UTC')));
+        return new MockHttpClient(new ScriptedGitHub($this->install->folder, $this->clock));
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function deletionAt(string $commit): array
+    private function deletion(): array
     {
-        return ['query' => 'mutation', 'variables' => ['input' => ['clientMutationId' => 'once', 'refUpdates' => [['name' => 'refs/heads/intakt/issue-7', 'beforeOid' => $commit]]]]];
+        return [
+            'query' => "mutation (\$input: UpdateRefsInput!) {\n  updateRefs(input: \$input) { clientMutationId }\n}",
+            'variables' => ['input' => [
+                'clientMutationId' => $this->head,
+                'repositoryId' => 'R_alpha',
+                'refUpdates' => [['name' => 'refs/heads/intakt/issue-7', 'beforeOid' => $this->head, 'afterOid' => str_repeat('0', 40)]],
+            ]],
+        ];
     }
 }

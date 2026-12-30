@@ -30,6 +30,13 @@ final readonly class ScriptedGitHub
     private const string API = 'https://api.github.com';
     private const string MOMENT = 'Y-m-d\TH:i:s\Z';
     private const string WRITES = 'github-writes.jsonl';
+    private const string REPOSITORY_ID = 'R_alpha';
+    private const string TASK_BRANCH = 'refs/heads/'.TaskInstall::BRANCH;
+    private const string DELETION = <<<'GRAPHQL'
+        mutation ($input: UpdateRefsInput!) {
+          updateRefs(input: $input) { clientMutationId }
+        }
+        GRAPHQL;
 
     public function __construct(
         private string $folder,
@@ -80,7 +87,7 @@ final readonly class ScriptedGitHub
         return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR), ['http_code' => $status, 'response_headers' => ['content-type' => 'application/json']]);
     }
 
-    // Deleted with the commit it must still be at, because GitHub too refuses to delete a branch that moved.
+    // Compared as a whole with the one deletion recorded, because every mutation goes to this address and another one answered as a deletion would hide what Intakt really asked for.
     /**
      * @param array<mixed> $sent
      *
@@ -88,12 +95,30 @@ final readonly class ScriptedGitHub
      */
     private function deletedBranch(array $sent): array
     {
-        /** @var array{variables: array{input: array{clientMutationId: string, refUpdates: array{array{name: string, beforeOid: string}}}}} $sent */
-        $input = $sent['variables']['input'];
-        [$update] = $input['refUpdates'];
-        $this->remote()->lines('update-ref', '-d', $update['name'], $update['beforeOid']);
+        $head = array_first($this->remote()->lines('for-each-ref', '--format=%(objectname)', self::TASK_BRANCH));
+        if (null === $head || $this->deletionAt($head) !== $sent) {
+            throw $this->unrecorded('POST', '/graphql');
+        }
 
-        return ['data' => ['updateRefs' => ['clientMutationId' => $input['clientMutationId']]]];
+        $this->remote()->lines('update-ref', '-d', self::TASK_BRANCH, $head);
+
+        return ['data' => ['updateRefs' => ['clientMutationId' => $head]]];
+    }
+
+    // At the commit the branch is at, because GitHub too refuses to delete a branch that moved off the named one.
+    /**
+     * @return array<string, mixed>
+     */
+    private function deletionAt(string $head): array
+    {
+        return [
+            'query' => self::DELETION,
+            'variables' => ['input' => [
+                'clientMutationId' => $head,
+                'repositoryId' => self::REPOSITORY_ID,
+                'refUpdates' => [['name' => self::TASK_BRANCH, 'beforeOid' => $head, 'afterOid' => str_repeat('0', 40)]],
+            ]],
+        ];
     }
 
     /**
@@ -105,7 +130,7 @@ final readonly class ScriptedGitHub
             '/app' => ['id' => (int) self::APP_ID, 'slug' => self::SLUG],
             self::INSTALLATION => ['id' => (int) self::INSTALLATION_ID, 'permissions' => self::PERMISSIONS],
             '/installation/repositories' => ['total_count' => 1, 'repositories' => [['full_name' => self::REPOSITORY]]],
-            self::ROOT => ['full_name' => self::REPOSITORY, 'node_id' => 'R_alpha', 'default_branch' => 'main'],
+            self::ROOT => ['full_name' => self::REPOSITORY, 'node_id' => self::REPOSITORY_ID, 'default_branch' => 'main'],
             self::ROOT.'/branches' => array_map($this->branch(...), $this->remote()->lines('for-each-ref', '--format=%(refname:short)', 'refs/heads')),
             self::ROOT.'/branches/main', self::ROOT.'/branches/'.TaskInstall::BRANCH => $this->branch(substr($path, strlen(self::ROOT.'/branches/'))),
             // None, because the pull request's own CI comes from the watcher's recording and main has had no run yet.
@@ -200,18 +225,18 @@ final readonly class ScriptedGitHub
         return array_map(static fn (mixed $label): array => ['name' => $label], $added);
     }
 
-    // As GitHub moves it with every write to the item, because a landing refuses an item that changed after the hand-over.
+    // As GitHub moves it with every write to the item, whichever came last, because a landing refuses an item that changed after the hand-over.
     private function updatedAt(string $item): string
     {
-        return array_last([...$this->writesTo($item), ...$this->writesTo($item.'/labels'), ...$this->writesTo($item.'/comments')])['at'] ?? TaskInstall::RECORDED_AT;
+        return array_last($this->writesTo($item, $item.'/labels', $item.'/comments'))['at'] ?? TaskInstall::RECORDED_AT;
     }
 
     /**
      * @return list<Write>
      */
-    private function writesTo(string $path): array
+    private function writesTo(string ...$paths): array
     {
-        return array_values(array_filter(self::writesIn($this->folder), static fn (array $write): bool => $path === $write['path']));
+        return array_values(array_filter(self::writesIn($this->folder), static fn (array $write): bool => in_array($write['path'], $paths, true)));
     }
 
     // Asked of the remote for any two commits it holds, because Intakt compares main's commit as well as main with the head.
@@ -225,10 +250,18 @@ final readonly class ScriptedGitHub
         }
 
         $remote = $this->remote();
-        [$mergeBase] = $remote->lines('merge-base', $compared['base'], $compared['head']);
+        [$base] = $remote->lines('rev-parse', $compared['base']);
+        [$mergeBase] = $remote->lines('merge-base', $base, $compared['head']);
+        // From the commits and not from the files, because an empty commit is ahead too and a diverged head changes files as well.
+        $status = match (true) {
+            $base === $compared['head'] => 'identical',
+            $base === $mergeBase => 'ahead',
+            $compared['head'] === $mergeBase => 'behind',
+            default => 'diverged',
+        };
         $files = array_map(static fn (string $line): array => ['filename' => substr($line, 2), 'status' => ['A' => 'added', 'M' => 'modified', 'D' => 'removed'][$line[0]]], $remote->lines('diff', '--name-status', '--no-renames', $mergeBase, $compared['head']));
 
-        return ['status' => [] === $files ? 'behind' : 'ahead', 'merge_base_commit' => ['sha' => $mergeBase], 'files' => $files];
+        return ['status' => $status,'merge_base_commit' => ['sha' => $mergeBase], 'files' => $files];
     }
 
     /**
