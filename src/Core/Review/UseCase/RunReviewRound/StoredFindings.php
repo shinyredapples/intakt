@@ -42,12 +42,13 @@ final readonly class StoredFindings
     ) {
     }
 
-    // The open findings are taken once here, under the change's lock, and stored with the round, because a reviewer that read the ledger at its own start could be told what another round of the change recorded meanwhile; under the canonical address, before the row is created, so two spellings of one pull request lock one row and number one sequence.
+    // The open and the closed findings are taken once here, under the change's lock, and stored with the round, because a reviewer that read the ledger at its own start could be told what another round of the change recorded meanwhile; under the canonical address, before the row is created, so two spellings of one pull request lock one row and number one sequence.
     public function openRound(string $project, string $change): ChangeRound
     {
         $stored = $this->locked($project, ChangeAddress::canonical($change));
+        $ledger = $this->ledgerOf($stored);
 
-        return $stored->openRound($this->written($this->ledgerOf($stored)->openForReviewers()));
+        return $stored->openRound($this->written($ledger->openForReviewers()), $this->written($ledger->closedForReviewers()));
     }
 
     /**
@@ -59,19 +60,16 @@ final readonly class StoredFindings
         return $this->findingsIn($round->openFindingsJson());
     }
 
-    // Closed as of the round's start, because an overlapping round may open a finding again between two reviewers of this one, and both must be able to name it. A finding the ledger holds open now counts only when an earlier round started with it open, because otherwise the overlapping round may have recorded it first, after this round started.
     /**
      * @return list<Finding>
      */
     public function closedFor(ReviewRound $round): array
     {
-        $openEarlier = $this->openInRoundsBefore($round);
-        $closed = array_filter(array_map(static fn (TrackedFinding $tracked): ?Finding => $tracked->isOpen() ? $openEarlier[$tracked->id] ?? null : $tracked->latest->withId($tracked->id), $this->recordedBefore($round)));
-
-        return array_values(array_udiff($closed, $this->openFor($round), static fn (Finding $one, Finding $other): int => $one->id <=> $other->id));
+        // None, because a round stored before migration Version20261230100000 kept none; a retry opens a round that does.
+        return $this->findingsIn($round->closedFindingsJson());
     }
 
-    // Open and resolved alike, under the ledger's ids, because a reviewer that resolved a claim the decisions moved out of scope may raise it again on a later head; only those first seen before the round, so a newer round of the change recorded meanwhile adds nothing. A reader that holds no lock is safe, because it writes nothing from this: ids are only added to the ledger, the rounds' snapshots decide what was open or closed when the round started, whatever status changed meanwhile, and completion reads the ledger again under the lock.
+    // Open and resolved alike, under the ledger's ids, because a reviewer that resolved a claim the decisions moved out of scope may raise it again on a later head; only those first seen before the round, so a newer round of the change recorded meanwhile adds nothing. A reader that holds no lock is safe, because it writes nothing from this: ids are only added to the ledger, the lists stored with the round decide what was open or closed when it started, whatever status changed meanwhile, and completion reads the ledger again under the lock.
     /**
      * @return list<TrackedFinding>
      */
@@ -174,22 +172,6 @@ final readonly class StoredFindings
         if ($canonical !== $round->change() && !$this->lockedRow($round->project(), $canonical) instanceof ChangeFindings) {
             $this->locked($round->project(), $canonical);
         }
-    }
-
-    // By id, each as the newest of those rounds started with it; the column alone, because a round's row also holds its whole diff.
-    /**
-     * @return array<string, Finding>
-     */
-    private function openInRoundsBefore(ReviewRound $round): array
-    {
-        /** @var list<array{open: ?string}> $rows */
-        $rows = $this->entities->createQuery(sprintf('SELECT r.change.openFindings AS open FROM %s r WHERE r.subject.project = :project AND r.change.change = :change AND r.change.number < :number ORDER BY r.change.number ASC', ReviewRound::class))
-            ->setParameter('project', $round->project())
-            ->setParameter('change', $round->change())
-            ->setParameter('number', $round->number())
-            ->getArrayResult();
-
-        return array_column(array_merge([], ...array_map(fn (array $row): array => $this->findingsIn($row['open']), $rows)), null, 'id');
     }
 
     // Every verdict of the round at once, when it completes, so a round reaches the ledger as one step that the recorded round number orders against the other rounds of the change.

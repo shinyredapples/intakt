@@ -28,6 +28,7 @@ use Intakt\Core\Review\Domain\OwnerRouting;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -107,6 +108,25 @@ final class TechnicalWriterLaneTest extends KernelTestCase
 
         self::assertSame(VerdictUnreadable::IN_WORDS.': the verdict names ids that were not open: F1.', $this->writersFailure());
         self::assertSame([], $this->stillOpen());
+    }
+
+    // F1 moves from a page to code in one of two overlapping rounds and is closed there by the other, so no round ever started with it open on code. The round before the last one then opens it again on the page between the last one's two reviewers.
+    #[DataProvider('answersNamingF1')]
+    public function testTheTechnicalWriterMayNotNameAFindingClosedOnCodeThatAnOverlappingRoundOpensAgainOnAPage(Verdict $answer): void
+    {
+        $this->deliverAll(new Verdict(Decision::Approve, [], [], []), new Verdict(Decision::Changes, [$this->blockingAt('docs/user/cart.md')], [], []));
+        [$moving, $closing] = [$this->messagesOfANewRound(), $this->messagesOfANewRound()];
+        $this->deliverTo($moving, new Verdict(Decision::Changes, [$this->repeatOfF1At('src/Cart.php')], [], []));
+        $this->deliverTo($closing, new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], []));
+        self::assertSame([], $this->stillOpen());
+        [$reopening, $last] = [$this->messagesOfANewRound(), $this->messagesOfANewRound()];
+
+        $this->deliverTo([$last[0]], new Verdict(Decision::Approve, [], [], []));
+        $this->deliverTo($reopening, new Verdict(Decision::Changes, [$this->repeatOfF1At('docs/user/cart.md')], [], []));
+        self::assertSame(['F1'], $this->stillOpen());
+        $this->fixture->deliver($last[1], new VerdictPerRole(otherwise: $answer));
+
+        self::assertSame(VerdictUnreadable::IN_WORDS.': the verdict names ids that were not open: F1.', $this->writersFailure());
     }
 
     /**
@@ -314,6 +334,33 @@ final class TechnicalWriterLaneTest extends KernelTestCase
     private function blockingAt(string $file): Finding
     {
         return new Finding('X', Severity::P1, $file, 1, null, 'Wrong.', FixableBy::Developer, false, 'SOLID', null);
+    }
+
+    private function repeatOfF1At(string $file): Finding
+    {
+        return new Finding('F1', Severity::P1, $file, 1, null, 'Still wrong.', FixableBy::Developer, true, 'SOLID', null);
+    }
+
+    /**
+     * @return list<ReviewWithReviewer>
+     */
+    private function messagesOfANewRound(): array
+    {
+        $queued = count($this->fixture->bus->messages);
+        $this->startRound();
+
+        return array_slice($this->fixture->bus->messages, $queued);
+    }
+
+    // The Technical writer approves, because only the Code reviewer moves F1 from file to file.
+    /**
+     * @param list<ReviewWithReviewer> $messages
+     */
+    private function deliverTo(array $messages, Verdict $codeVerdict): void
+    {
+        foreach ($messages as $message) {
+            $this->fixture->deliver($message, new VerdictPerRole(['Check the change.' => $codeVerdict]));
+        }
     }
 
     private function startRound(): void

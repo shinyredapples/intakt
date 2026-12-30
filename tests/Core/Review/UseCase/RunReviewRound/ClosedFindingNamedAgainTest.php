@@ -36,6 +36,7 @@ use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
+use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -61,6 +62,7 @@ use Symfony\AI\Platform\Test\MockPlatformFactory;
 #[CoversClass(ScopedReReviews::class)]
 #[CoversClass(DecidedRounds::class)]
 #[CoversClass(RoundLedgerReading::class)]
+#[CoversClass(StoredFindings::class)]
 #[UsesClass(ReviewerAgent::class)]
 #[UsesClass(ReReviewMessages::class)]
 #[UsesClass(ReviewBrief::class)]
@@ -222,6 +224,36 @@ final class ClosedFindingNamedAgainTest extends KernelTestCase
     {
         yield 'repeated' => [new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/Cart.php', 2, null, 'The discount is still lost.', FixableBy::Developer, true, 'Storytelling', null)], [], [])];
         yield 'resolved' => [new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], [])];
+    }
+
+    // The ledger holds F1 closed at both moments, but on another file, so its state alone does not show that the finding is no longer the one the round started with.
+    public function testBothReviewersOfARoundAreGivenAClosedFindingAsItWasWhenTheRoundStarted(): void
+    {
+        $head = $this->whereTheOtherReviewerClosedF1();
+        [, $reopening] = $this->startedAt($head);
+        [, $messages] = $this->startedAt($head);
+        $vendor = new VerdictPerRole();
+        $moved = new Finding('F1', Severity::P1, 'src/Shelf.php', 1, null, 'The discount is lost.', FixableBy::Developer, true, 'Storytelling', null);
+
+        $this->fixture->deliver($messages[0], $vendor);
+        $this->deliverAll($reopening, new VerdictPerRole([self::MISSED_A_ROUND => $this->changes($moved)]));
+        $this->reviewedAt($head, new VerdictPerRole([self::CLOSED_THE_FINDING => new Verdict(Decision::Approve, [], [new ResolvedFinding('F1')], [])]));
+        self::assertSame(['F1' => FindingStatus::Resolved], $this->ledger());
+        self::assertSame('src/Shelf.php', $this->fixture->storedFindings(RoundFixture::CHANGE)[0]->latest->file);
+        $this->fixture->deliver($messages[1], $vendor);
+
+        self::assertSame([['src/Cart.php'], ['src/Cart.php']], array_values(array_map(static fn (ReviewBrief $brief): array => array_column($brief->closed, 'file'), $vendor->briefs)));
+    }
+
+    public function testARoundStoredBeforeItsClosedFindingsWereKeptGivesNone(): void
+    {
+        [, $messages] = $this->startedAt($this->whereTheOtherReviewerClosedF1());
+        $this->fixture->entities->getConnection()->executeStatement('UPDATE review_round SET closed_findings = NULL');
+        $vendor = new VerdictPerRole();
+
+        $this->deliverAll($messages, $vendor);
+
+        self::assertSame([[], []], array_values(array_map(static fn (ReviewBrief $brief): array => $brief->closed, $vendor->briefs)));
     }
 
     protected function setUp(): void

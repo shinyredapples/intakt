@@ -372,6 +372,17 @@ final class FindingLedgerTest extends TestCase
         self::assertSame('Text y', $open[0]->text);
     }
 
+    public function testReviewersAreGivenTheClosedFindingsApartFromTheOpenOnes(): void
+    {
+        $ledger = new FindingLedger();
+        $ledger->recordRound(1, [$this->finding('x'), $this->finding('y')]);
+        $ledger->resolve(['F2']);
+
+        $closed = $ledger->closedForReviewers();
+
+        self::assertSame([['F2', 'Text y']], array_map(static fn (Finding $finding): array => [$finding->id, $finding->text], $closed));
+    }
+
     public function testAnOpenFindingKeepsItsGateGapMarkerUnderItsLedgerId(): void
     {
         $ledger = new FindingLedger();

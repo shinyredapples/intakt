@@ -76,6 +76,14 @@ final class FindingLedger
         return array_map($this->underItsId(...), $this->open());
     }
 
+    /**
+     * @return list<Finding>
+     */
+    public function closedForReviewers(): array
+    {
+        return array_values(array_map($this->underItsId(...), array_filter($this->tracked, static fn (TrackedFinding $tracked): bool => !$tracked->isOpen())));
+    }
+
     // The open findings a round reported last, under the ledger's ids, because two reviewers can give different findings the same id of their own.
     /**
      * @return list<Finding>
