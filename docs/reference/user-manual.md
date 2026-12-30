@@ -585,7 +585,7 @@ The title is the reviewer's short title, or, for a finding written without one, 
 
 The hub gets that and never the reviewer's raw answer, and the review page adds it to the reviewer's live text as a verdict line and one line per finding, or as the single note.
 
-The checks Intakt runs on a verdict it could read (a malformed tool call, a finding id reserved for failed reviews such as `reviewer-stopped`, an id that was not open, an id marked both resolved and repeated) come after that, so an answer they refuse still shows its verdict line and findings in the live log.
+The checks Intakt runs on a verdict it could read (a malformed tool call, a finding id reserved for failed reviews such as `reviewer-stopped`, an id never given for the change, an id marked both resolved and repeated) come after that, so an answer they refuse still shows its verdict line and findings in the live log.
 
 The reviewer is then asked once more (the second try's text replaces it, as below) or, on a second refused answer, fails, and the refused verdict never counts.
 
@@ -2204,7 +2204,7 @@ The Technical writer is given only the changed Markdown pages under `docs/` and 
 
 A finding of it whose requirement starts with `Proposal:` (the user guide's structure, the docs gate's limits) is always stored as a P3 that only you can fix. The Code reviewers' verdict step can only make it a follow-up or reject it, so it never sends a change back.
 
-A repeat of an open proposal is accepted with or without the `Proposal:` marker and keeps its owner routing (P3, only you can fix it), whatever any reviewer writes. A repeat that names a proposal for any other open finding is refused as unreadable.
+A repeat of a proposal, open or closed, is accepted with or without the `Proposal:` marker and keeps its owner routing (P3, only you can fix it), whatever any reviewer writes. A repeat that names a proposal for any other finding is refused as unreadable.
 
 ### Reviewer-for-loop mode
 
@@ -3265,11 +3265,11 @@ A reviewer gave an answer Intakt cannot read as a verdict when it does one of th
 
 - It keeps asking for tools without answering (30 rounds of requests, however many files one round asks for).
 - It makes a malformed tool request (a missing argument, a path that is not text, or a tool that does not exist).
-- It answers with something that is not a verdict. That includes a verdict that names finding ids that were not open, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`.
+- It answers with something that is not a verdict. That includes a verdict that names finding ids never given for the change, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`.
 
 Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit. When the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict", then a colon and what was wrong.
 
-Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were not open, finding ids kept for failed reviews, a blank field or a line number below 1). For example: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
+Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were never given, finding ids kept for failed reviews, a blank field or a line number below 1). For example: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
 
 Text from the model's answer is never shown, because it could hold a key. When the exact problem would repeat that text, one of these fixed texts follows the colon instead:
 
@@ -3530,19 +3530,41 @@ A model without a price, for example one you add to a tier later, still gives `c
 
 ## Finding ids across review rounds
 
-Intakt keeps a list of the findings of a change across its review rounds. Each new finding gets an id (`F1`, `F2`, ... in the order they first appear), and a finding reported again under that id in a later round keeps it, so the same problem has the same id in every round. When several reviewers report the same existing id in one round, it stays one finding. A finding marked resolved is closed: later rounds are not shown it, cannot mark it as a repeat, and the same problem reported again gets a new id. From round two on, every reviewer of a round is shown the open findings as they were when the round started, with their ids (marked as untrusted text in the prompt); the Technical writer, which reads only the docs pages, is shown only the open findings on docs pages. A reviewer lists the ids it finds fixed as resolved, and marks a finding that is still there as a repeat under the same id; any other finding gets a new id. A verdict that resolves or repeats an id that was not open, marks the same id both resolved and repeat, or names a finding with an id Intakt keeps for its own failed reviews, cannot be read as a verdict, like any answer that is not a valid verdict: it is asked for once more and then fails the reviewer. The list is kept in the database for each change and updated once every reviewer of a round is in; when one reviewer finds a finding fixed and another reports it again in the same round, it stays open. From round two on, a new finding that is P1 or P2 is lowered to P3 before the reviewer's verdict is stored, so the panel's decision and the list both see P3, unless the reviewer marked it a regression (the change broke something that worked before) or named a requirement it breaks; a finding reported again under its id keeps the severity it was first stored with, and round one is never lowered. A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's. When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again. When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
+Intakt keeps a list of the findings of a change across its review rounds. Each new finding gets an id (`F1`, `F2`, ... in the order they first appear), and a finding reported again under that id in a later round keeps it, so the same problem has the same id in every round. When several reviewers report the same existing id in one round, it stays one finding.
+
+A finding marked resolved is closed: later rounds do not list it with the open findings, and the same problem reported as a new finding gets a new id. A reviewer may still name the closed id, for example because it missed the round in which another reviewer resolved it.
+
+Marking a closed id as a repeat opens that finding again under its id. Listing it as resolved changes nothing, and the rest of the verdict counts.
+
+From round two on, every reviewer of a round is shown the open findings as they were when the round started, with their ids (marked as untrusted text in the prompt). The Technical writer, which reads only the docs pages, is shown only the open findings on docs pages.
+
+A reviewer lists the ids it finds fixed as resolved, and marks a finding that is still there as a repeat under the same id; any other finding gets a new id.
+
+A verdict cannot be read, like any answer that is not a valid verdict, when it resolves or repeats an id never given for the change, marks one id both resolved and repeat, or names a finding with an id Intakt keeps for its own failed reviews. For the Technical writer, an id of a finding outside the docs pages counts as never given. Such an answer is asked for once more and then fails the reviewer.
+
+The list is kept in the database for each change and updated once every reviewer of a round is in; when one reviewer finds a finding fixed and another reports it again in the same round, it stays open.
+
+From round two on, a new finding that is P1 or P2 is lowered to P3 before the reviewer's verdict is stored, so the panel's decision and the list both see P3, unless the reviewer marked it a regression (the change broke something that worked before) or named a requirement it breaks. A finding reported again under its id keeps the severity it was first stored with, and round one is never lowered.
+
+A review that failed (an answer that was not a valid verdict, a cut-off answer, or an approval from a reviewer that could not read the change) adds nothing to the list: it is the reviewer's fault, not the change's.
+
+When two rounds of one change run at the same time, the reviewers of a round still all see the list from their round's start, even when the other round finishes between them; a round that was shown a finding as open can still mark it as a repeat after the other round resolved it, and then it is open again.
+
+When the older round finishes last, its verdicts are left out of the list, so they cannot reopen or close what the newer round decided.
 
 ### A re-review sees what changed
 
 The first time a reviewer reviews a change, it is shown the whole diff. On a later round, a reviewer that gave a verdict of its own on an earlier head of the change is shown only the delta from the newest such head to the head under review, without what a merge of main brought in and without what main gained that the branch has not merged.
 
-It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text).
+It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text). Each finding stands under the change's id and says whether it is `open now` or `closed now`.
+
+The reviewer is shown the whole diff, without the earlier verdict, when Intakt cannot tell the change's id and state of every finding in it. That happens, for example, with a round that never completed.
 
 A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head.
 
 The reviewer is shown the whole diff again when the earlier head is not part of the new history (a rebase or a rewrite), when merging main into the earlier head conflicts, when the delta is empty or not shorter than the whole diff, or when git cannot compute it. The same holds when the delta touches a generated, vendored or lock file: a `vendor/`, `node_modules/` or `generated/` folder, a `.lock`, `.min.js`, `.min.css` or `.generated.` file, `package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`.
 
-After the reviewer's own approval, a new P2 it reports on a line the delta does not add is stored as a P3 (an unchanged line next to an added one counts as not added), so only a P1 reopens code it already approved; a repeat of an open finding, and a finding that names no file and line, keep their severity.
+After the reviewer's own approval, a new P2 it reports on a line the delta does not add is stored as a P3 (an unchanged line next to an added one counts as not added), so only a P1 reopens code it already approved; a repeated finding, and a finding that names no file and line, keep their severity.
 
 Each reviewer's verdict, the findings of a round and this list are kept in the database as JSON with snake_case field names (such as `fixable_by` and `follow_ups`). Verdicts and findings stored by an earlier version of Intakt use the same fields and read back with the values they were stored with (except `fixable_by` `builder`, which reads back as `developer`, below), so updating Intakt needs no step to convert them.
 
