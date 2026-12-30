@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\PromptCut;
+use Intakt\Core\Review\Contract\ProtectedPart;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ScopedReReview;
 use Intakt\Core\Review\Contract\Severity;
@@ -17,7 +22,9 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\DeltaSinceReview;
+use Intakt\Core\Review\Infrastructure\ProtectedPartOfDiff;
 use Intakt\Core\Review\Infrastructure\UntouchedAfterApproval;
+use Intakt\Core\Review\UseCase\RunReviewRound\ProtectedParts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -26,10 +33,14 @@ use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 
 #[Group('persistence')]
 #[CoversClass(ScopedReReviews::class)]
+#[CoversClass(ProtectedParts::class)]
+#[UsesClass(ProtectedPart::class)]
+#[UsesClass(ProtectedPartOfDiff::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[UsesClass(ReReviewScope::class)]
 #[UsesClass(ScopedReReview::class)]
@@ -151,6 +162,86 @@ final class ScopedReReviewTest extends KernelTestCase
         self::assertNull($vendor->briefs[self::ROLES[1]]->since);
     }
 
+    public function testAReworkElsewhereStillShowsTheProtectedPartOfTheWholeDiffBesideTheDelta(): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('src/Shelf.php', 'rules/undone.txt')));
+        $this->reviewedAt($this->firstHead);
+        $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
+
+        $brief = $this->reviewedAt($secondHead)->briefs[self::ROLES[0]];
+
+        self::assertStringNotContainsString('src/Shelf.php', $brief->change->diff);
+        self::assertSame(['src/Shelf.php', 'rules/undone.txt'], [...$brief->protected->changes->paths ?? []]);
+        self::assertStringContainsString("+shelf\n", (string) $brief->protected?->diff);
+        self::assertStringNotContainsString('src/Cart.php', (string) $brief->protected?->diff);
+    }
+
+    public function testAReworkOfAProtectedFileShowsWhatTheWholeChangeDoesToItNotOnlyTheDelta(): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('src/Cart.php')));
+        $this->reviewedAt($this->firstHead);
+        $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
+
+        $brief = $this->reviewedAt($secondHead)->briefs[self::ROLES[0]];
+
+        self::assertStringNotContainsString('+first', $brief->change->diff);
+        self::assertStringContainsString("+first\n+second\n", (string) $brief->protected?->diff);
+    }
+
+    public function testAChangeWithoutProtectedPathsShowsNoProtectedPart(): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths()));
+        $first = $this->reviewedAt($this->firstHead);
+        $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
+
+        $second = $this->reviewedAt($secondHead);
+
+        self::assertInstanceOf(ScopedReReview::class, $second->briefs[self::ROLES[0]]->since);
+        self::assertSame([null, null], [$first->briefs[self::ROLES[0]]->protected, $second->briefs[self::ROLES[0]]->protected]);
+    }
+
+    public function testAFirstReviewIsToldTheProtectedPathsWithoutTheirDiffTwice(): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('src/Shelf.php')));
+
+        $part = $this->reviewedAt($this->firstHead)->briefs[self::ROLES[0]]->protected;
+
+        self::assertInstanceOf(ProtectedPart::class, $part);
+        self::assertSame(['src/Shelf.php'], [...$part->changes->paths]);
+        self::assertNull($part->diff);
+    }
+
+    public function testAChangeWhoseProtectedPathsCannotBeReadShowsTheWholeDiffAsItsProtectedPart(): void
+    {
+        $this->protectedAs(ProtectedChanges::unreadable('no mirror'));
+        $this->reviewedAt($this->firstHead);
+        $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
+
+        $brief = $this->reviewedAt($secondHead)->briefs[self::ROLES[0]];
+
+        self::assertStringNotContainsString('+first', $brief->change->diff);
+        self::assertSame($this->repository->diff($this->base, $secondHead), $brief->protected?->diff);
+    }
+
+    // Exactly at the ceiling and one byte over it, because only a part the prompt would cut falls back.
+    #[TestWith([0, true])]
+    #[TestWith([1, false])]
+    public function testAProtectedPartTooLongForAPromptIsShownInTheWholeDiffInstead(int $over, bool $isScoped): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('rules/long.txt')));
+        // As long as the part around the file's text, because the helper leaves out the last line break, which stands for the one letter here.
+        $around = strlen($this->repository->diff($this->firstHead, $this->repository->commitFile('rules/long.txt', "x\n")));
+        $longHead = $this->repository->commitFile('rules/long.txt', str_repeat('x', PromptCut::CEILING_BYTES - $around + $over)."\n");
+        $this->reviewedAt($longHead);
+        $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
+
+        $brief = $this->reviewedAt($secondHead)->briefs[self::ROLES[0]];
+
+        self::assertSame([$isScoped, $isScoped], [$brief->since instanceof ScopedReReview, null !== $brief->protected?->diff]);
+        self::assertSame($isScoped, $brief->change->diff !== $this->repository->diff($this->base, $secondHead));
+        self::assertSame(['rules/long.txt'], [...$brief->protected->changes->paths ?? []]);
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -165,6 +256,14 @@ final class ScopedReReviewTest extends KernelTestCase
     {
         $this->repository->remove();
         parent::tearDown();
+    }
+
+    // On a fixture of its own, because the fixture hands its list of protected paths to every reviewer it runs.
+    private function protectedAs(ProtectedChanges $changes): void
+    {
+        $heads = self::createStub(ProtectedHeads::class);
+        $heads->method('of')->willReturn($changes);
+        $this->fixture = new RoundFixture(self::getContainer(), checkoutRoot: $this->repository->path, protected: $heads);
     }
 
     private function cartWith(string ...$lines): string

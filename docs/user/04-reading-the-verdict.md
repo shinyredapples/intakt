@@ -87,6 +87,8 @@ You fix F1 and F2, commit to the branch and press **Start round 2**. The path gr
 
 In the second pass, each reviewer sees only what changed since the commit it last reviewed, its own earlier verdict, and the findings still open, with their ids (the Technical writer: only those on docs pages). It marks fixed ones resolved, the rest repeats: F2 stays F2.
 
+When a change touches protected files, each code reviewer also sees everything it does to them, to say whether the rules got weaker.
+
 Missing work your Decisions move to a named later issue stays a follow-up on every commit until the change adds it or drops or changes that number. A decision inside a code example moves nothing. A bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
 
 From round two, a new P1 or P2 drops to P3, unless marked a regression or naming a requirement it breaks.

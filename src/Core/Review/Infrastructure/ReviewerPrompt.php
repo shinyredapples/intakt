@@ -91,7 +91,7 @@ final readonly class ReviewerPrompt
         TEXT."\n\n".'Every finding names the file and line where you saw the problem and the rule it breaks. Give every finding a "title" of 3 to 6 plain words that names the problem (for example "'.Finding::TITLE_EXAMPLE.'") and a "kind": "security", "logic", "missing test", "tidy-up" or "other". When a finding claims a name, file or test is missing or not implemented, set "search_target" to {"kind":"name"|"file"|"test","value":"<exactly what you searched for>"}; otherwise leave it null. List in "tags" every risk the problem carries: "security", "data loss" or "concurrency"; leave it empty when it carries none. Answer "approve" only when you found nothing that must change.';
 
     // The code lane alone, because the Technical writer reads only the docs and no class of its counts (docs/design/05-architecture/07-reviews.md).
-    private const string PROTECTED_CLASS = 'Classify the protected part of the change, meaning its edits to gates, CI configuration, agent instructions, dependency policy or the boot harness: set "protected" to "tightens", "neutral" or "loosens" (the rules those files enforce get stricter, stay as they are or get weaker) and "protected_reason" to one sentence that says why. When the diff edits none of them, leave both null.';
+    private const string PROTECTED_CLASS = 'Classify the protected part of the whole change at the head under review, meaning everything the change does to gates, CI configuration, agent instructions, dependency policy, the boot harness and every path a note from Intakt names as protected: set "protected" to "tightens", "neutral" or "loosens" (the rules those files enforce get stricter, stay as they are or get weaker) and "protected_reason" to one sentence that says why. In a re-review the class is still of the whole change, never only of the delta, so give it again also when the delta leaves those files alone. Leave both null only when the whole change touches no protected path.';
 
     // The rules are the docs rules of AGENTS.md and docs/design/05-architecture/07-reviews.md#the-technical-writer; OwnerProposals makes a proposal an owner's P3 because a prompt cannot hold the model to a severity, whatever severity the model gives it.
     private const string DOCS_INTRO = <<<'TEXT'
@@ -179,6 +179,7 @@ final readonly class ReviewerPrompt
             $reReview->diffMessageOf($brief->since, $conversation->lane, $this->diffOf($brief)),
             ...$this->cutDiffRuleFor($brief),
             ...$reReview->earlierVerdictOf($brief),
+            ...new ProtectedPartMessages($this->fence, $this->assembly)->of($brief->protected),
         ];
 
         // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings, and none for a catch-up review, because the notes can hold what the substitute found on this very change.

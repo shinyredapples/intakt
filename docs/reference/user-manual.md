@@ -3623,6 +3623,8 @@ The first time a reviewer reviews a change, it is shown the whole diff. On a lat
 
 It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text). Each finding stands under the change's id and says whether it is `open now` or `closed now`.
 
+When the change touches protected paths, a code reviewer is also shown what the whole change does to them, because it says for every head whether the change loosens the rules those files enforce. It judges its findings on the delta alone. When that part is too long for one prompt (over 100000 bytes), the reviewer is shown the whole diff instead of the delta.
+
 The reviewer is shown the whole diff, without the earlier verdict, when Intakt cannot tell the change's id and state of every finding in it. That happens, for example, with a round that never completed.
 
 A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head.

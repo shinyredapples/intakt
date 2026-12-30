@@ -18,6 +18,7 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
+use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\ReviewProxy;
@@ -41,6 +42,7 @@ use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
+use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
@@ -106,6 +108,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\EndedRoundCheckouts;
 use Intakt\Core\Review\UseCase\RunReviewRound\HeadCheckOfRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
+use Intakt\Core\Review\UseCase\RunReviewRound\ProtectedParts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReplacedHeadReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewedHeads;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
@@ -221,6 +224,8 @@ final readonly class RoundFixture
         private ?ReplacedHeads $replacedHeads = null,
         // Not the application's check, because the fixture's reviews run on an engine that no test here starts.
         private ReviewProxy $proxy = new ReadyReviewProxy(),
+        // The application's list over its mirrors unless a test names the protected paths itself.
+        private ?ProtectedHeads $protected = null,
     ) {
         $entities = $container->get('doctrine.orm.entity_manager');
         $this->entities = $entities;
@@ -410,7 +415,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new ReviewProxyWait($this->proxy, new ReviewerPanels($entities), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([]))), new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities), new ReplacedHeadReviews($this->replacedHeads ?? $this->container->get(ReplacedHeads::class), new ReviewerPanels($entities), $this->leases($entities, $ledger), $this->liveProgress($entities), $this->checkoutsOn($entities), $this->log), $this->checkoutsOn($entities), $this->substituteTurns($entities, $ledger));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new ReviewProxyWait($this->proxy, new ReviewerPanels($entities), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ProtectedParts($this->protected ?? $this->container->get(ProtectedHeads::class), new PromptCut(new Fence()))), new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities), new ReplacedHeadReviews($this->replacedHeads ?? $this->container->get(ReplacedHeads::class), new ReviewerPanels($entities), $this->leases($entities, $ledger), $this->liveProgress($entities), $this->checkoutsOn($entities), $this->log), $this->checkoutsOn($entities), $this->substituteTurns($entities, $ledger));
     }
 
     // The application's store, so a test records a head's check result where the check job records it.

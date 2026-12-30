@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 use Closure;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
+use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ScopedReReview;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReReviewScope;
@@ -24,8 +25,21 @@ final readonly class ScopedReReviews
         private ReviewRounds $rounds,
         private StoredVerdicts $verdicts,
         private RoundLedgerReading $ledger,
+        private ProtectedParts $protected,
         private DeltaSinceReview $delta = new DeltaSinceReview(),
     ) {
+    }
+
+    // With the protected part of the whole change for every lane but the docs one, whose reviewer gives no class.
+    /**
+     * @param Closure(string): string $partOf
+     * @param list<Finding>           $known
+     */
+    public function scopeOf(RoundReviewer $reviewer, Closure $partOf, array $known): ReReviewScope
+    {
+        $scope = $this->diffScopeOf($reviewer, $partOf, $known);
+
+        return ReviewLane::Docs === ReviewLane::ofRole($reviewer->roleName()) ? $scope : $this->protected->addedTo($scope, $reviewer->round());
     }
 
     // Chosen on the part of the diff the reviewer's lane is shown, because a delta that leaves the docs unchanged gives the Technical writer nothing to judge or cite. The findings of the brief decide too, because an earlier verdict may only show findings whose state the brief knows.
@@ -33,9 +47,9 @@ final readonly class ScopedReReviews
      * @param Closure(string): string $partOf
      * @param list<Finding>           $known
      */
-    public function scopeOf(RoundReviewer $reviewer, Closure $partOf, array $known): ReReviewScope
+    private function diffScopeOf(RoundReviewer $reviewer, Closure $partOf, array $known): ReReviewScope
     {
-        $round = $reviewer->round();
+        $round =$reviewer->round();
         $whole = $partOf($round->diff());
         $last = $this->lastReviewBy($reviewer);
         $since = $last instanceof RoundReviewer ? $this->reviewShownAgain($last, $known) : null;

@@ -19,9 +19,9 @@ use Symfony\Component\Validator\Constraints\Valid;
 final readonly class Verdict
 {
     // The class's schema, shared with CitingVerdict, because both reviewers' forms must ask for the same classes in the same words.
-    public const string CLASS_ASKED = 'Only when the change touches protected paths: whether it makes the rules those files enforce stricter ("tightens"), leaves them as they are ("neutral") or weakens them ("loosens"). null otherwise.';
+    public const string CLASS_ASKED = 'The class of the protected part of the whole change at the head under review, never only of a re-review\'s delta: whether the whole change makes the rules those files enforce stricter ("tightens"), leaves them as they are ("neutral") or weakens them ("loosens"). null only when the whole change touches no protected path.';
     public const array CLASSES = [ProtectedClass::Tightens->value, ProtectedClass::Neutral->value, ProtectedClass::Loosens->value, null];
-    public const string CLASS_REASON_ASKED = 'One sentence saying why the protected part has that class. null when "protected" is null.';
+    public const string CLASS_REASON_ASKED = 'One sentence saying why the protected part of the whole change has that class. null only when "protected" is null.';
 
     /**
      * @param list<Finding> $findings

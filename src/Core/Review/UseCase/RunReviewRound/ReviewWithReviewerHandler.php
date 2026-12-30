@@ -244,7 +244,7 @@ final readonly class ReviewWithReviewerHandler
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
         [$scoped, $backInScope] = $this->scopedOf($round, $recorded);
         $shown = $this->reReviews->scopeOf($reviewer, fn (string $diff): string => $this->diffFor($lane, $diff), [...$open, ...$closed]);
-        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since, $closed);
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since, $closed, $shown->protected);
 
         return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()), $reviewer->substitution());
     }

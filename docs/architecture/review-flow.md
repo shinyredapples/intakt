@@ -482,7 +482,7 @@ A closed id under `resolved` is dropped from the verdict. A `repeat` of a closed
 
 ## A scoped re-review
 
-A reviewer's later review of a change is shown only the delta from the head it last reviewed (#5319, [Reviews](../design/05-architecture/07-reviews.md)). `ReviewWithReviewerHandler` asks `ScopedReReviews::scopeOf()` for the diff of the reviewer's lane; the result is a `Domain/ReReviewScope` with the diff and, when it is a delta, a `Contract/ScopedReReview` (the reviewed head and the reviewer's earlier `Verdict`) that goes into `ReviewBrief::$since`.
+A reviewer's later review of a change judges only the delta from the head it last reviewed (#5319, [Reviews](../design/05-architecture/07-reviews.md)). `ReviewWithReviewerHandler` asks `ScopedReReviews::scopeOf()` for the diff of the reviewer's lane; the result is a `Domain/ReReviewScope` with the diff and, when it is a delta, a `Contract/ScopedReReview` (the reviewed head and the reviewer's earlier `Verdict`) that goes into `ReviewBrief::$since`.
 
 `ScopedReReviews` reads the change's stored rounds (`ReviewRounds::ofChange()`) and keeps the newest one before this round, with a recorded head, in which a reviewer of the same role name stored a verdict that is not one of Intakt's failure verdicts (`Verdict::isFailedReview()`). So a reviewer that missed a round, or failed in it, is scoped from its own last reviewed head, and a stored verdict only chooses what is shown: it is never a vote on the new head.
 
@@ -504,9 +504,17 @@ A delta shorter than the whole diff stays scoped, even when it is close in size.
 
 `ReviewerPrompt`, through `ReReviewMessages`, then names the diff "The delta since your last review:" and adds `RE_REVIEW_INTRO` with the earlier verdict fenced as `UntrustedSource::EarlierVerdict` ([Reviewer agent](reviewer-agent.md)).
 
+A re-review of a protected head has two scopes (#6089). Findings are judged on the delta, while [the class of the protected part](review-verdicts.md#the-class-of-the-protected-part) is of the whole change. So `ProtectedParts` adds a `Contract/ProtectedPart` to the brief of every code reviewer. It asks `ProtectedHeads`, as the owner's request does, so every protected path the project configures counts.
+
+- **Whole diff shown:** the prompt names the protected paths.
+- **Delta shown:** it also holds the files of the whole diff that touch them (`ProtectedPartOfDiff`).
+- **Paths unreadable:** the whole change counts as protected, so the whole diff is the part.
+- **Part over 100000 bytes:** the reviewer gets the whole diff instead of the delta, under the rules for a cut diff.
+- **No protected path, or the docs lane:** nothing is added.
+
 After the reviewer's own approval, `Infrastructure/UntouchedAfterApproval` (called from `ScopedFindings::counted()`, so the in-process reviewer and the review job count alike) stores a new P2 whose file and line is not a line the delta adds (`Infrastructure/DiffAddedLines`) as a P3; a hunk's context lines count as untouched. A P1, a repeat and a finding without a file and line keep their severity. The lowered P3 is judged by the verdict step like any other P3.
 
-Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedReReviewTest.php` (`persistence` group, real git repositories), `tests/Core/Review/Infrastructure/DeltaSinceReviewTest.php`, `UntouchedAfterApprovalTest.php`, `ReviewerPromptReReviewTest.php`, `tests/Core/Review/Domain/ReReviewScopeTest.php` and `FullReviewPathsTest.php`.
+Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedReReviewTest.php` (`persistence` group, real git repositories), `tests/Core/Review/Infrastructure/DeltaSinceReviewTest.php`, `UntouchedAfterApprovalTest.php`, `ProtectedPartOfDiffTest.php`, `ReviewerPromptReReviewTest.php`, `tests/Core/Review/Domain/ReReviewScopeTest.php` and `FullReviewPathsTest.php`.
 
 ## A caller in a later split part
 

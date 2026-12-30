@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Domain;
 
+use Intakt\Core\Review\Contract\ProtectedPart;
 use Intakt\Core\Review\Contract\ScopedReReview;
 
 // The diff and the earlier review travel together, because a reviewer shown a delta must be told which head it starts from (docs/design/05-architecture/07-reviews.md).
@@ -12,6 +13,7 @@ final readonly class ReReviewScope
     private function __construct(
         public string $diff,
         public ?ScopedReReview $since,
+        public ?ProtectedPart $protected = null,
     ) {
     }
 
@@ -28,5 +30,10 @@ final readonly class ReReviewScope
         }
 
         return new self($delta, $since);
+    }
+
+    public function withProtectedPart(ProtectedPart $protected): self
+    {
+        return clone ($this, ['protected' => $protected]);
     }
 }

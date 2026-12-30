@@ -105,7 +105,8 @@ Other CI edits, gate tests, agent instructions and the boot harness are not floo
 **A code reviewer's class** (formerly a panel reviewer's class) counts only for the head it judged:
 - **A class belongs to the head it was given on.** Only the classes given on the current head decide; a loosening class on an older head does not send a later head to the owner.
 - **A missing class is never filled from an older head.** A current head without a valid class from a code reviewer goes to the owner, as above, even when an older head had one, and in either direction: an older tightening or neutral class does not clear it, and an older loosening class does not decide it.
-- **A loosening notice names its head.** A request or notice that says a reviewer classed the change as loosening names that head and quotes that reviewer's reason (`protected_reason`), fenced as untrusted text ([Threat model](14-threat-model.md#untrusted-text)). It leaves out a reason that is too long to quote whole or that the secret scan refuses.
+- **A loosening notice names its head.** A request or notice that says a reviewer classed the change as loosening names that head and quotes that reviewer's reason (`protected_reason`), fenced as untrusted text ([Threat model](14-threat-model.md#untrusted-text)). It leaves out a reason it cannot quote whole or that the secret scan refuses.
+- **A class is of the whole change.** It judges the protected part of the whole change at its head, also when a re-review shows the reviewer only what changed since its last review.
 
 Reason: a host job that looked for a loosening class in every comment on a pull request told the owner that a reviewer had classed a change as loosening, although both reviewers classed the current head neutral or tightening and approved; the loosening classes were from seven older heads, each for a real finding that was then fixed.
 

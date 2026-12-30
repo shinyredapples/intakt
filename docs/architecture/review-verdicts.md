@@ -182,4 +182,6 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 
 ## The class of the protected part
 
-`protected` (`tightens`, `neutral` or `loosens`) and `protected_reason` are a code reviewer's class of the protected part of one head. The code lane's instructions ask for them. Both answer forms (`Verdict` and `CitingVerdict`) take the fields' schema from the constants of `ReviewerAnswer/Verdict`. A class that is missing, no text or none of the three is read as no class, never as an invalid answer (`VerdictInText`), and counts as loosening on a protected head ([the request it raises](handed-to-intakt.md#a-request-a-verdict-raises)).
+`protected` (`tightens`, `neutral` or `loosens`) and `protected_reason` are a code reviewer's class of the protected part of the whole change at one head, never only of a re-review's delta. They are null only when the whole change touches no protected path. The code lane's instructions ask for them, and [the prompt names the protected paths](review-flow.md#a-scoped-re-review).
+
+Both answer forms (`Verdict` and `CitingVerdict`) take the fields' schema from the constants of `ReviewerAnswer/Verdict`. A class that is missing, no text or none of the three is read as no class, never as an invalid answer (`VerdictInText`), and counts as loosening on a protected head ([the request it raises](handed-to-intakt.md#a-request-a-verdict-raises)).
