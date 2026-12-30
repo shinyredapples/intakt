@@ -114,7 +114,7 @@ Plan task T7, part 2 (design: [Reviews](../design/05-architecture/07-reviews.md)
 
   Then `ReviewerAgent` turns an `approve`, or a `changes` of only P3 findings, which the quorum can count as approval (`Verdict::mayCountAsApproval()`; a reviewer's `blocked` with findings is judged as the `changes` it is recorded as), into `Verdict::cutApproval()`: `blocked` with the P1 finding `cut-approval` (fixable by the owner), a failed review like `no-tools`.
 
-  A `changes` or `blocked` answer keeps its findings. An answer of any decision that names a reserved failure id is refused as unreadable before that, so a cut diff never turns it into `cut-approval`.
+  A `changes` or `blocked` answer keeps its findings, but on cut input it gets no approval proof. An answer of any decision that names a reserved failure id is refused as unreadable before that, so a cut diff never turns it into `cut-approval`.
 
   The guard reads the severities the round will store: `ReviewerAgent` first applies `Domain\GoalpostRule` to the answer with the round's number (`ReviewBrief::$round`) and the open and closed findings, and returns that verdict, so from round 2 on a `changes` whose only P1 or P2 names no requirement and no regression (or repeats an earlier P3) is P3-only and is refused too (`ReviewerCutInputTest`).
 

@@ -26,7 +26,7 @@ Plain code decides the outcome from the votes and the list, never from a reviewe
 
 When the reviewers agree, the Code reviewers' verdict step needs no model call: all approve, or all raise the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
-So does a finding not every reviewer raised. With the same decision, an urgent or should-fix finding every reviewer raised is listed without the call, which gets the rest. When decisions differ, it gets every finding the quote check kept. With none kept, no call runs.
+So does a finding not every reviewer raised, or one about a line in a file your change does not touch. With the same decision, any other urgent or should-fix finding every reviewer raised is listed without the call, which gets the rest. When decisions differ, it gets every finding the quote check kept. With none kept, no call runs.
 
 ## No verdict on a merged pull request
 
@@ -61,7 +61,7 @@ Start with the P1 cards.
 
 Reviewers sometimes report nonexistent code. A finding is dropped when the change holds none of the names it quotes between backticks.
 
-A P3 may also quote the file it names. In a file your change does not touch, the owl keeps it only when your change breaks that line; an old defect there becomes a follow-up and never blocks you.
+A finding may also quote the file it names. In a file your change does not touch, the owl keeps it, even a P1 or P2, only when your change makes that line wrong. An old defect there becomes a follow-up and never blocks you.
 
 A dropped finding shows apart, marked **Quote not found in the code**. Its **Quoted code** shows its quotes and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
 
@@ -69,7 +69,7 @@ A finding that only says a PHP name, file or test is missing skips that check: i
 
 ## What the owl may drop, and what it may not
 
-The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 stays listed whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
+The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 stays listed whatever the owl marks it, unless it is about a line your change did not touch. Otherwise only a P3 leaves the list when the owl defers or rejects it.
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 

@@ -99,7 +99,7 @@ You updated Intakt last night. This morning no review starts, and a red banner s
 ## A finding you expected is not on the list
 
 - **What you see:** a reported problem is not under To fix.
-- **Why:** its quoted code was not in the change (for a P3, nor the file it names), it called a declared name, file or test missing, or the owl dropped a P3.
+- **Why:** its quoted code was not in the change nor the file it names, it called a declared name, file or test missing, or the owl dropped a P3 or a finding about a line the change did not touch.
 - **What to do:** find its card: **Quote not found in the code**, **Refuted by the head's code** or **Dropped**.
 
 ## Your agent cannot start a review

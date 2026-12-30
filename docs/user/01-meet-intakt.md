@@ -16,7 +16,7 @@ One review, from start to verdict:
 
 1. **The change arrives.** A branch of a git repository and one sentence saying what it should do.
 2. **The reviewers read it.** Each reviewer, the meerkat on the dashboard, reads the branch as it was when the review started, with read-only tools. When Intakt checked that exact version before pushing it, the reviewer is also told the check's result, so it does not run the check again.
-3. **Every finding must quote the code.** Plain code first looks for that code in the change and, for a P3, in the file it names. A finding about a name nobody wrote is dropped.
+3. **Every finding must quote the code.** Plain code first looks for that code in the change and in the file it names. A finding about a name nobody wrote is dropped.
 4. **The owl gives its verdict.** It sorts the findings into fix now, follow up later, or reject.
 5. **You get one verdict.** Approve, changes, or blocked, with the list To fix.
 
@@ -34,7 +34,7 @@ The verdict itself comes from plain code, never from a reviewer's wording. Your 
 
 Reviewers like to talk. The owl's job is to keep only what matters for this change:
 
-- **P1** must be fixed, **P2** should be. Every P1 and P2 finding that passed the quote check (for a finding that only says a PHP name, a file or a test is missing: that the head's code does not hold it) stays on the list, whatever the owl thinks of it, also when a reviewer marked it as a gap in a `bin/check` gate. A P3 marked that way goes to the follow-ups instead.
+- **P1** must be fixed, **P2** should be. Every P1 and P2 finding that passed the quote check (for a finding that only says a PHP name, a file or a test is missing: that the head's code does not hold it) stays on the list, whatever the owl thinks of it, also when a reviewer marked it as a gap in a `bin/check` gate. The exception: one about a line your change did not touch leaves when the owl defers or rejects it. A P3 marked as a gap goes to the follow-ups instead.
 - **P3** is a small remark. It stays only when the owl marks it to fix now.
 - When two reviewers report the same problem at the same place, the list shows it once.
 

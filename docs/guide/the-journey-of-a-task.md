@@ -152,15 +152,15 @@ flowchart TD
   run --> verdicts[Each returns a verdict:<br/>approve, or changes with findings;<br/>blocked only when Intakt holds it back]
   verdicts -. may carry .-> probes[A probe<br/>and its output]
   probes -.-> judge
-  verdicts --> judge[A quick judge step sorts the findings:<br/>serious findings it is given stay on the to-fix list,<br/>a small one is fixed now, later, or not at all;<br/>a reviewer with only small points set aside counts as approving]
+  verdicts --> judge[A quick judge step sorts the findings:<br/>serious findings about changed lines stay on the to-fix list,<br/>one about an untouched line, or a small one, is fixed now, later, or not at all;<br/>a reviewer with only findings set aside counts as approving]
   judge --> count[Plain code counts the votes]
   count -- enough reviewers approve --> pass[The Code reviewers approve]
   count -- not enough, something to fix now --> build[Back to the Developer]
   count -- not enough, nothing to fix --> held[Held back,<br/>nothing sent to the Developer]
 ```
 
-- **Findings have a severity:** P1 (wrong or unsafe: always blocks), P2 (a real defect: blocks), P3 (a nice-to-have: never blocks; a small fix in a file the change touches is marked "fix now", a bigger one becomes a follow-up, or is set aside).
-- **Plain checks drop some findings:** one drops a finding quoting code the change lacks. A P3 may also quote the file it names, and is fixed now only if the change broke that line. Another refutes a finding that only says a PHP name, file or test the head surely holds is missing. The judge cannot set aside a P1 or P2 the checks kept; the Developer gets it with the reason.
+- **Findings have a severity:** P1 (wrong or unsafe: blocks), P2 (a real defect: blocks; neither does if it is an old defect in a file the change does not touch), P3 (a nice-to-have: never blocks; a small fix in a file the change touches is marked "fix now", a bigger one becomes a follow-up, or is set aside).
+- **Plain checks drop some findings:** one drops a finding quoting code the change lacks. A finding may also quote the file it names; if the change does not touch that file, it is fixed now only if the change makes that line wrong. Another refutes a finding that only says a PHP name, file or test the head surely holds is missing. Any other P1 or P2 the checks kept cannot be set aside by the judge; the Developer gets it with the reason.
 - **Sent back only with something to fix:** a reviewer that asked for changes only over small points the judge put off or set aside, or over refuted findings, counts as approving; one whose points never reached the to-fix list otherwise (dropped by a check, or the judge's answer was unreadable) counts as not approving.
 - **No moving goalposts:** from round two, a new P1 or P2 drops to P3 unless the change broke it or it breaks a named rule or requirement.
 - **Reviews settle on a split:** from the second reviewed version, an approval beside a request for only P2 or P3 fixes approves, unless one is marked a security, data loss or concurrency risk; the open P2s go into the pull request text.
