@@ -70,7 +70,7 @@ final readonly class DecideRoundHandler
         }
     }
 
-    // Before the judge and the act list, so a finding quoting code that neither the change nor, for a P3, the file it names holds, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name, file or test skips the quote check, because its quote is the target it says is absent. The third list names the kept findings about an unchanged line, because the verdict step judges them by a rule of their own.
+    // Before the judge and the act list, so a finding quoting code that neither the change nor, for a P3, the file it names holds, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name, file or test skips the quote check, because its quote is the target it says is absent. The third list names the kept findings about an unchanged line of a file the change does not touch, because the verdict step judges them by a rule of their own.
     /**
      * @param list<Finding> $findings
      * @param list<string>  $moved
@@ -91,7 +91,7 @@ final readonly class DecideRoundHandler
         };
         $kept = [];
         $dropped = [];
-        $unchanged = array_values(array_filter($findings, fn (Finding $finding): bool => !in_array($finding->id, $moved, true) && $this->quotesOnlyAnUnchangedLine($round, $finding, $change)));
+        $unchanged = array_values(array_filter($findings, fn (Finding $finding): bool => !in_array($finding->id, $moved, true) && $this->quotesAnUntouchedFile($round, $finding)));
 
         foreach ($findings as $finding) {
             $drop = match (true) {
@@ -111,12 +111,12 @@ final readonly class DecideRoundHandler
         return [$kept, $dropped, $unchanged];
     }
 
-    // Only a P3, because a P1 or P2 stays on the act list whatever the verdict step marks it, so an old defect would block the change. Only the file the finding names, because a name found anywhere in the head would keep almost any invented quote.
-    private function quotesOnlyAnUnchangedLine(ReviewRound $round, Finding $finding, string $change): bool
+    // Only a P3, because a P1 or P2 stays on the act list whatever the verdict step marks it, so an old defect would block the change. Only the file the finding names, because a name found anywhere in the head would keep almost any invented quote. Never asked of the change, because one common name the change shares with the quote would hide that the line is unchanged. Not for a touched file, because a local edit there is act (docs/design/05-architecture/07-reviews.md).
+    private function quotesAnUntouchedFile(ReviewRound $round, Finding $finding): bool
     {
         $quotes = new QuotesInChange();
 
-        if (Severity::P3 !== $finding->severity || $finding->search_target instanceof SearchTarget || null === $quotes->reasonToDrop($finding, $change)) {
+        if (Severity::P3 !== $finding->severity || $finding->search_target instanceof SearchTarget || [] === $quotes->countedQuotes($finding->text) || in_array($finding->file, $this->rounds->filesOf($round), true)) {
             return false;
         }
 

@@ -126,7 +126,7 @@ final class VerdictStepAgentTest extends KernelTestCase
     {
         $this->decide(['F1' => Severity::P3], '{"marks":[{"id":"F1","mark":"defer"}]}');
 
-        self::assertMatchesRegularExpression('/marked \[P3, unchanged line\][^:]+:\\\\n- act: only when the change makes that line wrong[^\\\\]+\\\\n- defer: [^\\\\]+the change does not affect[^\\\\]+unsure[^\\\\]+\\\\n- reject: /', $this->sent[0]);
+        self::assertMatchesRegularExpression('/marked \[P3, unchanged line\] quotes code of a file that the change does not touch\.[^:]+:\\\\n- act: only when the change makes that line wrong[^\\\\]+\\\\n- defer: [^\\\\]+the change does not affect[^\\\\]+unsure[^\\\\]+\\\\n- reject: /', $this->sent[0]);
         $schema = new ReflectionProperty(DecidedFinding::class, 'mark')->getAttributes(Schema::class)[0]->newInstance();
         self::assertStringContainsString('A P3 finding marked as about an unchanged line is act only when the change makes that line wrong; it is defer when it is an old defect the change does not affect, and also when you are unsure whether the change makes the line wrong.', (string) $schema->description);
     }

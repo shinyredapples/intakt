@@ -22,7 +22,7 @@ final readonly class VerdictStepRequest
         public Uuid $round,
         // Because only a file the change already touches makes a P3 edit local, and the verdict step cannot see the diff.
         public Paths $changedFiles,
-        // Those of the findings whose quotes only the head holds, because plain code found them outside the change and the verdict step keeps one only when the change makes its line wrong.
+        // Those of the P3 findings that quote code of a file the change does not touch, because the verdict step cannot see where a quote stands and keeps such a finding only when the change makes its line wrong.
         public array $aboutUnchangedLines = [],
     ) {
     }

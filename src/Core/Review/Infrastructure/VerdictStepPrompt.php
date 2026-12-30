@@ -33,7 +33,7 @@ final readonly class VerdictStepPrompt
         - defer: the finding is real but needs its own design or tests, or files outside the change; it becomes a follow-up. Never defer a small local edit in a file the change already touches.
         - reject: the finding is wrong, a matter of taste, or against a non-goal of the task.
 
-        A finding whose first line is marked [P3, unchanged line] quotes code that the change does not hold but the file it names does. For it, these rules replace the ones above and the one for an unsure P3 below:
+        A finding whose first line is marked [P3, unchanged line] quotes code of a file that the change does not touch. For it, these rules replace the ones above and the one for an unsure P3 below:
         - act: only when the change makes that line wrong, for example because the change alters what the line calls, reads or describes. The finding must say what in the change does so.
         - defer: the finding is real but the defect was there before and the change does not affect it, or you are unsure whether the change makes the line wrong; it becomes a follow-up, also when the fix would be a small local edit.
         - reject: the finding is wrong, a matter of taste, or against a non-goal of the task.

@@ -24,6 +24,8 @@ use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
 use Intakt\Core\Review\Contract\RoundDecided;
 use Intakt\Core\Review\Contract\RoundProgress;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
@@ -822,7 +824,6 @@ final class DecideRoundTest extends KernelTestCase
         yield 'only in another file' => [['src/Order.php' => "return 0;\n", 'src/Other.php' => "ghostTotal();\n"], 'src/Order.php'];
         yield 'in a file the finding does not name' => [['src/Order.php' => "ghostTotal();\n"], null];
         yield 'in a file the head does not hold' => [['src/Other.php' => "ghostTotal();\n"], 'src/Order.php'];
-        yield 'outside the checkout' => [['src/Order.php' => "ghostTotal();\n"], '../src/Order.php'];
     }
 
     /**
@@ -834,6 +835,22 @@ final class DecideRoundTest extends KernelTestCase
         $this->checkOutHead($files);
 
         $this->assertDroppedForItsQuote($this->unchanged('A', Severity::P3, $named));
+    }
+
+    public function testAP3NamingAFileOutsideTheCheckoutThatHoldsItsQuoteIsStillDropped(): void
+    {
+        $this->checkOutHead(['src/Order.php' => "return 0;\n"]);
+        $outside = $this->checkout->path.'-outside.php';
+        file_put_contents($outside, "ghostTotal();\n");
+        $named = '../'.basename($outside);
+
+        try {
+            // The name reaches the file from the checkout, because a file no path reaches would prove nothing about the bound.
+            self::assertStringEqualsFile($this->checkout->path.'/'.$named, "ghostTotal();\n");
+            $this->assertDroppedForItsQuote($this->unchanged('A', Severity::P3, $named));
+        } finally {
+            unlink($outside);
+        }
     }
 
     public function testAP3NamingALinkToAFileThatHoldsItsQuoteIsStillDropped(): void
@@ -885,6 +902,40 @@ final class DecideRoundTest extends KernelTestCase
 
         self::assertSame(['F1', 'F2', 'F3'], array_column($this->askedOf($model), 0));
         self::assertSame(['F2'], $this->askedAsUnchangedLines($model));
+    }
+
+    public function testAP3OnAnUntouchedFileIsMarkedAlsoWhenTheChangeHoldsOneOfItsNames(): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "return \$this->total();\n", 'src/Order.php' => "return \$this->ghostTotal();\n"]);
+        $finding = new Finding('A', Severity::P3, 'src/Order.php', 1, null, '`$this->ghostTotal()` still reads the old total.', FixableBy::Builder, false, null, null);
+
+        $this->assertJudgedWithMarkers(['F1'], $finding, "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1 @@\n-return 0;\n+return \$this->total();\n");
+    }
+
+    public function testAP3QuotingAnUnchangedLineOfATouchedFileIsKeptWithoutTheMarker(): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\nghostTotal();\n"]);
+
+        $this->assertJudgedWithMarkers([], $this->unchanged('A', Severity::P3, 'src/Thing.php'));
+    }
+
+    /**
+     * @return iterable<string, array{string, ?SearchTarget}>
+     */
+    public static function findingsWithoutTheMarker(): iterable
+    {
+        yield 'quoting code only the change holds' => ['`new` hides the total.', null];
+        yield 'without a quote' => ['The old total is still read.', null];
+        yield 'with a quote plain code cannot read for sure' => ['` ghostTotal() ` still reads the old total.', null];
+        yield 'naming what it searched for' => ['`ghostTotal()` still reads the old total.', new SearchTarget(SearchTargetKind::Name, 'ghostTotal')];
+    }
+
+    #[DataProvider('findingsWithoutTheMarker')]
+    public function testAP3OnAnUntouchedFileWithoutASureQuoteFromItIsKeptWithoutTheMarker(string $text, ?SearchTarget $target): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "ghostTotal();\n"]);
+
+        $this->assertJudgedWithMarkers([], new Finding('A', Severity::P3, 'src/Order.php', 1, null, $text, FixableBy::Builder, false, null, null, search_target: $target));
     }
 
     public function testAFindingWithoutAQuoteAndASymbolAbsentFromTheChangeReachesTheJudge(): void
@@ -1144,6 +1195,21 @@ final class DecideRoundTest extends KernelTestCase
         self::assertSame(0, $model->calls);
         self::assertSame(['F1'], $this->droppedIds());
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => []]], $this->judgeCalls());
+    }
+
+    /**
+     * @param list<string> $marked
+     */
+    private function assertJudgedWithMarkers(array $marked, Finding $finding, string $diff = RoundFixture::DIFF): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$finding], [], []), new Verdict(Decision::Approve, [], [], []), $diff);
+        $model = new ScriptedDecision(new VerdictStepCall([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(['F1'], array_column($this->askedOf($model), 0));
+        self::assertSame($marked, $this->askedAsUnchangedLines($model));
+        self::assertSame([], $this->droppedIds());
     }
 
     /**
