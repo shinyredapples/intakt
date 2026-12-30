@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\OwnerAnswers;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -20,7 +21,7 @@ use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Symfony\Component\Lock\LockInterface;
 
 // Records the owner's newest decision on each open head, approval or send-back, whether or not a review ran there, because the owner may approve early and no review or CI round voids it. Once per decision, so what it settles is read from the ledger and not from the forge on every view.
-final readonly class OwnerApprovedHeads
+final readonly class OwnerApprovedHeads implements OwnerAnswers
 {
     public function __construct(
         private WatchedHeads $heads,
@@ -78,6 +79,25 @@ final readonly class OwnerApprovedHeads
         return true;
     }
 
+    // Held from choosing the heads to the decision, because every line it is made from is written under this lock: one written in between could count an approval on a head the forge was not asked about. Past the read marks, because they tell when a pass last looked and the caller needs what the owner says now. The head itself is compared with its record as the others are, because an approval deleted there must not let it through either.
+    public function isDependencyChangeApprovedNow(string $project, OpenChange $change): ?bool
+    {
+        $lock = $this->holds->tryToHold($project, $change->id->value);
+
+        if (!$lock instanceof LockInterface) {
+            return null;
+        }
+
+        try {
+            $listed = $this->listed($project, $change);
+            $this->record($project, $change, $this->answersOn($project, $change, [$listed, ...$this->heads->otherHeadsSharingItsDecisions($listed) ?? []]));
+
+            return $this->heads->isDependencyChangeApproved($listed);
+        } finally {
+            $lock->release();
+        }
+    }
+
     /**
      * @param list<ListedHead> $earlier
      *
@@ -110,9 +130,7 @@ final readonly class OwnerApprovedHeads
      */
     private function recordUnderThePublicationLock(string $project, OpenChange $change, array $answers): bool
     {
-        $said = array_filter($answers, static fn (NewestOwnerDecision $newest): bool => $newest->decision instanceof OwnerHeadDecision || $newest->approvalsVoidedUntil instanceof DateTimeImmutable);
-
-        if ([] === $said) {
+        if (!array_any($answers, static fn (NewestOwnerDecision $newest): bool => $newest->decision instanceof OwnerHeadDecision || $newest->approvalsVoidedUntil instanceof DateTimeImmutable)) {
             return true;
         }
 
@@ -123,16 +141,29 @@ final readonly class OwnerApprovedHeads
         }
 
         try {
-            foreach ($said as $head => $newest) {
-                $answered = new OpenChange($change->id, new CommitId($head), $change->updatedAt);
-                // The void first, because a decision older than the approval it voids counts again only without that approval.
-                $this->recordVoid($project, $answered, $newest->approvalsVoidedUntil);
-                $this->recordDecision($project, $answered, $newest->decision);
-            }
+            $this->record($project, $change, $answers);
 
             return true;
         } finally {
             $lock->release();
+        }
+    }
+
+    private function listed(string $project, OpenChange $change): ListedHead
+    {
+        return new ListedHead($project, $change->id->value, $change->head->hash);
+    }
+
+    /**
+     * @param array<string, NewestOwnerDecision> $answers
+     */
+    private function record(string $project, OpenChange $change, array $answers): void
+    {
+        foreach ($answers as $head => $newest) {
+            $answered = new OpenChange($change->id, new CommitId($head), $change->updatedAt);
+            // The void first, because a decision older than the approval it voids counts again only without that approval.
+            $this->recordVoid($project, $answered, $newest->approvalsVoidedUntil);
+            $this->recordDecision($project, $answered, $newest->decision);
         }
     }
 
@@ -160,10 +191,5 @@ final readonly class OwnerApprovedHeads
             // Redacted before it is stored, because the ledger is never rewritten and the note is whatever the owner pasted.
             $this->ledger->ownerDecided($project, $change, new OwnerHeadDecision($decision->kind, $decision->decidedAt, $this->redactor->redact($decision->note), $decision->review));
         }
-    }
-
-    private function listed(string $project, OpenChange $change): ListedHead
-    {
-        return new ListedHead($project, $change->id->value, $change->head->hash);
     }
 }

@@ -66,6 +66,9 @@ final readonly class LandHandler
         } catch (ForgeRateLimited $limit) {
             // Kept in the slot, because a rate limit says nothing about the head.
             $this->comeBackLater($land, LandingHeld::untilReset($limit, $land->project, $this->clock->now()));
+        } catch (OwnerAnswersNotRecorded) {
+            // Kept as well, because the lock is held for one publication or watcher step and the owner may have withdrawn nothing.
+            $this->comeBackLater($land, LandingHeld::untilTheOwnersAnswersAreRecorded($land->project));
         } catch (ForgeWriteFailed) {
             // Kept too, because a push to main or a read of it that could not run says nothing about the head either.
             $this->comeBackLater($land, LandingHeld::untilMainAnswers($land->project));
@@ -86,6 +89,7 @@ final readonly class LandHandler
      * @throws ForgeRateLimited
      * @throws ForgeWriteFailed
      * @throws LandingTurnEnded
+     * @throws OwnerAnswersNotRecorded
      */
     private function landInItsTurn(Land $land, DateTimeImmutable $readyAt, ?string $merged): void
     {

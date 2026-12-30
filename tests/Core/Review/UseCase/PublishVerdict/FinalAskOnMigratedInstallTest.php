@@ -6,7 +6,10 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\UseCase\DecideDependencyChange\DecideDependencyChange;
 use Intakt\Core\Git\UseCase\DecideDependencyChange\RevisionFiles;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
@@ -18,6 +21,8 @@ use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Merge\UseCase\Land\DependencyDecisionOpen;
+use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
@@ -29,6 +34,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\OwnerAnswers;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\StartedRound;
@@ -41,6 +47,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
@@ -54,6 +61,7 @@ use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot\BuildOnASlot;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
+use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\StandingQueryBus;
@@ -89,6 +97,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[CoversClass(RecoverVerdictPublication::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
 #[CoversClass(OwnerApprovedHeads::class)]
+#[CoversClass(DependencyDecisionOpen::class)]
 final class FinalAskOnMigratedInstallTest extends KernelTestCase
 {
     use BuildOnASlot;
@@ -445,6 +454,133 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame(['owner_asked first', 'owner_asked changed'], $this->ownerLines($heads));
     }
 
+    public function testAnUnchangedReworkLandsOnTheApprovalOfTheFirstHeadWithOneRequest(): void
+    {
+        $rig = $this->landingOnTheRemote();
+        $heads = $this->reworkCarryingAnApproval(self::reviewAt('2026-11-25T10:04:00Z', 'APPROVED'));
+        $rig->hand('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+
+        self::assertNull($rig->deliver(new Land('alpha', RecordedHandedOverPull::ADDRESS, $this->head, 1)));
+
+        self::assertSame($heads['rework'], $this->scenario->tipOf('main'));
+        self::assertSame([1, ['owner_asked first', 'owner_approved_head first']], [$this->shown()[0], $this->ownerLines($heads)]);
+        self::assertSame($this->landingLines('landing_slot_taken alpha %s', 'landing_attempted alpha %s', 'head_landed alpha %s', 'landing_slot_released alpha %s merged'), $rig->lines());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(RecordedOwnerDecisions, string): void, Closure(RecordedOwnerDecisions, string): void, string}>
+     */
+    public static function newerAnswersOnTheFirstHead(): iterable
+    {
+        $at = '2026-11-25T10:04:00Z';
+        $sendBack = static fn (RecordedOwnerDecisions $owner, string $head) => $owner->commented(RecordedOwnerDecisions::OWNER, 'changes '.$head.' Stop.', '2026-11-25T10:24:00Z');
+
+        yield 'the review dismissed' => [self::reviewAt($at, 'APPROVED'), self::reviewAt($at, 'DISMISSED'), 'owner_approvals_voided first'];
+        yield 'the comment deleted' => [self::approveCommentAt($at), self::deletedComments(), 'owner_approvals_voided first'];
+        yield 'a send-back after it' => [self::reviewAt($at, 'APPROVED'), $sendBack, 'owner_sent_back_head first'];
+    }
+
+    // No pass after the owner's newer answer, because a landing between two passes is the one that could still trust the recorded approval.
+    /**
+     * @param Closure(RecordedOwnerDecisions, string): void $approve
+     * @param Closure(RecordedOwnerDecisions, string): void $answer
+     */
+    #[DataProvider('newerAnswersOnTheFirstHead')]
+    public function testANewerAnswerOnTheFirstHeadStopsTheLandingOfTheRework(Closure $approve, Closure $answer, string $recorded): void
+    {
+        $rig = $this->landingOnTheRemote();
+        $heads = $this->reworkCarryingAnApproval($approve);
+        $before = $this->scenario->tipOf('main');
+        $answer($this->pull->owner, $heads['first']);
+        $rig->hand('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+
+        self::assertNull($rig->deliver(new Land('alpha', RecordedHandedOverPull::ADDRESS, $this->head, 1)));
+
+        self::assertSame([$before, []], [$this->scenario->tipOf('main'), $rig->world->moved]);
+        self::assertSame([1, ['owner_asked first', 'owner_approved_head first', $recorded]], [$this->shown()[0], $this->ownerLines($heads)]);
+        self::assertSame($this->landingLines('landing_slot_taken alpha %s', 'landing_refused alpha %s dependency_change', 'landing_slot_released alpha %s no_longer_ready'), $rig->lines());
+    }
+
+    // While git prepares the merge, because the first look has passed by then and only the one right before the push can see the withdrawal.
+    /**
+     * @param Closure(RecordedOwnerDecisions, string): void $approve
+     * @param Closure(RecordedOwnerDecisions, string): void $answer
+     */
+    #[DataProvider('newerAnswersOnTheFirstHead')]
+    public function testANewerAnswerDuringThePreparationNeverLetsTheReworkReachMain(Closure $approve, Closure $answer, string $recorded): void
+    {
+        $rig = $this->landingOnTheRemote();
+        $heads = $this->reworkCarryingAnApproval($approve);
+        $before = $this->scenario->tipOf('main');
+        $prepare = $rig->world->preparing;
+        $rig->world->preparing = function (BranchMerge $merge) use ($prepare, $answer, $heads): PreparedMerge|MainConflicts {
+            $answer($this->pull->owner, $heads['first']);
+
+            return $prepare($merge);
+        };
+        $rig->hand('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+
+        self::assertNull($rig->deliver(new Land('alpha', RecordedHandedOverPull::ADDRESS, $this->head, 1)));
+
+        self::assertSame([$before, 1, []], [$this->scenario->tipOf('main'), count($rig->world->prepared), $rig->world->moved]);
+        self::assertSame(['owner_asked first', 'owner_approved_head first', $recorded], $this->ownerLines($heads));
+        self::assertSame($this->landingLines('landing_slot_taken alpha %s', 'landing_refused alpha %s dependency_change', 'landing_slot_released alpha %s no_longer_ready'), $rig->lines());
+    }
+
+    // Between two deliveries of one job, because the merge of main is published by then and only its green CI is still awaited.
+    /**
+     * @param Closure(RecordedOwnerDecisions, string): void $approve
+     * @param Closure(RecordedOwnerDecisions, string): void $answer
+     */
+    #[DataProvider('newerAnswersOnTheFirstHead')]
+    public function testANewerAnswerWhileCiRunsOnTheMergeNeverLetsItReachMain(Closure $approve, Closure $answer, string $recorded): void
+    {
+        $rig = $this->landingOnTheRemote();
+        $heads = $this->reworkCarryingAnApproval($approve);
+        $before = $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $rig->hand('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+        $job = new Land('alpha', RecordedHandedOverPull::ADDRESS, $this->head, 1);
+        self::assertNotNull($rig->deliver($job));
+        $answer($this->pull->owner, $heads['first']);
+        $rig->world->mergedCi = [CiRunState::Succeeded];
+
+        self::assertNull($rig->deliver($job));
+
+        self::assertSame([$before, 1, []], [$this->scenario->tipOf('main'), count($rig->world->published), $rig->world->moved]);
+        self::assertSame(['owner_asked first', 'owner_approved_head first', $recorded], $this->ownerLines($heads));
+        self::assertSame($this->landingLines('landing_slot_taken alpha %s', 'landing_merge_prepared alpha %s', 'landing_refused alpha %s dependency_change', 'landing_slot_released alpha %s no_longer_ready'), $rig->lines());
+    }
+
+    #[DataProvider('changesOfOnePartOfTheDependency')]
+    public function testAReworkThatChangesOnePartOfTheDependencyAsksAgainAndDoesNotLandOnTheOldApproval(string $path, string $content): void
+    {
+        $rig = $this->landingOnTheRemote();
+        $heads = $this->reworkCarryingAnApproval(self::reviewAt('2026-11-25T10:04:00Z', 'APPROVED'), [$path, $content]);
+        $before = $this->scenario->tipOf('main');
+        $rig->hand('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+
+        self::assertNull($rig->deliver(new Land('alpha', RecordedHandedOverPull::ADDRESS, $this->head, 1)));
+
+        self::assertSame([$before, []], [$this->scenario->tipOf('main'), $rig->world->moved]);
+        self::assertSame([2, ['owner_asked first', 'owner_approved_head first', 'owner_asked rework']], [$this->shown()[0], $this->ownerLines($heads)]);
+        self::assertSame($this->landingLines('landing_slot_taken alpha %s', 'landing_refused alpha %s dependency_change', 'landing_slot_released alpha %s no_longer_ready'), $rig->lines());
+    }
+
+    // Refused for its paths and not for its dependencies, because the carried approval settles only the dependency change.
+    public function testAProtectedReworkStaysRefusedAlthoughItCarriesTheApprovalOfItsDependencyChange(): void
+    {
+        $rig = $this->landingOnTheRemote();
+        $heads = $this->reworkCarryingAnApproval(self::reviewAt('2026-11-25T10:04:00Z', 'APPROVED'), ['bin/check', "changed\n"]);
+        $before = $this->scenario->tipOf('main');
+        $rig->hand('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+
+        self::assertNull($rig->deliver(new Land('alpha', RecordedHandedOverPull::ADDRESS, $this->head, 1)));
+
+        self::assertSame([$before, []], [$this->scenario->tipOf('main'), $rig->world->moved]);
+        self::assertSame(['owner_asked first', 'owner_approved_head first', 'owner_asked rework'], $this->ownerLines($heads));
+        self::assertSame($this->landingLines('landing_slot_taken alpha %s', 'landing_refused alpha %s protected_paths', 'landing_slot_released alpha %s no_longer_ready'), $rig->lines());
+    }
+
     public function testASendBackAfterAnApprovalIsNotOverruledByThatApprovalOnALaterHead(): void
     {
         $this->openPullOf('bin/check');
@@ -678,6 +814,47 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $lines = $this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided);
 
         return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.array_search(PayloadFields::of($line)->text('head'), $heads, true), iterator_to_array($lines, false));
+    }
+
+    // The landing job over the install's ledger and its own reader of the owner's answers, on the bare remote the watcher's mirror follows. Built before the first pass, because the rig empties the tables.
+    private function landingOnTheRemote(): LandingRig
+    {
+        $rig = new LandingRig(self::getContainer());
+        $rig->landOnTheRemoteOf($this->scenario);
+        $rig->ownerAnswers = self::getContainer()->get(OwnerAnswers::class);
+        $rig->world->protecting = new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/check']])->ofLanding(...);
+
+        return $rig;
+    }
+
+    // Asked on the first head, approved there and carried to the rework, all through the watcher's passes; without a change of its own the rework keeps the decision.
+    /**
+     * @param Closure(RecordedOwnerDecisions, string): void $approve
+     * @param array{string, string}                         $change
+     *
+     * @return array{first: string, rework: string}
+     */
+    private function reworkCarryingAnApproval(Closure $approve, array $change = ['src/Thing.php', "reworked\n"]): array
+    {
+        $this->openPullOf('composer.json', '{"require": {"acme/tool": "^1.0"}}');
+        $this->push('composer.lock', self::lockFrom('https://example.invalid/a.zip'));
+        $this->pull->ciConclusion = 'failure';
+        $this->passAt('+0 minutes');
+        $first = $this->head;
+        $approve($this->pull->owner, $first);
+        $this->passAt('+10 minutes');
+        $this->push(...$change);
+        $this->passAt('+20 minutes');
+
+        return ['first' => $first, 'rework' => $this->head];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function landingLines(string ...$lines): array
+    {
+        return array_map(static fn (string $line): string => sprintf($line, RecordedHandedOverPull::ADDRESS), array_values($lines));
     }
 
     // In place of the review before it, because GitHub keeps a dismissed review and only changes its state.

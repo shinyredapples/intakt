@@ -42,6 +42,17 @@ final readonly class DecisionLines
         return $reading instanceof RecordedEvent ? $this->shownIn($reading) : null;
     }
 
+    // Null while the head was never read, because what it changes is then unknown.
+    /**
+     * @return ?list<string>
+     */
+    public function dependencyDecisionsAt(string $head): ?array
+    {
+        $shown = $this->shownAt($head);
+
+        return null === $shown ? null : array_values(array_filter($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':')));
+    }
+
     public function isByDependencyBot(string $head): bool
     {
         $reading = $this->readingOf($head);
@@ -68,7 +79,7 @@ final readonly class DecisionLines
         return new OwnerDecisionLines(array_values(array_filter($this->lines, fn (RecordedEvent $line): bool => $head === $this->headOf($line))));
     }
 
-    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw, and landing asks for an approval of the head itself.
+    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw.
     /**
      * @return list<string>
      */

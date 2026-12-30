@@ -137,7 +137,7 @@ On top, the **Security engineer** runs two separate sessions that never see what
 
 - **Your approval comes from your own GitHub account** and names the exact version you approved. A later push needs a new approval. If reviewers send the change back after you approved, the fix is a new version: you are asked again only once it has passed review and CI, never while it is still being fixed.
 
-  A decision only you can make, such as a new package from an outside company, is the exception: it is asked once it first shows up, and not again while that part stays unchanged. The merge still waits for passing checks, reviews and your approval of that version.
+  A decision only you can make, such as a new package from an outside company, is the exception: it is asked once it first shows up, and not again while that part stays unchanged. The merge still waits for passing checks, reviews and your approval of that part.
 
   (Planned:) A merge you approved because the change hit a limit such as secrets holds the same way: a fix that leaves the same files hitting the same limits, exactly as you approved them, does not ask you again ([above](#when-intakt-asks-you-and-why)).
 - **No agent can fake it:** agents have no GitHub access, and Intakt's own account never writes an approval. Labels can't stand in for an approval either.

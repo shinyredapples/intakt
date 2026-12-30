@@ -2701,7 +2701,7 @@ For a change to protected paths, or a dependency change the policy sends to you,
 
 Each early question gets its own `owner_asked` event, with the change it asks about and without a round. Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again.
 
-To take back an approval you gave on an earlier head, dismiss your review there, or delete or edit your `approve` comment. The next look records it as `owner_approvals_voided`, and the newer head waits for you again without a second question. A deleted or edited comment on the head the pull request shows now is noticed only after the next push.
+To take back an approval you gave on an earlier head, dismiss your review there, or delete or edit your `approve` comment. The next look records it as `owner_approvals_voided`, and the newer head waits for you again without a second question. A deleted or edited comment on the head the pull request shows now is noticed only after the next push, or when a head with a dependency change you decide is about to land.
 
 When you sent an earlier head back and a rework keeps the change, you are asked once more, when the rework has green CI, approving reviews and no conflict with main. A dependency bot's pull request is never asked early.
 
@@ -4593,6 +4593,8 @@ A head you hand over is ready at that moment. One Intakt hands over [at the roun
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the head was ready. Otherwise there is no task to read, so this part is skipped. Intakt reads the task and the pull request once more right before it moves main, so `hands-off`, a draft or your send-back in between still stops the landing. So does a review that ends in between and takes the head's `merge` back.
 
+For a dependency change you decide, Intakt also reads your answers on GitHub at each of these looks, on this head and on earlier ones with the same change. So an approval you take back stops the landing at once. While Intakt is publishing something on the pull request or recording your answer there, the head keeps the slot and Intakt looks again a minute later.
+
 A head that passes has main merged into its branch; one that already holds main needs no merge. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
 These heads are refused, and nothing is pushed:
@@ -4602,7 +4604,7 @@ These heads are refused, and nothing is pushed:
 - `branch_unavailable`: the pull request comes from another repository.
 - `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself; Intakt will merge such pull requests later.
 - `pull_request_draft`: the pull request is a draft, which is how you park one. Mark it ready for review and hand it over again.
-- `dependency_change`: the head changes dependencies in a way you decide, or Intakt has not read that change yet, and you have not approved this head. An approval of an earlier head is not enough here yet. Approve the commit the pull request shows, wait for the watcher pass that records it (`owner_approved_head`), and hand that commit over.
+- `dependency_change`: the head changes dependencies in a way you decide, and your newest answer to that change is no approval: you never gave one, took it back, or sent a head with that change back. Your approval of an earlier head counts while the change stays the same. Or Intakt has not read the change yet, and then only an approval of this head counts. Approve the commit the pull request shows and hand it over again.
 - `owner_sent_back`: your newest recorded [decision on that head](#reviewing-a-branch) is a send-back, or you sent back the head Intakt merged main into to make it. To land it after all, approve the commit the pull request shows now, wait for the watcher pass that records it (`owner_approved_head`), and hand that commit over. After Intakt pushed its merge, that commit is the merge; an approval of the commit before it is not recorded.
 - `review_changed`: the head was reviewed again on the same commit after it was ready to land, and the newest review no longer says `merge`, or says `hand_over` ([the round budget](#reviewing-a-branch)). Read that review. To land the head all the same, hand it over with `intakt:lanes:land`: your hand-over after the review counts. When Intakt can no longer find that review's result, it refuses the head too, also after your hand-over; have the commit reviewed again first.
 - `protected_paths`: the head, or its merge with main, changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it; landing your approved heads comes later.

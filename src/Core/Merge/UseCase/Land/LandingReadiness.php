@@ -41,6 +41,7 @@ final readonly class LandingReadiness
     // CI is read before the task and the pull request so an edit made during the slow CI read is still seen, and main is read first and last so a push to main meanwhile rejects the head (test_fixpass_git.py); a rate limit is no answer about the head, so it reaches the caller.
     /**
      * @throws ForgeRateLimited
+     * @throws OwnerAnswersNotRecorded
      */
     public function mergeOf(Land $land, DateTimeImmutable $readyAt): BranchMerge|LandingRefusal
     {
@@ -58,6 +59,7 @@ final readonly class LandingReadiness
     // For a head that already holds main, right before its push: git's fetches and the protected-path check take long enough for a person to take the item over, so everything but CI is read once more.
     /**
      * @throws ForgeRateLimited
+     * @throws OwnerAnswersNotRecorded
      */
     public function landingOf(Land $land, DateTimeImmutable $readyAt, BranchMerge $checked): BranchMerge|LandingRefusal
     {
@@ -73,6 +75,7 @@ final readonly class LandingReadiness
     /**
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
+     * @throws OwnerAnswersNotRecorded
      */
     public function shownOfTheMerge(Land $land, DateTimeImmutable $readyAt, string $merged): BranchMerge|LandingRefusal
     {
@@ -121,7 +124,7 @@ final readonly class LandingReadiness
             $this->sentBackWork->isIn($land, $land->head) => LandingRefusal::OwnerSentBack,
             $this->newerJudgment->withdraws($land) => LandingRefusal::ReviewChanged,
             // Before the edit too, because Intakt's question counts as one.
-            $this->dependencyDecision->holds($land) => LandingRefusal::DependencyChange,
+            $this->dependencyDecision->holds($land, $pull->updatedAt) => LandingRefusal::DependencyChange,
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => $this->mainRefusal($land, $main) ?? new BranchMerge($land->project, $branch, $land->head, $main->name, $main->head->hash),
@@ -160,7 +163,7 @@ final readonly class LandingReadiness
             $refusal instanceof LandingRefusal => $refusal,
             $this->sentBackWork->isIn($land, $merged) => LandingRefusal::OwnerSentBack,
             $this->newerJudgment->withdraws($land) => LandingRefusal::ReviewChanged,
-            $this->dependencyDecision->holds($land) => LandingRefusal::DependencyChange,
+            $this->dependencyDecision->holds($land, $pull->updatedAt) => LandingRefusal::DependencyChange,
             $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => new BranchMerge($land->project, $branch, $pull->head->hash, $main->name, $main->head->hash),

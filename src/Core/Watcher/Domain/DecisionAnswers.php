@@ -26,7 +26,16 @@ final readonly class DecisionAnswers
             return null;
         }
 
-        return array_all($shown, $this->isApproved(...)) ? ProtectedAskState::Approved : ProtectedAskState::Open;
+        return $this->areApproved($shown) ? ProtectedAskState::Approved : ProtectedAskState::Open;
+    }
+
+    // False for no decision at all, because no answer covers a head nobody read.
+    /**
+     * @param list<string> $decisions
+     */
+    public function areApproved(array $decisions): bool
+    {
+        return [] !== $decisions && array_all($decisions, $this->isApproved(...));
     }
 
     // Whether the head's own approval no longer counts for a decision it shows, as it would not on a fresh head: a newer send-back is the newest answer on the decision, or a void covers the approval, and no still newer approval elsewhere lifts either. False for an older release's approval, because it names no time to compare.

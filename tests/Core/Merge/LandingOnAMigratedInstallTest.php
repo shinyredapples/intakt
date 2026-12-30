@@ -212,11 +212,7 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
         $this->rig = new LandingRig(self::getContainer());
         $this->migrateAnEmptyDatabase();
         $this->scenario = new MergeScenario();
-        $this->rig->world->pullBranch = 'intakt/task';
-        $this->rig->world->mainTip = fn (): string => $this->scenario->tipOf('main');
-        $this->rig->world->preparing = fn (BranchMerge $merge): PreparedMerge|MainConflicts => $this->scenario->merges()->prepare($merge, $this->scenario->remote);
-        $this->rig->world->publishing = fn (PreparedMerge $merge) => $this->scenario->merges()->publish($merge, $this->scenario->remote);
-        $this->rig->world->movingMain = fn (BranchMerge $landing): MainStanding => $this->scenario->advances()->advance($landing, $this->scenario->remote);
+        $this->rig->landOnTheRemoteOf($this->scenario);
     }
 
     protected function tearDown(): void
