@@ -3204,6 +3204,8 @@ php bin/console intakt:drain --wait -- <command>
 
 It drains the install, waits until no build runs, runs the command, then lifts its drain. An earlier drain of yours, or of a deploy killed while it still waited, is replaced and ends with it. The exit code is 0 only when the command succeeded and the drain was lifted.
 
+Run the deploy where the watcher and the workers run, with the same `var/locks` folder of the install. Sharing the database and the share directory is not enough, because `APP_SHARE_DIR` does not move `var/locks`. The deploy could then take the install for idle while a build runs, and a review or a queued build could start during its final check. See [Where the lock lives](../architecture/lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check).
+
 Once drained, a deploy waits only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. A build that already has its slot but still waits in the queue does not hold it up either: once the deploy finds the install idle, that build waits, keeps its slot, and starts by itself after the drain is lifted.
 
 After 4 hours, or when you press Ctrl-C, stop it (`SIGTERM`) or close its terminal while it waits, the deploy lifts the drain and exits 1 without starting the command. `nohup` does not change this: to let a deploy outlast its terminal, start it with `setsid` or in a terminal multiplexer.
