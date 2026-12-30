@@ -42,12 +42,13 @@ final readonly class StoredFindings
     ) {
     }
 
-    // The open findings are taken once here, under the change's lock, and stored with the round, because a reviewer that read the ledger at its own start could be told what another round of the change recorded meanwhile; under the canonical address, before the row is created, so two spellings of one pull request lock one row and number one sequence.
+    // The open and the closed findings are taken once here, under the change's lock, and stored with the round, because a reviewer that read the ledger at its own start could be told what another round of the change recorded meanwhile; under the canonical address, before the row is created, so two spellings of one pull request lock one row and number one sequence.
     public function openRound(string $project, string $change): ChangeRound
     {
         $stored = $this->locked($project, ChangeAddress::canonical($change));
+        $ledger = $this->ledgerOf($stored);
 
-        return $stored->openRound($this->written($this->ledgerOf($stored)->openForReviewers()));
+        return $stored->openRound($this->written($ledger->openForReviewers()), $this->written($ledger->closedForReviewers()));
     }
 
     /**
@@ -59,7 +60,16 @@ final readonly class StoredFindings
         return $this->findingsIn($round->openFindingsJson());
     }
 
-    // Open and resolved alike, under the ledger's ids, because a reviewer that resolved a claim the decisions moved out of scope may raise it again on a later head; only those first seen before the round, so a newer round of the change recorded meanwhile adds nothing. Read without the lock, because the brief only lowers what the decisions already move.
+    /**
+     * @return list<Finding>
+     */
+    public function closedFor(ReviewRound $round): array
+    {
+        // None, because a round stored before migration Version20261230100000 kept none; a retry opens a round that does.
+        return $this->findingsIn($round->closedFindingsJson());
+    }
+
+    // Open and resolved alike, under the ledger's ids, because a reviewer that resolved a claim the decisions moved out of scope may raise it again on a later head; only those first seen before the round, so a newer round of the change recorded meanwhile adds nothing. A reader that holds no lock is safe, because it writes nothing from this: ids are only added to the ledger, the lists stored with the round decide what was open or closed when it started, whatever status changed meanwhile, and completion reads the ledger again under the lock.
     /**
      * @return list<TrackedFinding>
      */

@@ -92,7 +92,7 @@ The `review_verdicts` MCP tool answers `developer` for a stored `builder` row an
 
 **The outcome and the act list agree** (issue #2643, D4 of #1860). A round that ends as `changes` always has a finding of a reviewer voting `changes` on its act list. No reviewer holds a round at `changes` only for P3 findings the verdict step deferred or rejected.
 
-The votes are counted once, when the verdict step is done: `DecidedRounds::record()` passes each reviewer's stored verdict through `Domain\CountedVote`. It is built from the round's reported findings (`StoredFindings::reportedIn()`, under the ledger's ids), the open ids the reviewers were shown (`StoredFindings::openFor()`) and the round's `DecidedFindings`.
+The votes are counted once, when the verdict step is done: `DecidedRounds::record()` passes each reviewer's stored verdict through `Domain\CountedVote`. It is built from the round's reported findings (`StoredFindings::reportedIn()`, under the ledger's ids), the ids the ledger gave before the round (`StoredFindings::recordedBefore()`) and the round's `DecidedFindings`.
 
 `RoundLedger::judgeDone()` records the counted decision of each reviewer that gave a verdict under `votes` in `judge_done` (reviewer id to `approve`, `changes` or `blocked`).
 
@@ -122,11 +122,11 @@ That covers a verdict whose finding the quote check dropped: the verdict step ne
 
 It also covers a P3 finding the verdict step gave no mark (an unreadable answer marks nothing, so it approves nothing) and a finding that matches no reported one. A `changes` verdict without findings is never approval.
 
-A reviewer's finding is matched to the reported findings by id when it is a repeat of an id it was shown. Otherwise it is matched by the fields `Domain\CountedVote` compares, because the ledger gives a new finding an id of its own.
+A reviewer's finding is matched to the reported findings by id when it is a repeat of an id the ledger gave before the round, of an open or closed finding. Otherwise it is matched by the fields `Domain\CountedVote` compares, because the ledger gives a new finding an id of its own.
 
 Those fields are severity, file, line, symbol, text, requirement, who can fix it (`fixable_by`), `regression`, `gate_gap`, evidence (probe and output, compared by value; no evidence matches only no evidence) and the search target (kind and value). Other stored fields, such as the title and the kind, are not compared.
 
-The change's finding ledger does not keep which reviewer reported which id. The `reviewer_findings_recorded` rows of the event ledger, written when the round completes, are read only by the dashboard's Trends page. So every match counts: a reported finding alike in all those fields that is on the act list keeps a new finding's vote at `changes`, but never a repeat's.
+The change's finding ledger does not keep which reviewer reported which id. The `reviewer_findings_recorded` rows of the event ledger, written when the round completes, are read by the dashboard's Trends page and by [a scoped re-review](#a-scoped-re-review), not by the vote. So every match counts: a reported finding alike in all those fields that is on the act list keeps a new finding's vote at `changes`, but never a repeat's.
 
 Another reviewer's finding of the same text that differs in any of those fields (another severity, requirement, evidence, `regression` or `gate_gap`) never counts for it. The severity that counts is the ledger's, which a new finding's stored verdict already holds, because `GoalpostRule` is applied before the verdict is stored.
 
@@ -138,14 +138,14 @@ A subscription CLI that read nothing through the review server gets `unread-appr
 
 A review job's own events show a whole read of the diff file before the answer: a `Read` of it for `claude_code`, a `read_diff` result that matches it for `codex` (`ReviewerInJob::stillCut()`). A `codex` reviewer in Intakt's own process shows, in its CLI's events, a read through the round's review server of every file the diff changes that the head still holds, each small enough for the server to answer whole (`ReviewerAgent::stillCut()`, see [Reviewer agent](reviewer-agent.md)). A cut task still gets `cut-approval`.
 
-Both guards see the severities the round will store. `ReviewerAgent` applies `GoalpostRule` to the answer, with the round's number (`ReviewBrief::$round`, set by `ReviewWithReviewerHandler`) and the open findings, before its cut-input guard, and returns that verdict to `SymfonyAiVendor`. So a `changes` whose P2 the second round lowers to P3 is refused like a P3-only one.
+Both guards see the severities the round will store. `ReviewerAgent` applies `GoalpostRule` to the answer, with the round's number (`ReviewBrief::$round`, set by `ReviewWithReviewerHandler`) and the open and closed findings, before its cut-input guard, and returns that verdict to `SymfonyAiVendor`. So a `changes` whose P2 the second round lowers to P3 is refused like a P3-only one.
 
 Tests: `tests/Core/Review/Domain/CountedVoteTest.php` covers both sides of each rule:
 
 - Deferred or rejected P3s approve; a P3 on the act list or a P2 gives `changes`.
 - A dropped P2, a dropped P3, an unmatched P3 or a P3 without a mark gives `blocked`; a dropped finding beside an act one gives `changes`.
 - A refuted finding approves for its own reviewer, also as an exact repeat of its id; a repeat with other text, another search target or another cited file, a quote drop of a name claim, and a refuted finding beside an act one do not. Through a real `FindingLedger`, a refuted new finding approves beside another reviewer's finding on the act list that differs only in its search target, and that one gives `changes`.
-- A repeat is matched by its shown id only; a repeat of an id not shown is matched by content, because the ledger gives each new finding an id of its own.
+- A repeat of an earlier id is matched by that id only; a repeat of any other id is matched by content, because the ledger gives each new finding an id of its own.
 - A deferred P3 approves beside another reviewer's P2 of the same text, and that P2 still gives `changes`.
 - Through a real `FindingLedger`, a deferred P3 approves beside another reviewer's P3 on the act list that differs only in its evidence, or only in `regression`, or only in `gate_gap`, and that one gives `changes`.
 - Two findings alike in every field give `changes` when either is on the act list.
@@ -374,9 +374,9 @@ A reviewer whose second answer cannot be read either is recorded as failed with 
 `VerdictUnreadable::becauseKeySafe()` records its reason as it is, because the reason is Intakt's own wording:
 
 - a malformed tool call, the round limit, or a review job that left no answer Intakt can read;
-- ids marked both resolved and repeat (all open ids), or finding ids reserved for failed reviews (Intakt's own constants, `Verdict::claimedFailureIds()`);
-- ids that were not open, when each has a ledger id's shape (a capital letter and at most 9 digits);
-- a Technical writer's finding outside the docs pages, or an open finding it repeats as a proposal;
+- ids marked both resolved and repeat (all ids the ledger gave), or finding ids reserved for failed reviews (Intakt's own constants, `Verdict::claimedFailureIds()`);
+- ids [the reviewer's brief does not hold](#ids-a-verdict-may-name), when each has a ledger id's shape (a capital letter and at most 9 digits);
+- a Technical writer's finding outside the docs pages, or a repeat of its that names a proposal for a finding that was none;
 - a broken constraint in `VerdictParser`, when its path holds only property names and list positions and its message template keeps no placeholder once numbers are filled in.
 
 `VerdictUnreadable::because()` takes any other reason, one that can quote the model's answer. That reason stays in the exception's message, and only a fixed text is recorded, the stage it is given (`VerdictUnreadableStage`, #5120):
@@ -390,7 +390,7 @@ A reviewer whose second answer cannot be read either is recorded as failed with 
 | `MissingField` | the verdict left out a required field | a left-out field, also when the JSON is a string or `null` |
 | `NotMapped` | the answer's JSON could not be mapped to a verdict | any other failure of the serializer |
 | `FailedValidation` | a field failed validation (path withheld) | a broken constraint whose path or message can hold the model's text |
-| `NotLedgerIds` | the verdict named ids that are not ledger ids | ids that were not open, at least one without a ledger id's shape |
+| `NotLedgerIds` | the verdict named ids that are not ledger ids | ids the brief does not hold, at least one without a ledger id's shape |
 
 `VerdictParser` tells the mapping stages apart by the classes in the exception's chain of causes, never by a message. `OpenFindingIds` gives `NotLedgerIds`. A round stored before the stages existed holds the class name `VerdictUnreadable` instead, which `FailureInWords` reads as the same words without a reason.
 
@@ -470,11 +470,23 @@ A reviewer does not repeat the check: the instructions of both lanes (`ReviewerP
 
 They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
 
+## Ids a verdict may name
+
+`OpenFindingIds::checkedAgainst()` is the one home of this rule (#6279). `ReviewerAgent`, `ReviewerInJob` and `ReviewWithReviewerHandler` call it. The handler does so for every vendor's verdict on both lanes, except Intakt's own failure verdicts.
+
+`ReviewBrief` holds `open`, the round's stored list, and `closed`, the findings that were closed when the round started, both cut to the docs pages for the Technical writer. `resolved` and `repeat` may name an id of either. Any other id, or one under both, is refused.
+
+Both lists are stored with the round when it opens (`review_round.open_findings` and `closed_findings`). An overlapping round may open a finding again, or move it to another file, between two reviewers of a round. The second one is still given it closed, on the file it had when the round started. A finding the overlapping round recorded first is in neither list.
+
+A closed id under `resolved` is dropped from the verdict. A `repeat` of a closed id opens the finding again under it: it keeps its severity, tags and owner routing, the scope rule applies to it, and `CountedVote` matches it by id. Tests: `ClosedFindingNamedAgainTest`, `OpenFindingIdsTest`, `ScopedFindingsTest` and `TechnicalWriterLaneTest`.
+
 ## A scoped re-review
 
 A reviewer's later review of a change is shown only the delta from the head it last reviewed (#5319, [Reviews](../design/05-architecture/07-reviews.md)). `ReviewWithReviewerHandler` asks `ScopedReReviews::scopeOf()` for the diff of the reviewer's lane; the result is a `Domain/ReReviewScope` with the diff and, when it is a delta, a `Contract/ScopedReReview` (the reviewed head and the reviewer's earlier `Verdict`) that goes into `ReviewBrief::$since`.
 
 `ScopedReReviews` reads the change's stored rounds (`ReviewRounds::ofChange()`) and keeps the newest one before this round, with a recorded head, in which a reviewer of the same role name stored a verdict that is not one of Intakt's failure verdicts (`Verdict::isFailedReview()`). So a reviewer that missed a round, or failed in it, is scoped from its own last reviewed head, and a stored verdict only chooses what is shown: it is never a vote on the new head.
+
+The earlier verdict's findings are shown under the ledger's ids (`RoundLedgerReading::reportedIdsOf()`), because two reviewers can give different findings the same id. `ReReviewMessages` marks each `open now` or `closed now`. When those ids are not recorded, or one is neither open nor closed in the brief, the reviewer gets the whole diff and no earlier verdict.
 
 `Infrastructure/DeltaSinceReview::of(checkout, reviewed, commits)` makes the delta in the round's checkout through `HardenedGit`, each call bounded to 60 seconds. It returns `null`, and the reviewer gets the whole diff, when:
 
@@ -547,9 +559,9 @@ A marker indented four spaces or a tab, a shorter one, one of the other characte
 
 `ScopedFindings::counted()` turns into P3 every finding of a verdict with the same claim key as one in `ReviewBrief::$scoped`: the file and the symbol without its namespace (`App\Cart->total()` reads `Cart::total`), length-prefixed. The line, the wording and the id play no part.
 
-A `repeat` of an open id counts only when the open finding under that id has the same claim key, so a reviewer that repeats an open defect's id in a moved claim's words leaves the defect open and blocking. Such a repeat of an open finding stored at P1 or P2 becomes a new finding and that id goes under `resolved`, because the ledger keeps an open finding's first severity and the counted vote reads it.
+A `repeat` of an id of the brief counts only when the finding under it has the same claim key, so a reviewer that repeats a defect's id in a moved claim's words leaves the defect blocking. Such a repeat of a finding stored at P1 or P2 becomes a new finding, and an open one's id goes under `resolved`, because the ledger keeps a finding's first severity and the counted vote reads it.
 
-A repeat of an id that was not open, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
+A repeat of an id the brief does not hold, or that the verdict also resolves, stays as it is, so `OpenFindingIds::checkedAgainst()` still refuses it.
 
 The handler applies it after `GoalpostRule` and before storing; `OpenFindingIds::asTheRoundCounts()` applies it for both reviewer paths before the read and cut-input guards. So the panel, the guards and the ledger count the same P3, and a `changes` of such P3s only may count as approval like any other.
 
@@ -559,9 +571,9 @@ The quote check skips those ids, because a moved claim often quotes a symbol the
 
 A head whose diff adds a caller, or whose task loses or changes the successor's number, leaves `$scoped` empty, and the finding counts as the reviewer gave it. A claim no earlier round recorded is left to the prompt.
 
-`ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the open P3 claims whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::changesUnderReviewBefore()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope.
+`ScopedFindings::backInScope()` puts into `ReviewBrief::$backInScope` the P3 claims, open or closed, whose scope ended and that the scope lowered when the ledger first recorded them. That is read from the rounds already stored (`ReviewRounds::changesUnderReviewBefore()`): on the task and diff of the claim's first round, a claim of the same key recorded before that round was out of scope.
 
-A P1 or P2 repeat of such an open claim starts again under a new id at the reviewer's severity, its old id resolved. A P3 whose first round is no longer stored keeps it. A P3 a reviewer gave by itself on a round the scope also held reads as lowered: nothing stored tells the two apart, and that reading only lets the claim block again once the scope ended (maintainer decision on #4991). Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
+A P1 or P2 repeat of such a claim starts again under a new id at the reviewer's severity, an open one's old id resolved. A P3 whose first round is no longer stored keeps it. A P3 a reviewer gave by itself on a round the scope also held reads as lowered: nothing stored tells the two apart, and that reading only lets the claim block again once the scope ended (maintainer decision on #4991). Tests: `tests/Core/Review/UseCase/RunReviewRound/ScopedFindingsAcrossHeadsTest.php`, `tests/Core/Review/Infrastructure/ScopedFindingsTest.php`.
 
 ## The review size limit
 
@@ -693,6 +705,31 @@ Tests, with the marker and the rule in the prompt in `VerdictStepAgentTest` and 
 - Marked: both reviewers raise it and it is acted on; deferred, both votes count as approval; the change holds one of its names.
 - Kept without the marker: in a touched file, for a quote only the change holds, without a sure quote, with a `search_target`.
 - Dropped: the quote is in no file, only in another file, outside the checkout or behind a link; the checkout is gone; a P1 and a P2.
+
+### When every finding is dropped
+
+A judged round can end `blocked` because each finding was dropped, by the quote check or the declaration check (issue #6274). `VerdictForTheLoop::dropsThatLeftNoVerdict()` recognizes it from the round's `judge_done` row and the stored verdicts when all three hold:
+
+- `findings` is empty, so no finding was kept;
+- `dropped` is not empty;
+- at least one reviewer's stored `changes`, not a failed review, was counted as `blocked`.
+
+The last condition keeps the drop of an approving reviewer's own note from being blamed for a round that a failed reviewer left without a verdict. The same holds for a `changes` whose every finding the declaration check refuted: it counts as `approve`, so beside a failed reviewer the round keeps the bare `Error`.
+
+When all three hold, the `Error` status keeps its description (`Intakt could not review this head.`), and `LoopReviewComment::allDroppedTextOf()` writes the comment before it. It never says that no reviewer could give a verdict:
+
+```text
+**Review by Intakt** (head aaaaaaaaaaaa)
+
+Intakt dropped every finding the reviewers reported on this head, so this round has no verdict. The dropped findings, each with its reason:
+
+- [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.
+  - Dropped: none of its 1 quoted code fragments is in the change
+```
+
+The comment comes also when another reviewer approved but the quorum was missed. When a reviewer also failed, `Reviewers without a verdict:` follows with one line per reviewer that has a reason. Finding and reason are redacted apart, each on its own line with `<!--` broken. There is no `json` block, so the loop reads no verdict, and a retry posts no second comment.
+
+Tests: `PublishVerdictTest` (every finding named with its reason, a refuted one beside a quote drop, beside an approval, beside a failed reviewer, one comment on a retry, and four rounds that must not say it: a failed review beside an approval's dropped note or beside refuted claims alone, a kept finding without a vote, and a finding to act on) and `LoopReviewCommentTest` (the protected lines).
 
 ## Declaration check
 
@@ -1310,7 +1347,7 @@ A send-back carries only what the builder can act on its branch: the judge's act
 
 - **The act list.** `StoredHeadActList` reads the act list of the head's latest judged round, one entry per place and cause across reviewers (`OnePerPlace`). `Review/Domain/BuilderFeedback::actListOf()` keeps the entries with `fixable_by` `developer` and orders them P1, P2, P3, in panel order within a severity.
 - **Owner evidence.** A Code reviewer reports a missing Evidence item the task leaves to the owner with a requirement that starts with `Needs the owner:` (`Finding::NEEDS_THE_OWNER`).
-- **Owner routing.** `ReviewWithReviewerHandler` applies `Domain/OwnerRouting` on every lane, which keeps the routing of an open owner finding on its repeat (also without the marker) and then applies `Domain/OwnerEvidence`, so the stored finding is the owner's with its severity kept. The reviewer prompt asks for such a finding as a P2, because an owner P3 waits on nobody.
+- **Owner routing.** `ReviewWithReviewerHandler` applies `Domain/OwnerRouting` on every lane, which keeps the routing of an earlier owner finding, open or closed, on its repeat (also without the marker) and then applies `Domain/OwnerEvidence`, so the stored finding is the owner's with its severity kept. The reviewer prompt asks for such a finding as a P2, because an owner P3 waits on nobody.
 - **No send-back for the owner.** `StoredChangeRequests::areAskedOn()` answers no for a round whose act list holds no builder entry and an owner P1 or P2 (`BuilderFeedback::waitsOnlyOnTheOwner()`). `Finding::waitsOnTheOwner()` is the one rule for an owner P1 or P2, used by this check and by `LoopReviewComment::ownerFindings()`.
 - **The Needs-you card.** The publication of such a round records open owner findings, so the pull request reads `waiting-on-you` and shows as a Needs-you card. A steered reviewer that marks a real defect this way only moves it to the owner, who still has to approve the head.
 
@@ -1322,7 +1359,7 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
-That holds when the blocked `Error` comes with the comment that names each reviewer's reason (every vote `blocked`, issue #5192): the comment has no verdict block, so the round stays unpublished and its retry applies.
+That holds when the blocked `Error` comes with a comment, one that names each reviewer's reason (every vote `blocked`, issue #5192) or the [dropped findings](#when-every-finding-is-dropped): neither comment has a verdict block, so the round stays unpublished and its retry applies.
 
 The `Error` of a head handed over at its [cycle limit](lanes.md#the-published-hand-over), for its [size](lanes.md#the-published-size-hand-over) or for a [failed boot](boot-step.md#the-published-boot-hand-over) belongs to no round, so it records nothing either.
 

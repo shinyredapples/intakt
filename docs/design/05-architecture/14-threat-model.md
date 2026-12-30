@@ -193,7 +193,9 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Check result (#4310): when the pre-push check job recorded a result for the exact head under review (copied by the push from the checked commit to the signed one, or recorded by a check of the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
 
-  Earlier verdict (#5319): a scoped re-review also gives the reviewer its own verdict on the head it last reviewed, fenced as `earlier verdict`: the head, the decision and the findings. The findings are model text from an earlier head, so they stay fenced, and the verdict only chooses what the reviewer is shown: plain code never counts it as a vote on the new head, and a steered one can at most mislead the reviewer as any finding text can.
+  Earlier verdict (#5319): a scoped re-review also gives the reviewer its own verdict on the head it last reviewed, fenced as `earlier verdict`: the head, the decision and the findings. Each finding stands under the ledger's id, marked open or closed now (#6279); when Intakt cannot do that for every finding, the reviewer gets the whole diff and no earlier verdict.
+
+  The findings are model text from an earlier head, so they stay fenced, and the verdict only chooses what the reviewer is shown: plain code never counts it as a vote on the new head, and a steered one can at most mislead the reviewer as any finding text can.
 
   The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given.
 
@@ -201,7 +203,9 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   A reviewer asked again after a `changes` or `blocked` answer that named no finding also gets one fixed message of Intakt's own as its last user message, with an example finding of Intakt's own, asking it to name its findings or approve; it carries no outside text, so it is not fenced.
 
-  Plain code checks that the ids it lists as `resolved` or `repeat` were open and that no id is both, and a verdict breaking either rule cannot be read as a verdict (asked for once more, then a failed reviewer that never counts as approval or changes).
+  Plain code checks that each id it lists as `resolved` or `repeat` names an open or closed finding of the change's ledger (#6279), and that no id is both. A verdict breaking either rule cannot be read as a verdict (asked for once more, then a failed reviewer that never counts as approval or changes).
+
+  A closed id under `resolved` is dropped. A `repeat` of it opens the finding again, so one reviewer's resolution never silences another that still sees the problem.
 
   The open findings come from the change's stored finding ledger, taken once when the round opens and stored with it, so every reviewer of a round is shown the same list; they are earlier reviewers' text and stay fenced.
 
@@ -283,7 +287,11 @@ The Designer ([Reviews](07-reviews.md#the-designer-planned)) runs only for a use
 
 ### The Technical writer's session
 The Technical writer ([Reviews](07-reviews.md#the-technical-writer)) runs only for a change whose diff touches the docs people read, and plain code decides that from the project's path and label trigger rules, which live in protected files, never the model.
-- **Reads:** the docs part of the diff (plain code keeps only the changed Markdown pages under `docs/` and `README.md`), the task, and the open findings of the change's earlier rounds on those pages, each fenced as untrusted (an answer that resolves or repeats any other finding is refused as unreadable, so a steered docs session cannot close a finding on code, and so is an answer with any finding, new or repeat, outside those pages or without a file, so it cannot open one there or move one there either): docs text is written by Developers and contributors, and the task is issue text. Its repository tools read the checkout at the head, and every answer is fenced as for a [reviewer](#reviewer-every-configured-role-specialists-included). It never reads the Developer's reasoning and gets no project memory notes.
+- **Reads:** the docs part of the diff (plain code keeps only the changed Markdown pages under `docs/` and `README.md`), the task, and the open findings of the change's earlier rounds on those pages, each fenced as untrusted: docs text is written by Developers and contributors, and the task is issue text.
+
+  An answer that resolves or repeats a finding that is not on those pages, open or closed, is refused as unreadable, so a steered docs session cannot close or reopen a finding on code. So is an answer with any finding, new or repeat, outside those pages or without a file, so it cannot open one there or move one there either.
+
+  Its repository tools read the checkout at the head, and every answer is fenced as for a [reviewer](#reviewer-every-configured-role-specialists-included). It never reads the Developer's reasoning and gets no project memory notes.
 - **Can:** the read-only repository tools of a reviewer at the exact head, with the same bounds; no writes, no shell, no probes, no labels, no forge access and no network beyond its vendor. It edits no file, code or docs.
 - **Holds:** the credential of the subscription account it runs on, when it runs on one, and no credentials of the project or the forge: it runs no probes, so it needs none.
 - **Checks:** its verdict is a typed object checked by the Validator, like a reviewer's; an invalid answer is a failed review, which never approves. Before Intakt posts its text, it redacts the values of every credential mounted or injected into its job and runs the secret scan, and a hit is a failed review.
@@ -294,7 +302,7 @@ The Technical writer ([Reviews](07-reviews.md#the-technical-writer)) runs only f
 
   Until the follow-up inbox files those tasks, plain code turns a finding whose requirement starts with `Proposal:` into an owner's P3 whatever the model gave it, and the verdict step can only make it a follow-up or reject it, so a steered proposal never sends a change back.
 
-  A repeat of an open proposal, from any reviewer, keeps that proposal's owner routing whatever the model wrote; a writer's repeat that names a proposal for any other open finding is refused as unreadable, because a repeat would take the open finding's blocking severity.
+  A repeat of a proposal, open or closed, from any reviewer, keeps that proposal's owner routing whatever the model wrote; a writer's repeat that names a proposal for any other finding is refused as unreadable, because a repeat would take that finding's blocking severity.
 
 ### The Security engineer's sessions
 The Security engineer (#864; team names in #862) covers the security of the product across infrastructure, backend and frontend: checks first, and the role for what checks cannot judge ([The product's surface](#the-products-surface)). It runs two model sessions of its own for a protected change: the security review and the penetration test (the former gatekeeper sessions). The approval itself is plain code that runs the steps in order and approves only when all pass, with the owner's two floors. Its other sessions, the layer reviews and the monthly audit, are listed after these bullets.
