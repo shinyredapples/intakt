@@ -694,6 +694,31 @@ Tests, with the marker and the rule in the prompt in `VerdictStepAgentTest` and 
 - Kept without the marker: in a touched file, for a quote only the change holds, without a sure quote, with a `search_target`.
 - Dropped: the quote is in no file, only in another file, outside the checkout or behind a link; the checkout is gone; a P1 and a P2.
 
+### When every finding is dropped
+
+A judged round can end `blocked` because each finding was dropped, by the quote check or the declaration check (issue #6274). `VerdictForTheLoop::dropsThatLeftNoVerdict()` recognizes it from the round's `judge_done` row and the stored verdicts when all three hold:
+
+- `findings` is empty, so no finding was kept;
+- `dropped` is not empty;
+- at least one reviewer's stored `changes`, not a failed review, was counted as `blocked`.
+
+The last condition keeps the drop of an approving reviewer's own note from being blamed for a round that a failed reviewer left without a verdict. The same holds for a `changes` whose every finding the declaration check refuted: it counts as `approve`, so beside a failed reviewer the round keeps the bare `Error`.
+
+When all three hold, the `Error` status keeps its description (`Intakt could not review this head.`), and `LoopReviewComment::allDroppedTextOf()` writes the comment before it. It never says that no reviewer could give a verdict:
+
+```text
+**Review by Intakt** (head aaaaaaaaaaaa)
+
+Intakt dropped every finding the reviewers reported on this head, so this round has no verdict. The dropped findings, each with its reason:
+
+- [P1] src/Thing.php:3: `missingProbeSymbol` runs without a guard.
+  - Dropped: none of its 1 quoted code fragments is in the change
+```
+
+The comment comes also when another reviewer approved but the quorum was missed. When a reviewer also failed, `Reviewers without a verdict:` follows with one line per reviewer that has a reason. Finding and reason are redacted apart, each on its own line with `<!--` broken. There is no `json` block, so the loop reads no verdict, and a retry posts no second comment.
+
+Tests: `PublishVerdictTest` (every finding named with its reason, a refuted one beside a quote drop, beside an approval, beside a failed reviewer, one comment on a retry, and four rounds that must not say it: a failed review beside an approval's dropped note or beside refuted claims alone, a kept finding without a vote, and a finding to act on) and `LoopReviewCommentTest` (the protected lines).
+
 ## Declaration check
 
 `DecideRoundHandler` sends a finding whose `search_target` has the kind `name` (a moved claim apart) past the quote check to the declaration check. `claimOf()` reads the claim with `Domain\MissingNameClaim::of()` and turns it into an `Infrastructure\SoughtName`.
@@ -1322,7 +1347,7 @@ A round records when the forge took its verdict (issue #3899, part 1 of #3879). 
 
 An `Error` status is still published but carries no verdict, so it is never recorded: the replay `Error` ([A replay](#a-replay)), the `Error` of a blocked decision or of a round that is not decided (`Intakt could not review this head.`), and the `Error` published in place of a review text that holds a secret (`ReviewTextHoldsSecret`).
 
-That holds when the blocked `Error` comes with the comment that names each reviewer's reason (every vote `blocked`, issue #5192): the comment has no verdict block, so the round stays unpublished and its retry applies.
+That holds when the blocked `Error` comes with a comment, one that names each reviewer's reason (every vote `blocked`, issue #5192) or the [dropped findings](#when-every-finding-is-dropped): neither comment has a verdict block, so the round stays unpublished and its retry applies.
 
 The `Error` of a head handed over at its [cycle limit](lanes.md#the-published-hand-over), for its [size](lanes.md#the-published-size-hand-over) or for a [failed boot](boot-step.md#the-published-boot-hand-over) belongs to no round, so it records nothing either.
 
