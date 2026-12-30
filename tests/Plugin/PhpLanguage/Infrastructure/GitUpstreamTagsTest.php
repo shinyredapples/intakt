@@ -36,7 +36,7 @@ final class GitUpstreamTagsTest extends TestCase
         $commit = $this->upstream->commitFile('src/Uid.php', 'one');
         $this->upstream->tag('v8.0.0');
 
-        self::assertSame($commit, $this->tags()->commitOf($this->url(), 'v8.0.0'));
+        self::assertSame($commit, $this->tags()->commitOf($this->url(), 'v8.0.0', 10));
         self::assertDirectoryExists($this->lookupFolder());
         self::assertSame([], array_diff((array) scandir($this->lookupFolder()), ['.', '..']));
     }
@@ -49,7 +49,7 @@ final class GitUpstreamTagsTest extends TestCase
         file_put_contents($this->upstream->path.'/.git/info/attributes', "*.php -diff\n");
         $tags = new GitUpstreamTags(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), $this->upstream->path.'/var/upstream-tags');
 
-        self::assertSame($commit, $tags->commitOf($this->url(), 'v8.0.0'));
+        self::assertSame($commit, $tags->commitOf($this->url(), 'v8.0.0', 10));
     }
 
     public function testTheLookupRunsGitInsideItsFolder(): void
@@ -59,7 +59,7 @@ final class GitUpstreamTagsTest extends TestCase
         $wrapper = $this->wrapGit('echo "$PWD" >> "$0.log"; exec '.escapeshellarg($this->realGit()).' "$@"');
 
         try {
-            $_ = $this->tags()->commitOf($this->url(), 'v8.0.0');
+            $_ = $this->tags()->commitOf($this->url(), 'v8.0.0', 10);
         } finally {
             putenv('PATH='.$this->path);
         }
@@ -75,7 +75,7 @@ final class GitUpstreamTagsTest extends TestCase
         file_put_contents($this->upstream->path.'/.git/info/attributes', "*.php -diff\n");
         $tags = new GitUpstreamTags(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), $this->upstream->path.'/tag:lookup/upstream-tags');
 
-        self::assertSame($commit, $tags->commitOf($this->url(), 'v8.0.0'));
+        self::assertSame($commit, $tags->commitOf($this->url(), 'v8.0.0', 10));
     }
 
     public function testAnInterruptedLookupIsATagNotRead(): void
@@ -83,7 +83,7 @@ final class GitUpstreamTagsTest extends TestCase
         $this->wrapGit('kill -TERM $$');
 
         try {
-            $_ = $this->tags()->commitOf($this->url(), 'v8.0.0');
+            $_ = $this->tags()->commitOf($this->url(), 'v8.0.0', 10);
             self::fail('An interrupted lookup must not name a commit.');
         } catch (UpstreamTagNotRead $unread) {
             self::assertStringStartsWith('the upstream tag could not be read: ', $unread->getMessage());
@@ -98,7 +98,7 @@ final class GitUpstreamTagsTest extends TestCase
         $tags = new GitUpstreamTags(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), $this->lookupFolder().'/upstream-tags');
 
         try {
-            $_ = $tags->commitOf($this->url(), 'v8.0.0');
+            $_ = $tags->commitOf($this->url(), 'v8.0.0', 10);
             self::fail('A lookup folder that cannot be created must not name a commit.');
         } catch (UpstreamTagNotRead $unread) {
             self::assertStringStartsWith('the upstream tag could not be read: Failed to create', $unread->getMessage());
@@ -110,7 +110,7 @@ final class GitUpstreamTagsTest extends TestCase
         $commit = $this->upstream->commitFile('src/Uid.php', 'one');
         $this->upstream->tag('v8.0.0');
 
-        self::assertSame($commit, $this->tags()->commitOf($this->url(), 'v8.0.0'));
+        self::assertSame($commit, $this->tags()->commitOf($this->url(), 'v8.0.0', 10));
     }
 
     public function testAnAnnotatedTagNamesTheCommitItPointsTo(): void
@@ -118,7 +118,7 @@ final class GitUpstreamTagsTest extends TestCase
         $commit = $this->upstream->commitFile('src/Uid.php', 'one');
         $this->upstream->annotatedTag('v8.0.0', $commit);
 
-        self::assertSame($commit, $this->tags()->commitOf($this->url(), 'v8.0.0'));
+        self::assertSame($commit, $this->tags()->commitOf($this->url(), 'v8.0.0', 10));
     }
 
     public function testATagTheRepositoryLacksNamesNoCommit(): void
@@ -126,7 +126,7 @@ final class GitUpstreamTagsTest extends TestCase
         $this->upstream->commitFile('src/Uid.php', 'one');
         $this->upstream->tag('v8.0.0');
 
-        self::assertNull($this->tags()->commitOf($this->url(), 'v8.0.1'));
+        self::assertNull($this->tags()->commitOf($this->url(), 'v8.0.1', 10));
     }
 
     public function testATagThatOnlyEndsLikeTheOneAskedForDoesNotCount(): void
@@ -134,19 +134,31 @@ final class GitUpstreamTagsTest extends TestCase
         $this->upstream->commitFile('src/Uid.php', 'one');
         $this->upstream->tag('fork/refs/tags/v8.0.0');
 
-        self::assertNull($this->tags()->commitOf($this->url(), 'v8.0.0'));
+        self::assertNull($this->tags()->commitOf($this->url(), 'v8.0.0', 10));
     }
 
-    public function testARepositoryThatCannotBeReadFailsWithGitsMessageAfterTheRetries(): void
+    public function testARepositoryThatCannotBeReadFailsWithGitsMessageAtOnce(): void
     {
         $clock = new RecordingClock();
 
         try {
-            $_ = new GitUpstreamTags(new HardenedGit(), new NetworkGit($clock, new NullLogger()), $this->lookupFolder())->commitOf('file://'.$this->upstream->path.'/missing', 'v8.0.0');
+            $_ = new GitUpstreamTags(new HardenedGit(), new NetworkGit($clock, new NullLogger()), $this->lookupFolder())->commitOf('file://'.$this->upstream->path.'/missing', 'v8.0.0', 10);
             self::fail('A repository that cannot be read must not name a commit.');
         } catch (UpstreamTagNotRead $unread) {
             self::assertStringStartsWith('the upstream tag could not be read: ', $unread->getMessage());
-            self::assertSame([10, 30], $clock->sleeps);
+            self::assertSame([], $clock->sleeps);
+        }
+    }
+
+    public function testALookupThatTakesLongerThanTheTimeItWasGivenIsUnread(): void
+    {
+        $this->wrapGit('case " $* " in *" ls-remote "*) exec sleep 20;; esac'."\n".'exec '.escapeshellarg($this->realGit()).' "$@"');
+
+        try {
+            $_ = $this->tags()->commitOf($this->url(), 'v8.0.0', 0.2);
+            self::fail('A lookup that ran out of time must not name a commit.');
+        } catch (UpstreamTagNotRead $unread) {
+            self::assertStringContainsString('git timed out after 0.2 seconds', $unread->getMessage());
         }
     }
 

@@ -33,13 +33,14 @@ final readonly class GitUpstreamTags implements UpstreamTags
     ) {
     }
 
-    public function commitOf(string $repositoryUrl, string $tag): ?string
+    public function commitOf(string $repositoryUrl, string $tag, float $seconds): ?string
     {
         $ref = 'refs/tags/'.$tag;
 
+        // One attempt, because the watcher's pass waits for the answer; NetworkGit's retries would hold every other pull request for minutes.
         try {
             new Filesystem()->mkdir($this->directory);
-            $output = $this->network->run($this->hardened->callOutsideRepositories($this->directory, self::NO_REPOSITORY, 'ls-remote', $repositoryUrl, $ref, $ref.self::PEELED));
+            $output = $this->network->runOnce($this->hardened->callOutsideRepositories($this->directory, self::NO_REPOSITORY, 'ls-remote', $repositoryUrl, $ref, $ref.self::PEELED), $seconds);
         } catch (IOExceptionInterface|NetworkGitFailed|RepositoryAttributesRefused|ProcessSignaledException|ProcessTimedOutException $failed) {
             throw UpstreamTagNotRead::because($failed->getMessage());
         }

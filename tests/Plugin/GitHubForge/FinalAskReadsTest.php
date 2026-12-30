@@ -55,6 +55,23 @@ final class FinalAskReadsTest extends TestCase
         $this->mergesIntoMain([], 'https://github.com/acme/gadgets/pull/12');
     }
 
+    public function testTheNewestMainInAHeadIsTheMergeBaseGitHubNames(): void
+    {
+        self::assertSame('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', $this->newestMainIn(['merge_base_commit' => ['sha' => 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee']]));
+    }
+
+    /**
+     * @param array<string, mixed> $comparison
+     */
+    #[TestWith([[]])]
+    #[TestWith([['merge_base_commit' => ['sha' => 'main']]])]
+    public function testAComparisonWithoutAMergeBaseFailsTheRead(array $comparison): void
+    {
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->newestMainIn($comparison);
+    }
+
     #[TestWith([RecordedTrust::PULL_BY_FOREIGN_BOT, true])]
     #[TestWith([RecordedTrust::PULL_BY_WRITER, false])]
     #[TestWith([RecordedTrust::PULL_BY_MAINTAINER, false])]
@@ -86,6 +103,20 @@ final class FinalAskReadsTest extends TestCase
         $api->pages = [1 => json_encode([...$ready, ...$answer], JSON_THROW_ON_ERROR)];
 
         return $api->pullRequestBranches()->mergesIntoMain('alpha', new ChangeId($change), new CommitId(self::HEAD));
+    }
+
+    // One recorded page answers both reads, the pull request and the comparison, because each looks only at its own fields.
+    /**
+     * @param array<string, mixed> $comparison
+     */
+    private function newestMainIn(array $comparison): string
+    {
+        $api = new RecordedIssueApi();
+        $api->pages = [1 => json_encode(['number' => 12, 'state' => 'open', 'head' => ['sha' => self::HEAD], 'base' => ['ref' => 'main', 'repo' => ['default_branch' => 'main']], ...$comparison], JSON_THROW_ON_ERROR)];
+        $newest = $api->pullRequestBranches()->newestMainIn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD))->hash;
+        self::assertStringContainsString('/compare/main...'.self::HEAD, array_last($api->requests) ?? '');
+
+        return $newest;
     }
 
     private function isCreatedByDependencyBot(string $change): bool

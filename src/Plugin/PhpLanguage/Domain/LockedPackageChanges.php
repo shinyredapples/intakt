@@ -15,7 +15,7 @@ final readonly class LockedPackageChanges
 
     public function __construct(
         private TrustedPackages $trusted,
-        private UpstreamTags $tags,
+        private TagLookups $tags,
     ) {
         $this->autoload = new AutoloadRules();
     }
