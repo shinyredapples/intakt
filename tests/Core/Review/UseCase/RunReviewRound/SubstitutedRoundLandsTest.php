@@ -22,13 +22,10 @@ use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Git\Domain\Mirrors;
-use Intakt\Core\Git\UseCase\DecideDependencyChange\DecideDependencyChange;
-use Intakt\Core\Git\UseCase\DecideDependencyChange\RevisionFiles;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\LandingPathsOfMirrors;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ListProtectedChanges;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ProtectedHeadsOfMirrors;
-use Intakt\Core\Git\UseCase\ReadDecisionHead\DecisionHeadsOfMirrors;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -118,7 +115,6 @@ use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\FollowUpFiling;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
-use Intakt\Plugin\Language\Contract\Language;
 use Intakt\Plugin\Notifier\Contract\Delivery;
 use Intakt\Plugin\Notifier\Contract\Notice;
 use Intakt\Plugin\Notifier\Contract\Notices;
@@ -1230,13 +1226,11 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::getContainer()->set(GitHubForge::class, $this->github->forge());
         // Answers that no dependency bot opened the pull request, because an approved head without protected paths is published only once its author is read.
         self::getContainer()->set(ChangeAuthorship::class, new ReadinessWorld());
-        $branches = new ReadinessWorld();
-        $branches->mainInHead = $this->main;
-        self::getContainer()->set(HeadBases::class, $branches);
+        // Read as showing no decision, because a head whose dependency change was never read waits for the owner too.
+        self::getContainer()->set(DecisionHeads::class, new ReadinessWorld());
+        self::getContainer()->set(HeadBases::class, new ReadinessWorld());
         $protected = $this->protectedHeads();
         self::getContainer()->set(ProtectedHeads::class, $protected);
-        // Over the same mirror, because a head whose dependency change cannot be read waits for the owner too.
-        self::getContainer()->set(DecisionHeads::class, new DecisionHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), new DecideDependencyChange(new ChangedPaths(new HardenedGit()), new RevisionFiles(new HardenedGit()), self::getContainer()->get(Language::class)), $this->git->mirrors(), [MergeScenario::PROJECT => ['bin/']]));
         self::getContainer()->set(LandingPaths::class, $this->landingPaths());
         self::getContainer()->set(BuildRouting::class, $this->routing());
         $this->rig = new LandingRig(self::getContainer());

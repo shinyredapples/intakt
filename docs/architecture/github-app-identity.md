@@ -172,8 +172,6 @@ The `project` argument was for the project mode guard, removed with the shadow m
 
 An owner ask's parts follow the comment, each skipped the same way by its own marker `<!-- intakt-owner-ask: <head> part <n> -->` or by the one an earlier release wrote ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
-A question about one decision is marked by the decision instead.
-
 Without an App (`GITHUB_APP_ID` empty, as in the demo) it publishes nothing, makes no request and returns `false`, and logs one info record per process start, at a Messenger worker's start or at the first skipped publication, whichever comes first (`Infrastructure\GitHubAppSetting`, issue #2162).
 
 `Domain\ExpectedInstallation` is a lazy service, so the forge, and the `PublishVerdictHandler` that holds it, can be built while `GITHUB_APP_PERMISSIONS` and `GITHUB_APP_REPOSITORIES` are empty, and the two settings are parsed only when the installation check first runs. Tests: `tests/Plugin/GitHubForge/GitHubForgeWithoutAppTest.php` and `tests/Plugin/GitHubForge/GitHubAppSettingTest.php`.

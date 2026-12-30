@@ -29,7 +29,7 @@ final readonly class HandedOverChanges
         return false;
     }
 
-    // Canonical, because the forge takes an address with a trailing slash, a query or a fragment for the same pull request, and landing must not take it for one nobody handed over. Without letter case for every other address too, because the push names the repository as configured and the listing as the forge spells it.
+    // Canonical, because the forge reads the same pull request with a trailing slash, a query or a fragment, and landing must not take it for one nobody handed over. Without letter case, because the push names the repository as configured and the listing as the forge spells it.
     private function names(RecordedEvent $recorded, string $project, string $change): bool
     {
         $payload = PayloadFields::of($recorded);

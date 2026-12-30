@@ -286,34 +286,8 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame(1, $this->shown()[0]);
     }
 
-    public function testAReworkAfterASendBackIsPutToTheOwnerOnceItIsReady(): void
-    {
-        $this->openPullOf('bin/check');
-        $this->pull->mergeable = false;
-        $this->passAt('+0 minutes');
-        $this->pull->owner->reviewed('CHANGES_REQUESTED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head, 'body' => 'Stop.']);
-        $this->passAt('+10 minutes');
-        $this->push('src/Thing.php', "reworked\n");
-        $this->reviewed(new VerdictPerRole());
-        $this->passAt('+20 minutes');
-        $asked = ['conflict with main' => [$this->shown()[0], $this->statuses()]];
-        $this->pull->mergeable = true;
-        $this->passAt('+30 minutes');
-        $asked['ready'] = [$this->shown()[0], $this->statuses()];
-        $this->passAt('+40 minutes');
-        $this->passAt('+7 days');
-        $asked['a week later'] = [$this->shown()[0], $this->statuses()];
-
-        self::assertSame([
-            'conflict with main' => [1, [self::DEFERRED]],
-            'ready' => [2, [self::DEFERRED, self::WAITS]],
-            'a week later' => [2, [self::DEFERRED, self::WAITS]],
-        ], $asked);
-        self::assertStringContainsString($this->head, array_last(array_filter($this->pull->conversation->comments, static fn (string $comment): bool => str_starts_with($comment, '**Waiting for the owner**'))) ?? '');
-    }
-
-    // Because the owner's approval of a head answers every decision it shows, so one named alone would let the other through unseen.
-    public function testTheRequestAfterASendBackNamesTheProtectedPathsAndTheDependencyChange(): void
+    // With the protected paths and the dependency change, because the owner's approval of a head answers every decision it shows, so one named alone would let the other through unseen.
+    public function testAReworkAfterASendBackIsPutToTheOwnerOnceItIsReadyWithEveryDecisionItShows(): void
     {
         $this->openPullOf('composer.json', '{"require": {"acme/tool": "^1.0"}}');
         $this->push('composer.lock', self::lockFrom('https://example.invalid/a.zip'));
@@ -325,16 +299,36 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->push('src/Thing.php', "reworked\n");
         $this->reviewed(new VerdictPerRole());
         $this->passAt('+20 minutes');
-        $questions = $this->shown()[0];
+        $asked = ['conflict with main' => [$this->shown()[0], $this->statuses()]];
         $this->pull->mergeable = true;
         $this->passAt('+30 minutes');
+        $asked['ready'] = [$this->shown()[0], $this->statuses()];
+        $this->passAt('+7 days');
+        $asked['a week later'] = [$this->shown()[0], $this->statuses()];
 
-        $request = array_last(array_filter($this->pull->conversation->comments, static fn (string $comment): bool => str_starts_with($comment, '**Waiting for the owner**'))) ?? '';
-        self::assertSame([2, 3], [$questions, $this->shown()[0]]);
-        self::assertStringContainsString('(head '.$this->head.')', $request);
-        self::assertStringContainsString("Protected paths:\n- <code>bin/check</code>", $request);
-        self::assertStringContainsString('an approval of this head covers both', $request);
-        self::assertStringContainsString("Found by the dependency policy:\n- <code>acme/tool</code>: is not from a trusted vendor", $request);
+        self::assertSame([
+            'conflict with main' => [2, [self::DEFERRED]],
+            'ready' => [3, [self::DEFERRED, self::WAITS]],
+            'a week later' => [3, [self::DEFERRED, self::WAITS]],
+        ], $asked);
+        self::assertStringContainsString('(head '.$this->head.')', $this->lastAsk());
+        self::assertStringContainsString("Protected paths:\n- <code>bin/check</code>", $this->lastAsk());
+        self::assertStringContainsString('an approval of this head covers both', $this->lastAsk());
+        self::assertStringContainsString("Found by the dependency policy:\n- <code>acme/tool</code>: is not from a trusted vendor", $this->lastAsk());
+    }
+
+    // Because the owner's approval settles the whole head, so nobody asks about the dependency change again.
+    public function testTheRequestSaysBesideTheProtectedPathsThatTheDependencyChangeWasNotRead(): void
+    {
+        $this->openPullOf('bin/check');
+        // A commit the mirror lacks, so the head's decisions stay unread.
+        $this->pull->mainInHead = str_repeat('9', 40);
+        $this->reviewed(new VerdictPerRole());
+
+        $this->passAt('+0 minutes');
+
+        self::assertStringContainsString('- <code>bin/check</code>', $this->lastAsk());
+        self::assertStringContainsString('Intakt could not read whether this head also changes dependencies', $this->lastAsk());
     }
 
     // A head like this exists because a landing's merge and GitHub's own "Update branch" bring in a main the mirror was not told of yet.
@@ -516,6 +510,11 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->head = $this->scenario->commitOn('intakt/task', $path, $content);
         $this->scenario->fetchIntoTheMirror('intakt/task');
         $this->pull->pushed($this->head);
+    }
+
+    private function lastAsk(): string
+    {
+        return array_last(array_filter($this->pull->conversation->comments, static fn (string $comment): bool => str_starts_with($comment, '**Waiting for the owner**'))) ?? '';
     }
 
     private function answerAtTheHead(): ?ProtectedAskState

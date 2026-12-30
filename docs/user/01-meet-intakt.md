@@ -48,9 +48,9 @@ Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a
 
 Today Intakt reviews branches of a local git repository, from the dashboard, the command line or your agent. It also watches pull requests on GitHub, reviews each new head once its CI passes or has been pending for 30 minutes (time waiting for a runner included), and lets you steer that review with labels ([Steering Intakt](../guide/steering-intakt.md#labels-on-a-reviewed-pull-request)).
 
-It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. The next watcher pass that can write it restores a changed label.
+It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. A changed label is put back by the next watcher pass that writes it successfully.
 
-Each watcher pass looks up only the pull requests it is checking, and the **Projects** cards it refreshes add up usage a slice at a time, so neither runs out of memory on large histories.
+However large your review history grows, each watcher pass looks up only the pull requests it is checking, and the **Projects** cards it refreshes add up usage a slice at a time, so neither runs out of memory.
 
 `status:waiting-on-you` and the Waiting on you column mean you must act on its current version now: a protected change needs only your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version or send it back, or a later build clears the question, the label and the card move on at the next watcher pass.
 
@@ -60,7 +60,7 @@ When main fails the dependency audit and a pull request a build of Intakt opened
 
 Intakt sees this in main's CI, or in two other pull requests failing the audit without touching dependency files or checks. Either way, it audits main and files one `blocker` issue, or records `unknown` if unable.
 
-While such a fix is open, a pull request failing only that audit waits instead of going back to its builder, because its own change did not cause it.
+While such a fix is open, a pull request failing only that audit waits, because its own change did not cause it.
 
 Once the fix merges, `intakt:build:rework` merges main into the pull request, so its checks include it. If the fix closes unmerged or anything else fails, it goes back as usual.
 
@@ -86,7 +86,7 @@ A waiting head needs no push: Intakt rereads it once its CI ends.
 
 A failure that is not the code's fault, such as an unreachable package registry or a runner that shut down, gets its failed job run once more while the head waits. A second failure goes back. If another tool already reruns failed CI, switch this off (`rerun_transient_ci: false`); failures then go back at once.
 
-A head of a pull request into main that GitHub reports in conflict leaves the review queue without waiting for CI, because GitHub runs no pull request checks on it. A pull request Intakt built goes back to its builder to merge main. Any other gets one comment naming the files both it and main changed, and is reviewed again after a push.
+A head of a pull request into main that GitHub reports in conflict leaves the review queue without waiting for CI, because GitHub runs no pull request checks on it. A pull request Intakt built goes back to its builder to merge main. Any other pull request gets one comment naming the files both it and main changed, and is reviewed again after a push.
 
 When a task is handed to you, a fix for main stalls, Intakt files a security issue or a catch-up review gets stuck, it notifies your phone once through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once set up. `php bin/console intakt:notifier:test` sends a test, or prints why it failed. None is resent; check **You** or GitHub.
 

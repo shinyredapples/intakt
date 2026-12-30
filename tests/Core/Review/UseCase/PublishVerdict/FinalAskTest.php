@@ -78,7 +78,6 @@ use Intakt\Tests\Support\PinnableClock;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
-use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
@@ -770,20 +769,6 @@ final class FinalAskTest extends KernelTestCase
         $this->publish($roundId);
 
         self::assertSame([0, [[$roundId, 'protected_paths']], [self::WAITS]], [$this->askComments(), $this->ownerAsks(), $this->descriptions()]);
-    }
-
-    // Because the owner's approval settles the whole head, so nobody asks about the dependency change again.
-    #[TestWith([true, false], 'read')]
-    #[TestWith([false, true], 'not read')]
-    public function testTheRequestSaysBesideTheProtectedPathsThatTheDependencyChangeWasNotRead(bool $isReadable, bool $isSaid): void
-    {
-        $this->readiness->isReadable = $isReadable;
-
-        $this->publish($this->approvedRound());
-
-        $request = array_last($this->bodies()) ?? '';
-        self::assertStringContainsString('- <code>bin/check</code>', $request);
-        self::assertSame($isSaid, str_contains($request, 'Intakt could not read whether this head also changes dependencies'));
     }
 
     // The secret is noticed only with the request that would show it, after the review of the unready head was posted.

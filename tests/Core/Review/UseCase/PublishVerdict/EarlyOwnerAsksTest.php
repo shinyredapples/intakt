@@ -70,17 +70,9 @@ final class EarlyOwnerAsksTest extends TestCase
 
     public function testQuestionsTheForgeRefusesAreAskedLaterFromTheOneReadingOfTheHead(): void
     {
-        $this->world->takesPosts = false;
-        foreach ([1, 2, 3] as $ignored) {
-            try {
-                $this->passAt(self::HEAD_A);
-                self::fail('A refused question must fail the pass.');
-            } catch (ForgeWriteFailed) {
-            }
-        }
+        $this->refusedPassesAt(self::HEAD_A, self::HEAD_A, self::HEAD_A);
         $refused = [$this->world->contentReads, $this->linesOf(LedgerEventKind::OwnerDecisionsShown), $this->linesOf(LedgerEventKind::OwnerAsked)];
 
-        $this->world->takesPosts = true;
         $this->passAt(self::HEAD_A);
         $this->passAt(self::HEAD_A);
 
@@ -157,103 +149,88 @@ final class EarlyOwnerAsksTest extends TestCase
         $this->world->afterThePost = null;
         // As if the second question's record had failed the same way, so the approval answers both.
         $this->world->posted['dependency_change:change'] = new CommitId(self::HEAD_A);
-        $this->append(LedgerEventKind::OwnerApprovedHead, self::HEAD_A, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $this->decided(LedgerEventKind::OwnerApprovedHead, self::HEAD_A);
         $this->passAt(self::HEAD_A);
 
         $this->passAt(self::HEAD_B);
 
         self::assertSame([self::HEAD_A, self::HEAD_A], array_values(array_map(static fn (CommitId $head): string => $head->hash, $this->world->posted)));
-        self::assertSame(ProtectedAskState::Approved, $this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_B));
+        self::assertSame(ProtectedAskState::Approved, $this->stateAt(self::HEAD_B));
     }
 
     public function testAnApprovalGivenBeforeAnyQuestionCoversThatHeadAlone(): void
     {
-        $this->append(LedgerEventKind::OwnerApprovedHead, self::HEAD_A, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $this->decided(LedgerEventKind::OwnerApprovedHead, self::HEAD_A);
         $this->passAt(self::HEAD_A);
 
         $this->passAt(self::HEAD_B);
 
-        self::assertSame(ProtectedAskState::Open, $this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_B));
+        self::assertSame(ProtectedAskState::Open, $this->stateAt(self::HEAD_B));
     }
 
     // The branch is back on a head first read before the question when the owner sends it back, because that head is not among those whose approval carries.
-    #[TestWith(['2026-12-20T11:00:00+00:00', ProtectedAskState::Open], 'after the approval')]
-    #[TestWith(['2026-12-20T09:00:00+00:00', ProtectedAskState::Approved], 'before the approval')]
+    #[TestWith(['11:00', ProtectedAskState::Open], 'after the approval')]
+    #[TestWith(['09:00', ProtectedAskState::Approved], 'before the approval')]
     public function testASendBackOfAHeadReadBeforeTheQuestionCountsOverAnOlderApproval(string $sentBackAt, ProtectedAskState $state): void
     {
-        $this->world->takesPosts = false;
-        try {
-            $this->passAt(self::HEAD_A);
-            self::fail('A refused question must fail the pass.');
-        } catch (ForgeWriteFailed) {
-        }
-        $this->world->takesPosts = true;
+        $this->refusedPassesAt(self::HEAD_A);
         $this->passAt(self::HEAD_B);
-        $this->append(LedgerEventKind::OwnerApprovedHead, self::HEAD_B, ['decided_at' => '2026-12-20T10:00:00+00:00']);
-        $this->append(LedgerEventKind::OwnerSentBackHead, self::HEAD_A, ['decided_at' => $sentBackAt]);
+        $this->decided(LedgerEventKind::OwnerApprovedHead, self::HEAD_B);
+        $this->decided(LedgerEventKind::OwnerSentBackHead, self::HEAD_A, $sentBackAt);
 
         $this->passAt(self::HEAD_C);
 
-        self::assertSame($state, $this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_C));
+        self::assertSame($state, $this->stateAt(self::HEAD_C));
     }
 
     // Must stop it, because nobody knows whether the head the branch left unread kept the decision.
     public function testASendBackOfAHeadThatWasNeverReadStopsAnOlderApproval(): void
     {
         $this->passAt(self::HEAD_A);
-        $this->append(LedgerEventKind::OwnerApprovedHead, self::HEAD_A, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $this->decided(LedgerEventKind::OwnerApprovedHead, self::HEAD_A);
         $this->world->isReadable = false;
         $this->passAt(self::HEAD_B);
-        $this->append(LedgerEventKind::OwnerSentBackHead, self::HEAD_B, ['decided_at' => '2026-12-20T11:00:00+00:00']);
+        $this->decided(LedgerEventKind::OwnerSentBackHead, self::HEAD_B, '11:00');
         $this->world->isReadable = true;
 
         $this->passAt(self::HEAD_C);
 
-        $listed = new ListedHead('alpha', self::PULL, self::HEAD_C);
-        self::assertSame([ProtectedAskState::Open, true], [$this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_C), $this->heads()->isSentBackSinceTheQuestion($listed)]);
+        self::assertSame([ProtectedAskState::Open, true], [$this->stateAt(self::HEAD_C), $this->isSentBackAt(self::HEAD_C)]);
     }
 
     public function testAnApprovalBetweenAFailedPostAndTheQuestionCoversThatHeadAlone(): void
     {
-        $this->world->takesPosts = false;
-        foreach ([self::HEAD_A, self::HEAD_B] as $head) {
-            try {
-                $this->passAt($head);
-                self::fail('A refused question must fail the pass.');
-            } catch (ForgeWriteFailed) {
-            }
-        }
-        $this->append(LedgerEventKind::OwnerApprovedHead, self::HEAD_B, ['decided_at' => '2026-12-20T10:00:00+00:00']);
-        $this->world->takesPosts = true;
+        $this->refusedPassesAt(self::HEAD_A, self::HEAD_B);
+        $this->decided(LedgerEventKind::OwnerApprovedHead, self::HEAD_B);
         // On the first head again, because its question is posted only now.
         $this->passAt(self::HEAD_A);
 
         $this->passAt(self::HEAD_C);
 
-        self::assertSame(ProtectedAskState::Open, $this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_C));
+        self::assertSame(ProtectedAskState::Open, $this->stateAt(self::HEAD_C));
     }
 
-    #[TestWith([LedgerEventKind::OwnerSentBackHead, self::HEAD_A, true], 'the questioned head sent back')]
-    #[TestWith([LedgerEventKind::OwnerApprovedHead, self::HEAD_A, false], 'the questioned head approved')]
-    public function testOnlyASendBackAfterTheQuestionOpensItAgain(LedgerEventKind $answer, string $on, bool $isSentBack): void
+    #[TestWith([LedgerEventKind::OwnerSentBackHead, true], 'the questioned head sent back')]
+    #[TestWith([LedgerEventKind::OwnerApprovedHead, false], 'the questioned head approved')]
+    public function testOnlyASendBackAfterTheQuestionOpensItAgain(LedgerEventKind $answer, bool $isSentBack): void
     {
         $this->passAt(self::HEAD_A);
-        $unanswered = $this->heads()->isSentBackSinceTheQuestion(new ListedHead('alpha', self::PULL, self::HEAD_A));
-        $this->append($answer, $on, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $unanswered = $this->isSentBackAt(self::HEAD_A);
+        $this->decided($answer, self::HEAD_A);
 
         $this->passAt(self::HEAD_B);
 
-        self::assertSame([false, $isSentBack], [$unanswered, $this->heads()->isSentBackSinceTheQuestion(new ListedHead('alpha', self::PULL, self::HEAD_B))]);
+        self::assertSame([false, $isSentBack], [$unanswered, $this->isSentBackAt(self::HEAD_B)]);
     }
 
     public function testASendBackBeforeTheQuestionLeavesTheQuestionOpen(): void
     {
-        $this->append(LedgerEventKind::OwnerSentBackHead, self::HEAD_A, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $this->decided(LedgerEventKind::OwnerSentBackHead, self::HEAD_A);
         $this->passAt(self::HEAD_A);
 
         $this->passAt(self::HEAD_B);
 
-        self::assertFalse($this->heads()->isSentBackSinceTheQuestion(new ListedHead('alpha', self::PULL, self::HEAD_B)));
+        self::assertFalse($this->isSentBackAt(self::HEAD_B));
     }
 
     // Read once the turn ended without landing it, because it is then a head like any other.
@@ -330,6 +307,34 @@ final class EarlyOwnerAsksTest extends TestCase
         $this->clock = new MockClock('2026-12-20T10:00:00+00:00');
         $this->unread = new ArrayAdapter(clock: $this->clock);
         $this->append(LedgerEventKind::ChangeHandedToIntakt, self::HEAD_A);
+    }
+
+    private function refusedPassesAt(string ...$heads): void
+    {
+        $this->world->takesPosts = false;
+        foreach ($heads as $head) {
+            try {
+                $this->passAt($head);
+                self::fail('A refused question must fail the pass.');
+            } catch (ForgeWriteFailed) {
+            }
+        }
+        $this->world->takesPosts = true;
+    }
+
+    private function decided(LedgerEventKind $kind, string $head, string $at = '10:00'): void
+    {
+        $this->append($kind, $head, ['decided_at' => '2026-12-20T'.$at.':00+00:00']);
+    }
+
+    private function stateAt(string $head): ?ProtectedAskState
+    {
+        return $this->heads()->protectedAskStateAt('alpha', self::PULL, $head);
+    }
+
+    private function isSentBackAt(string $head): bool
+    {
+        return $this->heads()->isSentBackSinceTheQuestion(new ListedHead('alpha', self::PULL, $head));
     }
 
     private function passAt(string $head): void

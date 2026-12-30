@@ -2686,9 +2686,7 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 For a change to protected paths, or a dependency change the policy sends to you, Intakt asks on the first pushed head that shows it, while CI and the reviews still run. The comment says what was found. Answer on the head the pull request shows then, with an approving review or an `approve <full commit id>` comment.
 
-Each early question gets its own `owner_asked` event, with the change it asks about and without a round. A head that shows both kinds of change gets two.
-
-An answer Intakt has read carries to later heads that keep that change as it is. A head that changes it is asked about again.
+Each early question gets its own `owner_asked` event, with the change it asks about and without a round. An answer Intakt has read carries to later heads that keep that change as it is. A head that changes it is asked about again.
 
 When you sent an earlier head back and a rework keeps the change, you are asked once more, when the rework has green CI, approving reviews and no conflict with main. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
 

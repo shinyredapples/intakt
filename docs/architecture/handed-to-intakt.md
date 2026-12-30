@@ -46,7 +46,7 @@ Not handed over:
 
 ## Intakt's review counts
 
-`Core/Watcher/Contract/HandedOverChanges::isHandedToIntakt(project, change)` answers from the `change_handed_to_intakt` lines alone, read with `Ledger::readOfKindsMentioning()` and `Watcher/Contract/ChangeMentions` (below) instead of the whole kind (#5270), with the same project and the same pull request (`ChangeAddress::sameChange()`, without letter case), so an address with a trailing slash, a query or a fragment is found too; a line that is not valid JSON is skipped. The Review module reads it through that contract only.
+`Core/Watcher/Contract/HandedOverChanges::isHandedToIntakt(project, change)` answers from the `change_handed_to_intakt` lines alone, read with `Ledger::readOfKindsMentioning()` and `Watcher/Contract/ChangeMentions` (below) instead of the whole kind (#5270), with the same project and the address compared by `ChangeAddress::sameChange()` without letter case, so a trailing slash, a query or a fragment hides nothing; a line that is not valid JSON is skipped. The Review module reads it through that contract only.
 
 `Review/UseCase/PublishVerdict/PublishVerdictHandler` publishes a decided round when the project is `reviewer-for-loop` or when its change is handed to Intakt, whatever the mode (`Watcher/Contract/PublishedReviews`, the rule the watcher's cancelled status and the status's `overdue_green_heads` use too), so in a `live` project only the handed-over pull requests get a status and a comment; the loop's own heads stay with the weekly report.
 
@@ -55,8 +55,8 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 **Asking on the first head that shows a decision** (plan task T64). `EarlyOwnerAsks` asks about a protected diff, and about a dependency change the [dependency policy](dependency-policy.md) sends to the owner, on the first pushed head that shows it, whatever CI, the reviews and main say. The watcher pass runs it for every open handed-over head, and the publication of an approved head runs it first.
 
 - **One question per decision,** named by its content (`protected_paths:<digest>` or `dependency_change:<digest>`). A later head that keeps it asks nothing; a head that changes it is asked again. The protected digest covers what the head changes on each protected path against its merge base with main; the dependency digest covers the whole Composer change (requirements, locked packages with their `source` and `dist`, and settings).
-- **One reading per head.** The `owner_decisions_shown` line keeps what the head shows. A pass that could not post the question, or not read the author, goes on from that line and runs neither git nor the dependency policy again.
-- **The comment** is marked by the decision, so a retry after a failed record posts no second one. It carries no status. The record then names the head in the posted comment's heading (`PublishedAnswers::headAskedAbout()`), so an answer given on that head before the retry counts.
+- **One reading per head,** kept in the `owner_decisions_shown` line. A pass that could not post the question goes on from that line and runs neither git nor the dependency policy again.
+- **The comment** is marked by the decision, so a retry after a failed record posts no second one, and carries no status. The record then names the head in the posted comment's heading (`PublishedAnswers::headAskedAbout()`), so an answer given on that head before the retry counts.
 - **An approval** given on the asked head, or on a head first read after it as keeping the decision, covers the heads that keep it: `WatchedHeads::protectedAskStateAt()` reads it.
 - **A send-back** of any head that keeps the decision, also one read before the question, counts over an older approval, so a branch moved back to an approved head waits again. A newer approval that covers the decision lifts it, except on the sent-back head: that one stays so until the owner approves that head.
 - **Not asked early:** a dependency bot's head (its line says `author` `dependency_bot`, so the author is asked once), a head the owner already decided, and a head that already has the request at the end.
@@ -70,7 +70,7 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
   The counted votes decide this, so a judged round that approves on a [split vote](review-flow.md), possible from the second reviewed head on, is not `outvoted`: `CountedVotes::withSplitApproval()` counts the reviewer that asked for changes as approving, and the owner is asked.
 - `asking`: ready now, so this publication carries the request. It is posted only while the pull request still stands at this head (`PublishedVerdict::onlyWhileCurrent()`). For a head replaced since the forge reads nothing is written, the review comment and the ledger line included, because the new head gets its own review.
 - `asked`: the ledger holds the head's request, also when the owner's approval was withdrawn since. No second request is posted.
-- `questioned`: every decision the head shows has its question, and the owner has not approved them all. No request is posted.
+- `questioned`: every decision the head shows has its question, and the owner has not approved them all. No request is posted, unless the owner sent back an earlier head with the same decision after its question: that answer covers no later head, so the rework gets the one request at the end (`WatchedHeads::isSentBackSinceTheQuestion()`).
 - `answered`: the owner decided on the head, or on the decisions it shows, before any request, so none is posted. An early approval withdrawn before any request makes the head `questioned` when its decisions were asked about, else `asking` once it is ready.
 - `withdrawn`: a later round of the head is marked stale, so this approval publishes nothing.
 
@@ -102,19 +102,15 @@ A handed-over head without protected paths needs the owner when a dependency bot
 
 `OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head that needs no owner ask nothing.
 
-A head covered by questions about its decisions gets no request, unless the owner sent back an earlier head that showed the same decision after the question was asked. That answer covers no later head, so the rework gets the one request at the end (`WatchedHeads::isSentBackSinceTheQuestion()`).
-
 The `OwnerAsk` holds the `ProtectedChanges`, the cause, the step and a new `PublishedVerdict` for the same head and token. Its status is `HeadStatus::Pending`, never `success`, and its review comment is unchanged. The ask is in `PublishedVerdict::$ownerAsks`, a `CommentBodies` of parts in posting order, empty unless the step is `asking`.
 
 An `asking`, `asked` or `questioned` head's description is `Intakt approves this head; it touches protected paths and waits for the owner.`, `Intakt approves this head; a dependency bot opened it, so it waits for the owner.`, or `Intakt approves this head; its dependency change waits for the owner.` An `answered` head's is `Intakt approves this head; it needs the owner, who has already answered.`
 
 `OwnerAskText` writes the parts. The first is `**Waiting for the owner** (head <full head>)` and the line `This head touches protected paths, so it merges only once the owner has approved this head.`, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.`
 
-A dependency change that was not read has its own line, also beside protected paths, because the approval covers it too.
+A question lists its protected paths or the policy's findings. The request at the end names both when the head shows both, and says when the dependency change was not read, because one approval of the head answers everything.
 
-A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings. The request at the end does the same, and names both when the head shows both, because one approval of the head answers both.
-
-`DecisionReadings` leaves unread, and asks nothing about, a head whose newest main the mirror lacks, a head with a tag lookup that failed, and landing's own merge of main during its turn. The watcher reads the first two again after ten minutes (`UnreadHeads`), because one reading can take 30 seconds of lookups, and the third once the turn ended without landing it. The publication of an approved head does not wait.
+`DecisionReadings` leaves unread, and asks nothing about, a head whose newest main the mirror lacks, a head with a tag lookup that failed, and landing's own merge of main during its turn. The watcher reads the first two again after ten minutes (`UnreadHeads`), because one reading can take 30 seconds of lookups. The publication of an approved head does not wait.
 
 A send-back of a head Intakt never read stops every older approval from carrying, because nobody knows what that head showed. An approval carries only from the head the question named and from heads first read after the question.
 
@@ -144,7 +140,7 @@ A retry whose review comment is already on the pull request still posts an ask t
 
 It also returns `false`, with nothing written, when the pull request is merged or closed by the time of the publication ([A closed pull request](review-flow.md#a-closed-pull-request)), so no `owner_asked` line is appended either.
 
-`PublishVerdictHandler` publishes the ask's verdict in place of the round's, and only after a forge write that returned `true` calls `OwnerAsks::record()` for the step `asking`, which appends one `owner_asked` line (`project`, `change`, `head`, `round`, `paths`, `unreadable`, `cause`). A head whose line `WatchedHeads::protectedAskAt()` already finds, by project, head and change in any spelling, is `asked` and gets no second one (`ProtectedAsk::isRequest()` tells it from a head only questions cover).
+`PublishVerdictHandler` publishes the ask's verdict in place of the round's, and only after a forge write that returned `true` calls `OwnerAsks::record()` for the step `asking`, which appends one `owner_asked` line (`project`, `change`, `head`, `round`, `paths`, `unreadable`, `cause`). A head whose line `WatchedHeads::protectedAskAt()` already finds, by project, head and change in any spelling, is `asked` and gets no second one.
 
 The read and the append run under the change's publication lock (`ChangePublications`, keyed by the project and the change's canonical address without letter case, `strtolower(ChangeAddress::canonical($change))`), which every publication of the change holds. So a retried publication or a second round of the same head, also one naming the pull request in another letter case or with an old fragment, query or trailing slash, records no second line.
 
@@ -184,11 +180,9 @@ It also covers a later review that failed (before or after the request, or after
 
 `FinalAskTest` also forces the lost withdrawal of a later review, failed or stalled: refused on all three deliveries, written once by the next due pass, and then never again. On an ordinary head it follows the lost approval before it, and it replaces the `error` of a review that failed after it.
 
-`FinalAskOnMigratedInstallTest` (group `persistence`) proves the same path on the tables the migrations build. The container's watcher, publisher and GitHub adapters run over recorded answers, and the protected paths and dependency changes come from a mirror of a temporary bare remote. Run it with `vendor/bin/phpunit --testdox tests/Core/Review/UseCase/PublishVerdict/FinalAskOnMigratedInstallTest.php`.
+`FinalAskOnMigratedInstallTest` (group `persistence`) proves the same path on the tables the migrations build. The container's watcher, publisher and GitHub adapters run over recorded answers, and the protected paths come from a mirror of a temporary bare remote. Run it with `vendor/bin/phpunit --testdox tests/Core/Review/UseCase/PublishVerdict/FinalAskOnMigratedInstallTest.php`.
 
-It covers the question on the first head, an unchanged and a changed rework, a send-back, the one request once CI is green and the head merges, the build slot free during the wait, a publication delivered again, and an approval withdrawn by a dismissed review. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum.
-
-`EarlyOwnerAsksTest` covers the passes that go wrong half-way.
+It covers the question on the first head, reworks, the one request once CI is green and the head merges, the build slot free during the wait, a publication delivered again, and an approval withdrawn by a dismissed review. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum. `EarlyOwnerAsksTest` covers the passes that go wrong half-way.
 
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
 
