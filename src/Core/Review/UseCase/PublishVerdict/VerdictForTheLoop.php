@@ -6,11 +6,13 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -111,7 +113,7 @@ final readonly class VerdictForTheLoop
         $votes = $this->decision->votesOf($round);
         $decision = $this->decision->of($round, $votes);
         if (Decision::Blocked === $decision) {
-            return $this->withoutFindings($this->noSeatVoted($votes) ? $this->blockedOf($round) : $this->unreviewed($round));
+            return $this->withoutFindings($this->blockedOf($round, $votes));
         }
 
         $head = $round->identity()->commits->head;
@@ -130,21 +132,54 @@ final readonly class VerdictForTheLoop
         return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, self::UNREVIEWED, null, $this->tokenOf($round));
     }
 
+    // The dropped findings or each reviewer's reason in the comment, because an error alone leaves the loop and the owner guessing why the round has no verdict (issues #6274 and #5192); still an error with no verdict block, so the loop counts no outcome from it and its retry applies.
+    /**
+     * @param list<PanelVerdict> $votes
+     */
+    private function blockedOf(ReviewRound $round, array $votes): PublishedVerdict
+    {
+        $head = $round->identity()->commits->head;
+        $reasons = array_values(array_filter(array_map($this->verdicts->reasonOf(...), $round->reviewers()), is_string(...)));
+        $dropped = $this->dropsThatLeftNoVerdict($round, $votes);
+
+        return match (true) {
+            [] !== $dropped => new PublishedVerdict($head, HeadStatus::Error, self::UNREVIEWED, LoopReviewComment::allDroppedTextOf($head, $dropped, $reasons), $this->tokenOf($round)),
+            $this->noSeatVoted($votes) => new PublishedVerdict($head, HeadStatus::Error, self::UNREVIEWED, LoopReviewComment::blockedTextOf($head, $reasons), $this->tokenOf($round)),
+            default => $this->unreviewed($round),
+        };
+    }
+
+    // Empty unless no finding was kept and a request for changes lost its vote that way, because a failed review can leave a round without a verdict beside an approval whose own note was dropped.
+    /**
+     * @param list<PanelVerdict> $votes
+     *
+     * @return list<DroppedFinding>
+     */
+    private function dropsThatLeftNoVerdict(ReviewRound $round, array $votes): array
+    {
+        $judged = $this->ledger->judgeDoneOf($round->id()->toRfc4122());
+        if ([] !== ($judged->findings ?? [])) {
+            return [];
+        }
+
+        $lostVotes = array_filter(array_map($this->lostItsRequestForChanges(...), $round->reviewers(), $votes));
+
+        return [] === $lostVotes ? [] : $judged->dropped ?? [];
+    }
+
+    private function lostItsRequestForChanges(RoundReviewer $reviewer, PanelVerdict $vote): bool
+    {
+        $given = $this->verdicts->ofReviewer($reviewer);
+
+        return $given instanceof Verdict && Decision::Changes === $given->verdict && !$given->isFailedReview() && Decision::Blocked === $vote->verdict->verdict;
+    }
+
     /**
      * @param list<PanelVerdict> $votes
      */
     private function noSeatVoted(array $votes): bool
     {
         return array_all($votes, static fn (PanelVerdict $vote): bool => Decision::Blocked === $vote->verdict->verdict);
-    }
-
-    // Each reviewer's reason in the comment, because an error alone leaves the loop and the owner guessing why no seat gave a verdict (issue #5192); still an error with no verdict block, so the loop counts no outcome from it and its retry applies.
-    private function blockedOf(ReviewRound $round): PublishedVerdict
-    {
-        $head = $round->identity()->commits->head;
-        $reasons = array_values(array_filter(array_map($this->verdicts->reasonOf(...), $round->reviewers()), is_string(...)));
-
-        return new PublishedVerdict($head, HeadStatus::Error, self::UNREVIEWED, LoopReviewComment::blockedTextOf($head, $reasons), $this->tokenOf($round));
     }
 
     /**
