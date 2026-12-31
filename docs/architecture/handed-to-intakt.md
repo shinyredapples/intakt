@@ -218,6 +218,8 @@ It also covers a later review that failed (before or after the request, or after
 
 It covers the question on the first head, reworks, the one request once CI is green and the head merges, the build slot free during the wait, a publication delivered again, and an approval withdrawn by a dismissed review. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum. `EarlyOwnerAsksTest` covers the passes that go wrong half-way.
 
+It also fills the last place with a push that `intakt:forge:push-approval` holds. The ready head is queued in silence, and asked about once when the owner approves the push, sends it back, or the task is closed.
+
 It also covers answers on a head the branch moved past: a late approval by review and by comment, one withdrawn there by a dismissed review or a deleted comment, a late send-back, and a rework that changes one part of the dependency, which a late approval does not cover.
 
 An approval recorded before the push, which the rework already had, is withdrawn there in both ways too, for a dependency change and for a protected diff, while CI is red. The rework then waits again, without a second question.
