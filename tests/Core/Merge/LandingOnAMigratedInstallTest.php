@@ -207,8 +207,8 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        $this->rig = new LandingRig(self::getContainer());
-        MigratedDatabase::in(self::$kernel ?? self::fail('The rig boots the kernel.'));
+        MigratedDatabase::in(self::bootKernel());
+        $this->rig = new LandingRig(self::getContainer(), prepared: true);
         $this->scenario = new MergeScenario();
         $this->rig->landOnTheRemoteOf($this->scenario);
     }

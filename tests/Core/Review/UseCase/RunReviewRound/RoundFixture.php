@@ -221,6 +221,8 @@ final readonly class RoundFixture
         private ?ReplacedHeads $replacedHeads = null,
         // Not the application's check, because the fixture's reviews run on an engine that no test here starts.
         private ReviewProxy $proxy = new ReadyReviewProxy(),
+        // True when the test prepared the database itself, because emptying it here would drop the kept tables of the migrations.
+        bool $prepared = false,
     ) {
         $entities = $container->get('doctrine.orm.entity_manager');
         $this->entities = $entities;
@@ -243,7 +245,9 @@ final readonly class RoundFixture
         $this->ledger = new DoctrineLedger($registry, $this->clock);
         $this->events->addListener(RoundDecided::class, new PublishDecidedRound($this->liveProgress($this->entities)));
 
-        EmptyDatabase::rowsIn($container);
+        if (!$prepared) {
+            EmptyDatabase::rowsIn($container);
+        }
     }
 
     public function start(int $reviewers): ReviewRound

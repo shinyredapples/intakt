@@ -104,9 +104,8 @@ final class RejectedRoundReachesTheBuilderTest extends KernelTestCase
         self::bootKernel();
         self::getContainer()->set(GitHubForge::class, $this->github->forge());
         self::getContainer()->set(PushedHeadSizing::class, new WithinTheSizeLimit());
-        $this->fixture = new RoundFixture(self::getContainer());
-        // After the fixture, because it empties the database into the mapping's own schema.
-        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
+        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted above.'));
+        $this->fixture = new RoundFixture(self::getContainer(), prepared: true);
         $this->recordTheOpenedPullRequest();
     }
 
