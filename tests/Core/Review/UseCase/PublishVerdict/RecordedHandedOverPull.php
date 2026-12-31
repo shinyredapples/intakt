@@ -73,7 +73,7 @@ final class RecordedHandedOverPull
             self::REPOSITORY.'/commits/'.$this->head.'/status' === $path => $this->json(['sha' => $this->head, 'statuses' => array_map(static fn (array $status): array => [...$status, 'context' => 'intakt/review'], array_slice($this->statuses, -1))]),
             self::REPOSITORY.'/statuses/'.$this->head === $path => $this->stored($body),
             !$this->takesComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->unavailable(),
-            !$this->answersComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->unavailableAfter($this->conversation->answer($method, $path, $body)),
+            !$this->answersComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->storedWithoutAnAnswer($method, $path, $body),
             $this->conversation->answers($path) => $this->conversation->answer($method, $path, $body),
             default => $this->owner->answer($path, (string) $address->getQuery(), $body) ?? $this->trust->answer($url, $options),
         };
@@ -122,12 +122,12 @@ final class RecordedHandedOverPull
         ];
     }
 
-    // Takes the answer it replaces, because the recording stores the comment while it builds that answer.
-    private function unavailableAfter(ResponseInterface $stored): MockResponse
+    private function stored(string $body): MockResponse
     {
-        assert($stored instanceof MockResponse);
+        $status = (array) json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $this->statuses[] = ['state' => is_string($status['state'] ?? null) ? $status['state'] : '', 'description' => is_string($status['description'] ?? null) ? $status['description'] : ''];
 
-        return $this->unavailable();
+        return new MockResponse('{}', ['http_code' => 201]);
     }
 
     private function unavailable(): MockResponse
@@ -135,11 +135,10 @@ final class RecordedHandedOverPull
         return new MockResponse('{"message":"unavailable"}', ['http_code' => 503]);
     }
 
-    private function stored(string $body): MockResponse
+    private function storedWithoutAnAnswer(string $method, string $path, string $body): MockResponse
     {
-        $status = (array) json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        $this->statuses[] = ['state' => is_string($status['state'] ?? null) ? $status['state'] : '', 'description' => is_string($status['description'] ?? null) ? $status['description'] : ''];
+        $this->conversation->answer($method, $path, $body);
 
-        return new MockResponse('{}', ['http_code' => 201]);
+        return $this->unavailable();
     }
 }

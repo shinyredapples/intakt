@@ -212,17 +212,6 @@ final readonly class OwnerAsks
         return new OwnerAsk($changes, OutcomeCause::ProtectedPaths, OwnerAskStep::Asking, $request, $verdict);
     }
 
-    // Null for a head whose decisions were never read, because that differs from one that shows none.
-    /**
-     * @return ?list<ShownDecision>
-     */
-    private function shownAt(ListedHead $listed): ?array
-    {
-        $read = $this->heads->ownerDecisionsReadAt($listed);
-
-        return null === $read ? null : array_map(ShownDecision::recorded(...), $read);
-    }
-
     // The author asked only for a head without protected paths, because a protected head needs the owner whoever opened it, while a dependency bot's needs the owner whatever it shows.
     /**
      * @throws ForgeReadFailed
@@ -284,16 +273,6 @@ final readonly class OwnerAsks
         };
     }
 
-    private function requestFor(ListedHead $listed, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
-    {
-        $head = new CommitId($listed->head);
-        if (OutcomeCause::DependencyBot === $cause) {
-            return $this->text->ofDependencyBot($head);
-        }
-
-        return $this->text->of($head, $changes, $this->shownAt($listed));
-    }
-
     private function descriptionOf(OwnerAskStep $step, OutcomeCause $cause): string
     {
         return match ($step) {
@@ -307,6 +286,27 @@ final readonly class OwnerAsks
                 default => self::PROTECTED,
             },
         };
+    }
+
+    // Null for a head whose decisions were never read, because that differs from one that shows none.
+    /**
+     * @return ?list<ShownDecision>
+     */
+    private function shownAt(ListedHead $listed): ?array
+    {
+        $read = $this->heads->ownerDecisionsReadAt($listed);
+
+        return null === $read ? null : array_map(ShownDecision::recorded(...), $read);
+    }
+
+    private function requestFor(ListedHead $listed, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
+    {
+        $head = new CommitId($listed->head);
+        if (OutcomeCause::DependencyBot === $cause) {
+            return $this->text->ofDependencyBot($head);
+        }
+
+        return $this->text->of($head, $changes, $this->shownAt($listed));
     }
 
     private function askAbout(ReviewRound $round): ?ProtectedAsk

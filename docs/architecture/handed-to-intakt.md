@@ -125,7 +125,9 @@ Since #4609, the open P2 section of a split approval (`PublishedVerdict::$openFi
 
 `GitHubForge::publishVerdict()` posts the review comment (marker `<!-- intakt-verdict: <round id> -->`), then each part of the ask as a comment of its own ending with `<!-- intakt-owner-ask: <head> part <n> -->`, each posted only when no comment of this App ends with its marker, and then the status. A question's parts end with `<!-- intakt-owner-decision: <decision> part <n> -->` instead, so one decision is posted once whatever the head.
 
-The marker names the head, not the round or the text; for [a request a verdict raised](#a-request-a-verdict-raises) it names that verdict too, which no search for a posted part compares. So a later round, or a retry that reads other protected paths, finds a request whose ledger line failed and does not ask again. The posted comments then stay, only missing further parts are added, and the ledger line records the paths of the try that wrote it. The owner approves the whole head, so neither list limits what the approval covers.
+For [a request a verdict raised](#a-request-a-verdict-raises) the marker names that verdict too, which no search for a posted part compares.
+
+The marker names the head, not the round or the text. So a later round, or a retry that reads other protected paths, finds a request whose ledger line failed and does not ask again. The posted comments then stay, only missing further parts are added, and the ledger line records the paths of the try that wrote it. The owner approves the whole head, so neither list limits what the approval covers.
 
 Earlier releases wrote the round into the marker instead (`<round> part <n>`, later `<round> <digest> part <n>`). A comment of this App with such a marker counts as that part when its first line is the request's heading for this head (`OwnerAskMarker::marks()`). So a request an earlier release posted but could not record is only recorded after an upgrade, not posted again. Tests: `OwnerAskMarkerTest`, `FinalAskTest`.
 

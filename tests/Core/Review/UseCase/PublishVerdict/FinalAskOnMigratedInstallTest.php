@@ -994,17 +994,17 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{Closure(self, list<ReviewWithReviewer>): void}>
+     * @return iterable<string, array{Closure(self, ReviewWithReviewer): void}>
      */
     public static function deliveriesAfterALostRecord(): iterable
     {
-        yield 'the other reviewer\'s verdict arrives' => [static fn (self $test, array $reviewers) => $test->arrives($reviewers[0], self::judgedAs(null))];
+        yield 'the other reviewer\'s verdict arrives' => [static fn (self $test, ReviewWithReviewer $other) => $test->arrives($other, self::judgedAs(null))];
         yield 'a verdict of a later round arrives' => [static function (self $test): void {
             [, $later] = $test->started();
             $test->arrives($later[0], self::loosening());
         }];
-        yield 'a watcher pass finds two verdicts that show a need' => [static function (self $test, array $reviewers): void {
-            $test->fixture->deliver($reviewers[0], self::judgedAs(null));
+        yield 'a watcher pass finds two verdicts that show a need' => [static function (self $test, ReviewWithReviewer $other): void {
+            $test->fixture->deliver($other, self::judgedAs(null));
             $test->loseTheQueue();
             $test->passAt('+10 minutes');
         }];
@@ -1012,7 +1012,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
     // The answer to the post lost, because the worker then stops between the forge's write and the ledger line; the second reviewer first, because a later look takes the reviewers in their order.
     /**
-     * @param Closure(self, list<ReviewWithReviewer>): void $next
+     * @param Closure(self, ReviewWithReviewer): void $next
      */
     #[DataProvider('deliveriesAfterALostRecord')]
     public function testARequestWhoseRecordWasLostIsRecordedForTheVerdictItQuotes(Closure $next): void
@@ -1026,7 +1026,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->pull->answersComments = true;
         $lost = [$this->shown()[0], $this->verdictRequests()];
 
-        $next($this, $reviewers);
+        $next($this, $reviewers[0]);
 
         self::assertSame([2, []], $lost);
         self::assertStringContainsString('A code reviewer (<code>role-2</code>) classed the protected part of this head as loosening.', $this->lastAsk());
