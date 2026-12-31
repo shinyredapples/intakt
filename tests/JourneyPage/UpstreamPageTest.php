@@ -58,7 +58,7 @@ final class UpstreamPageTest extends TestCase
         $readme = (string) file_get_contents(self::README);
         $page = new UpstreamPage()->markdown($readme);
 
-        preg_match_all('/^\|[^|]*\|[^|]*?\]\(([\w-]+\/)\)/m', $readme, $folders);
+        preg_match_all('/^\|[^|]*\|[^|]*?\]\(([^)]+\/)\)/m', $readme, $folders);
         preg_match_all('/<li .*?\/tree\/main\/upstream\/([^)]+)\)/', $page, $cards);
 
         self::assertEqualsCanonicalizing($folders[1], $cards[1]);
