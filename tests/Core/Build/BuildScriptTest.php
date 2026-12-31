@@ -38,7 +38,7 @@ final class BuildScriptTest extends TestCase
     // The script's own bound on git bundle create, repeated here because the script is shell and holds it as a literal.
     private const int BUNDLE_TIME_LIMIT = 30;
 
-    private const int SHORT_BUNDLE_TIME_LIMIT = 5;
+    private const int SHORT_BUNDLE_TIME_LIMIT = 1;
     // The script's fixed system folders, repeated here because the script is shell and holds them as a literal.
     private const string SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
@@ -50,13 +50,14 @@ final class BuildScriptTest extends TestCase
     private string $gates = '4';
     private string $preamble = '';
     private string $toolTimeLimit = '1800';
+    private string $reportInterval = '1';
     // False removes the variable, so a value the test run itself was started with never reaches the script.
     private string|false $inherited = false;
     // False for the same reason, because the test run itself may run inside a CLI session that sets both.
     private string|false $inheritedTimeout = false;
     // Seconds the script may run, so a git waiting on a pipe fails its test instead of holding the suite.
     private int $timeout = 20;
-    // The shipped limit unless a test shortens it, because one test that waits the shipped seconds out is enough to pin them.
+    // The branch ref test keeps the shipped limit because it checks both the timeout arguments and the logged duration.
     private int $bundleTimeLimit = self::BUNDLE_TIME_LIMIT;
     private ?string $startFolder = null;
     private ?string $pathHead = null;
@@ -1128,7 +1129,7 @@ final class BuildScriptTest extends TestCase
             left=$!
             reported
             kill "$left"
-            SH);
+            SH, reportInterval: '1');
 
         $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
 
@@ -1690,6 +1691,17 @@ final class BuildScriptTest extends TestCase
 
     public function testABranchRefTheCliTurnsIntoAPipeEndsTheJobWithinTheBundleLimitWithNoBundleAndTheLoggedReason(): void
     {
+        // Record the arguments because the log alone cannot prove which limit the script passed to timeout.
+        $timeout = escapeshellarg((string) new ExecutableFinder()->find('timeout'));
+        $seconds = self::SHORT_BUNDLE_TIME_LIMIT;
+        $this->givenTheTimeout(<<<SH
+            if [ "\$5" = bundle ] && [ "\$6" = create ]; then
+                echo "\$1 \$2 \$3" >> "\$RECORD/bundle-timeout"
+                shift 3
+                set -- -k 5 {$seconds} "\$@"
+            fi
+            exec {$timeout} "\$@"
+            SH);
         // Git reads the branch's ref to bundle it, so a pipe nobody writes into would hold the bundle until the job is timed out.
         $this->givenTheCli(<<<'SH'
             echo 'built' > built.txt
@@ -1698,7 +1710,6 @@ final class BuildScriptTest extends TestCase
             rm .git/refs/heads/task
             mkfifo .git/refs/heads/task
             SH);
-        $this->timeout = self::BUNDLE_TIME_LIMIT + 15;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -1706,6 +1717,7 @@ final class BuildScriptTest extends TestCase
             $this->releaseThePipe($this->work.'/clone/.git/refs/heads/task');
         }
 
+        self::assertSame('-k 5 '.self::BUNDLE_TIME_LIMIT."\n", file_get_contents($this->history->folder.'/bundle-timeout'));
         $this->thenTheBundleWasCut($run);
     }
 
@@ -3198,8 +3210,9 @@ final class BuildScriptTest extends TestCase
     }
 
     // With shell builtins only, so the CLI starts no process the report would count; twice, because the first report after a step may have been taken before it, and the next one only after the first was written.
-    private function givenTheCliRecordsTheProgressReportAfter(string $steps): void
+    private function givenTheCliRecordsTheProgressReportAfter(string $steps, string $reportInterval = '0.1'): void
     {
+        $this->reportInterval = $reportInterval;
         $this->givenTheCli(<<<SH
             next_report() {
                 : > "\$INTAKT_JOB_OUTPUT/progress"
@@ -3394,13 +3407,13 @@ final class BuildScriptTest extends TestCase
         $line = "\nsystem_path=".self::SYSTEM_PATH."\n";
         $script = (string) file_get_contents(self::SCRIPT);
         self::assertSame(1, substr_count($script, $line), 'the script no longer sets its system folders in the form the test replaces');
-        // A report a second instead of every ten, so the tests that wait for reports stay well inside the tests gate's time limit per file.
+        // The age test keeps a full second between reports because its command must reach the tool time limit.
         $pause = "\n            sleep 10\n        done\n";
         self::assertSame(1, substr_count($script, $pause), 'the script no longer pauses its progress reporter in the form the test replaces');
         $limit = "\nbundle_time_limit=".self::BUNDLE_TIME_LIMIT."\n";
         self::assertSame(1, substr_count($script, $limit), 'the script no longer sets its bundle time limit in the form the test replaces');
 
-        return str_replace([$line, $pause, $limit], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep 1\n        done\n", "\nbundle_time_limit={$this->bundleTimeLimit}\n"], $script);
+        return str_replace([$line, $pause, $limit], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep {$this->reportInterval}\n        done\n", "\nbundle_time_limit={$this->bundleTimeLimit}\n"], $script);
     }
 
     /**
