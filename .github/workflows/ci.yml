@@ -468,8 +468,8 @@ jobs:
             echo "$service=${images[$service]% }" >> "$GITHUB_OUTPUT"
             echo "$service=${images[$service]% }"
           done
-  # One job per engine, so the engines stop competing for one runner, and two for PostgreSQL, each with half of the test
-  # files; the rest is in docs/architecture/ci.md.
+  # Two jobs per engine, each with half of the test files, so no engine competes with another for one runner; the rest is
+  # in docs/architecture/ci.md.
   persistence-engine:
     name: persistence (${{ matrix.engine }}, ${{ matrix.part }})
     needs: [changes, ref]
@@ -480,8 +480,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { engine: mysql, part: 1/1 }
-          - { engine: mariadb, part: 1/1 }
+          - { engine: mysql, part: 1/2 }
+          - { engine: mysql, part: 2/2 }
+          - { engine: mariadb, part: 1/2 }
+          - { engine: mariadb, part: 2/2 }
           - { engine: postgresql, part: 1/2 }
           - { engine: postgresql, part: 2/2 }
     services:
