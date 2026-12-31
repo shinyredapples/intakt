@@ -32,17 +32,13 @@ final readonly class VerdictNeeds
             : null;
     }
 
-    // Nothing from Intakt's own failure verdicts, because no reviewer judged the head there, so the decision stays with whoever else asks. No class counts as loosening, and whether the head is protected is read later, because git must not run inside the transaction that stores the verdict.
+    // A loosening class first, because the refused approval of a cut change keeps it (Verdict::refusedAsCut()). Nothing else from Intakt's own failure verdicts, because no reviewer judged the head there, so the decision stays with whoever else asks. No class counts as loosening, and whether the head is protected is read later, because git must not run inside the transaction that stores the verdict.
     private function needShownBy(Verdict $verdict): ?VerdictNeed
     {
-        if ($verdict->isFailedReview()) {
-            return null;
-        }
-
-        return match ($verdict->protected) {
-            ProtectedClass::Loosens => VerdictNeed::LooseningClass,
-            null => VerdictNeed::MissingClass,
-            ProtectedClass::Tightens, ProtectedClass::Neutral => null,
+        return match (true) {
+            ProtectedClass::Loosens === $verdict->protected => VerdictNeed::LooseningClass,
+            !$verdict->protected instanceof ProtectedClass && !$verdict->isFailedReview() => VerdictNeed::MissingClass,
+            default => null,
         };
     }
 }

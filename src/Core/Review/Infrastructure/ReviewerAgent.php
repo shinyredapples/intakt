@@ -82,7 +82,7 @@ final readonly class ReviewerAgent implements Reviewer
 
         // Plain code refuses it, because the note asking the reviewer to read the rest is only prompt text, and a steered or lazy reviewer could approve code it never saw.
         if ($cut && $counted->mayCountAsApproval()) {
-            return Verdict::cutApproval();
+            return $counted->refusedAsCut();
         }
 
         $checked = $this->ids->checkedAgainst($request->brief, $counted);

@@ -38,6 +38,14 @@ final readonly class ReviewBrief
     ) {
     }
 
+    // Without a part only a whole diff shown uncut holds what the change does to protected paths, because the change may be recorded as handed over after the brief was built, and its class is read then.
+    public function showsWhatTheChangeDoesToProtectedPaths(PromptCut $cut): bool
+    {
+        return $this->protected instanceof ProtectedPart
+            ? !$this->protected->isTooLongToShow($cut)
+            : !$this->since instanceof ScopedReReview && !$cut->cuts($this->change->diff);
+    }
+
     // Open and closed alike, because a repeat of either keeps what the ledger holds under its id: its severity, its tags and its owner routing.
     /**
      * @return list<Finding>

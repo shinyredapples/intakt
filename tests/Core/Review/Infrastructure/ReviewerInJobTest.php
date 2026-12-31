@@ -52,6 +52,7 @@ use Intakt\Core\Review\Contract\ProbeFile;
 use Intakt\Core\Review\Contract\ProbeOutcome;
 use Intakt\Core\Review\Contract\ProbeRan;
 use Intakt\Core\Review\Contract\PromptCut;
+use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
@@ -384,6 +385,18 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->jobVerdictOf($this->approving($this->readOf(ReviewJob::CHECKOUT.'/'.self::DIFF_FILE)), request: $this->oversizedRequest());
 
         self::assertEquals(Verdict::cutApproval(), $answer->verdict());
+    }
+
+    #[TestWith(['loosens', ProtectedClass::Loosens, 'Why.'])]
+    #[TestWith(['neutral', null, null])]
+    public function testAJobsRefusedApprovalOfACutDiffKeepsOnlyALooseningClassWithItsReason(string $given, ?ProtectedClass $kept, ?string $reason): void
+    {
+        $answer = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[],"protected":"'.$given.'","protected_reason":"Why."}';
+
+        $verdict = $this->jobVerdictOf($this->answering($answer), request: $this->oversizedRequest())->verdict();
+
+        self::assertSame([Decision::Blocked, Verdict::CUT_APPROVAL], [$verdict->verdict, $verdict->findings[0]->id]);
+        self::assertSame([$kept, $reason], [$verdict->protected, $verdict->protected_reason]);
     }
 
     public function testAnApprovalOfADiffOverTheCeilingAfterAWholeReadOfAnotherFileIsACutApproval(): void

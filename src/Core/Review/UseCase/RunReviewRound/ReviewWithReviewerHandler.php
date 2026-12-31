@@ -15,7 +15,9 @@ use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\DocsPages;
+use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewJobFailed;
@@ -74,6 +76,7 @@ final readonly class ReviewWithReviewerHandler
         private OpenFindingIds $ids = new OpenFindingIds(),
         private ReviewerLimits $limits = new ReviewerLimits(),
         private ScopedFindings $scoped = new ScopedFindings(),
+        private PromptCut $cut = new PromptCut(new Fence()),
     ) {
     }
 
@@ -313,7 +316,8 @@ final readonly class ReviewWithReviewerHandler
             $this->refuseRepeatedProposals($checked, $brief->earlier());
         }
 
-        return $checked;
+        // Plain code and not the prompt's note alone, because a reviewer that classes a part it never saw would keep the owner from being asked.
+        return $brief->showsWhatTheChangeDoesToProtectedPaths($this->cut) ? $checked : $checked->withoutReassuringClass();
     }
 
     // A new attempt that uses the one restart, never an outage, because the CLI answered that it holds no such session; the new attempt starts without one, so it cannot lose a session again.

@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\FencedText;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\PromptCut;
+use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\FencedToolbox;
@@ -48,6 +49,30 @@ final class ReviewerCutInputTest extends WebTestCase
         self::assertSame(Decision::Blocked, $verdict->verdict);
         self::assertSame(Verdict::CUT_APPROVAL, $verdict->findings[0]->id);
         self::assertStringContainsString('cut', $verdict->findings[0]->text);
+    }
+
+    /**
+     * @return iterable<string, array{?ProtectedClass, ?ProtectedClass, ?string}>
+     */
+    public static function classesOfARefusedApproval(): iterable
+    {
+        yield 'loosens' => [ProtectedClass::Loosens, ProtectedClass::Loosens, 'Why.'];
+        yield 'neutral' => [ProtectedClass::Neutral, null, null];
+        yield 'tightens' => [ProtectedClass::Tightens, null, null];
+        yield 'none' => [null, null, null];
+    }
+
+    // The class kept although the approval is refused, because what the reviewer did see already weakens the rules.
+    #[DataProvider('classesOfARefusedApproval')]
+    public function testARefusedApprovalOfACutDiffKeepsOnlyALooseningClassWithItsReason(?ProtectedClass $given, ?ProtectedClass $kept, ?string $reason): void
+    {
+        $this->run->diff = str_repeat('+x', PromptCut::CEILING_BYTES + 1);
+        $answer = json_encode(['verdict' => 'approve', 'findings' => [], 'resolved' => [], 'follow_ups' => [], 'protected' => $given?->value, 'protected_reason' => 'Why.'], JSON_THROW_ON_ERROR);
+
+        $verdict = $this->run->review('Add a cart.', [], $answer);
+
+        self::assertSame([$kept, $reason], [$verdict->protected, $verdict->protected_reason]);
+        self::assertSame([Decision::Blocked, true, false], [$verdict->verdict, $verdict->isFailedReview(), $verdict->mayCountAsApproval()]);
     }
 
     #[DataProvider('changesThatCannotCountAsApproval')]
