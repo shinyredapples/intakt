@@ -338,7 +338,7 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
 
   Its mark for any other P1 or P2 is not applied: plain code (`DecidedFindings::of`) puts every such P1 and P2 the verdict step was given on the act list whatever the verdict step marked, and the prompt and the answer schema say so (`VerdictStepPrompt`, `DecidedFinding`).
 
-  A reviewer's gate-gap mark (`gate_gap`) changes that only for a P3, which an `act` or `defer` then makes a follow-up instead of an act-list entry. A P1 or P2 marked as a gate gap stays on the act list, because the mark is the reviewer's own claim, so a reviewer cannot take a blocking finding off the builder's list or lift its veto by marking it (`DecidedFindingsTest`, `DecideRoundTest`).
+  A reviewer's gate-gap mark (`gate_gap`) changes that only for a P3, which an `act` or `defer` then makes a follow-up instead of an act-list entry. A P1 or P2 marked as a gate gap stays on the act list like any other (an unchanged line apart, above), because the gate-gap mark is the reviewer's own claim, so a reviewer cannot take a blocking finding off the builder's list or lift its veto by marking it (`DecidedFindingsTest`, `DecideRoundTest`).
 
   An owner's proposal (a P3 that only the owner fixes, its requirement starting with `Proposal:`) is routed like a gate-gap P3.
 
