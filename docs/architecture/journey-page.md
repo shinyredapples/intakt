@@ -116,7 +116,7 @@ This table keeps the changes to the build loop's capacity and CI, which the page
 
 - `index.html`, the other pages and `assets/<path>`: the front page `docs/pages/index.html`, every other `docs/pages/*.html` page (`team.html` keeps its name: blog posts link it) and every file under `docs/pages/assets/` at the same relative path, each page with versioned links (below). The pages are listed from the folder itself, not by a pattern, so brackets in the checkout path do not hide one. Each page loads `assets/theme.js` in its head before the stylesheet, so the theme is set before first paint.
 - `highlights/index.md`: `docs/highlights.md` with one line after its title that links the journey page relatively (`[the journey](../journey/)`), then, when `issue-states.json` in `--recorded` supplies usable states (at least one entry with an integer `number` and a `state` of `open` or `closed`), the settled row statuses and the one-sentence rule ([The published highlights page](highlights-page.md)).
-- `journey/index.md`: `docs/journey.md` with two changes, so everything it shows resolves from `/journey/`:
+- `journey/index.md`: `docs/journey.md` with three changes. The first two make everything it shows resolve from `/journey/`:
   - Charts: every `](journey/` becomes `](`. This is correct only because the page links nothing under `journey/` except the `*.svg` drawings copied beside it, which `PagesCommandTest` checks on the repository's page.
   - Chapter pictures: every `"pages/assets/` becomes `"../assets/`, the site's copy of `docs/pages/assets/`. This is correct only because the page names `pages/` nowhere but in the quoted paths of its pictures, which `JourneyPicturesTest` checks.
   - Each chapter picture becomes a light and a dark image, because the page's theme button chooses between them, not the system's setting.
@@ -124,7 +124,7 @@ This table keeps the changes to the build loop's capacity and CI, which the page
 - `_layouts/default.html`: the Jekyll layout of these three Markdown pages, with the top bar, colors, fonts and theme button of the front page. It names its assets like the pages beside it; `bin/pages` adds their versions and the `../` the pages need.
 - `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
 
-Top bar: the front page and the team page share the bar in `assets/site.css`. Its links (Team or Home, Journey, GitHub) and the 44 px theme button show at every width; no rule hides a link. At phone width (390 px measured) the logo and the links do not fit one row, so `.bar .top` and its `nav` wrap (`flex-wrap: wrap`) and the links sit on a second row, right-aligned, without horizontal scrolling (`TeamPageTest`).
+Top bar: the front page, the team page and the Markdown pages' layout share the bar in `assets/site.css`. Its links (Team or Home, Journey, GitHub) and the 44 px theme button show at every width; no rule hides a link. At phone width (390 px measured) the logo and the links do not fit one row, so `.bar .top` and its `nav` wrap (`flex-wrap: wrap`) and the links sit on a second row, right-aligned, without horizontal scrolling (`TeamPageTest`).
 
 Team page layout: every `.member` card sets `align-content: start`, so in a row whose other card is taller the text stays under the heading instead of spreading down the card. The octopus conductor is one ordinary card like the other nine (no spanning rule): two columns from 760 px, five balanced rows, and one column below that.
 

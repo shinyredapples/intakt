@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\JourneyPage;
 
-// The published page of upstream/README.md: its table of reproductions as cards, grouped by how each one stands.
 final readonly class UpstreamPage
 {
     private const string FOLDERS = 'https://github.com/shinyredapples/intakt/tree/main/upstream/';
     private const string MERGED = 'Fixed by Intakt';
     // The first pattern found in the status cell decides, so an own merged fix wins over the report it came from.
     private const array GROUPS = [
-        self::MERGED => '/^(?!partly)[^;]*Intakt\'s, merged/',
-        'Waiting for upstream' => '/Intakt\'s, open|^(?!.*fixed upstream).*Intakt\'s, reported/',
+        self::MERGED => '/^(?!partly).*Intakt\'s, merged/',
+        'Waiting for upstream' => '/Intakt\'s, open|^(?!.*fixed (?:upstream|by)).*(?:Intakt\'s,|already) reported/',
         'Fixed upstream by others' => '/fixed (?:upstream|by)/',
+        'Declined upstream' => '/Intakt\'s, closed without merging/',
         'Looked into, nothing to send' => '//',
     ];
 
@@ -27,7 +27,7 @@ final readonly class UpstreamPage
             $status = str_replace('['.$project.'#', '[#', $this->linked($status));
             $cards[$group][] = '<li markdown="span"><b>'.$project.'</b> '.str_replace('](', ']('.self::FOLDERS, $bug).'<small>'.$status.'</small></li>';
 
-            if (self::MERGED === $group && 1 === preg_match('/\]\(([^)]+)\)/', $status, $link)) {
+            if (self::MERGED === $group && 1 === preg_match('/\]\(([^)]+)\) merged/', $status, $link)) {
                 $sent[$link[1]] = true;
             }
         }
@@ -46,12 +46,12 @@ final readonly class UpstreamPage
      */
     private function rows(string $readme): array
     {
-        preg_match_all('/^\| (?<project>[^|]+) \| (?<bug>\[.+?\]\([\w-]+\/\)) \| (?<status>.+) \|$/m', $readme, $rows, PREG_SET_ORDER);
+        preg_match_all('/^\|\h*(?<project>[^|]+?)\h*\|\h*(?<bug>\[.+?\]\([^)]+\/\))\h*\|\h*(?<status>.+?)\h*\|\h*$/m', $readme, $rows, PREG_SET_ORDER);
 
         return array_map(static fn (array $row): array => [$row['project'], $row['bug'], $row['status']], $rows);
     }
 
-    // Turns `owner/repo#1` into a link, and drops the notes that only help whoever keeps the table: comments, whose fix it is and when it was checked.
+    // The table keeps upstream numbers unlinked, because a link on GitHub shows up on the maintainers' timeline; one on this page does not.
     private function linked(string $status): string
     {
         return ucfirst((string) preg_replace(
