@@ -98,13 +98,21 @@ final readonly class OwnerWaitLines
         return array_values(array_filter(array_map(static fn (StandingOwnerWait $standing): object => $standing->request->about, $holding), static fn (object $about): bool => $about instanceof ListedHead));
     }
 
+    /**
+     * @return array<string, StandingOwnerWait>
+     */
+    public function queued(): array
+    {
+        return array_filter($this->byKey, static fn (StandingOwnerWait $standing): bool => $standing->isQueued());
+    }
+
     // Without the request's own entry, because one whose priority fell would otherwise wait behind itself.
     /**
      * @return array<string, StandingOwnerWait>
      */
     public function queuedBesides(QueuedRequest $request): array
     {
-        return array_diff_key(array_filter($this->byKey, static fn (StandingOwnerWait $standing): bool => $standing->isQueued()), [$request->key() => true]);
+        return array_diff_key($this->queued(), [$request->key() => true]);
     }
 
     // By the priorities of now, under the keys of queuedBesides(), because a queued line holds the one of its last look.

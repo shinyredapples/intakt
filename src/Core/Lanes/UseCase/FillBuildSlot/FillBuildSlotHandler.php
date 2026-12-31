@@ -243,6 +243,11 @@ final readonly class FillBuildSlotHandler
             return Claim::Held;
         }
 
+        // Lost and not held, because the tasks behind it may need no owner. After the limit, because a notice about the owner's queue would mislead while that limit holds the task anyway.
+        if ($this->holds->waitsForTheOwner($project, $task)) {
+            return Claim::Lost;
+        }
+
         return $this->claimed(new FillBuildSlot($project, $walk->slot), $task, $walk);
     }
 

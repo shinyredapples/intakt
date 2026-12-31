@@ -523,7 +523,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
 
     private function holdsOn(EntityManagerInterface $manager): BuildHolds
     {
-        return new BuildHolds(new DoctrineHolds($manager, new MockClock()), new NullLogger());
+        return new BuildHolds(new DoctrineHolds($manager, new MockClock()), new NullLogger(), NoHolds::ownerWithPlaces(), NoHolds::noNotices());
     }
 
     private function managerOn(Connection $connection): EntityManagerInterface

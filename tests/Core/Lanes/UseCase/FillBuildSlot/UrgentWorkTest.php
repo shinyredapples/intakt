@@ -166,7 +166,7 @@ final class UrgentWorkTest extends TestCase
         $holds = self::createStub(Holds::class);
         $holds->method('sharedInEffect')->willReturnCallback(static fn (): array => $placed() ? [$hold] : []);
 
-        return new BuildHolds($holds, new NullLogger());
+        return new BuildHolds($holds, new NullLogger(), NoHolds::ownerWithPlaces(), NoHolds::noNotices());
     }
 
     private function sourceWithAnIncompleteListing(): WorkSource&Stub

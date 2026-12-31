@@ -50,7 +50,7 @@ What goes to the owner follows these rules:
 
   The request a verdict raises is built for handed-over heads (#6089): a code reviewer's loosening or missing class on a protected head asks about that head at once. The security review's disagreement has the same entry point; its sessions are not built.
 
-  The cap and its queue are built for the merge approval of handed-over heads (#6090): the count, the order and the reserved place. A head an early question covers takes no place, also once it is ready, because it gets no second request. A request a verdict raised goes out at any time and counts once its head has green CI and its reviews. Builds do not wait at the cap yet.
+  The cap and its queue are built for the merge approval of handed-over heads (#6090): the count, the order and the reserved place. A head an early question covers takes no place, also once it is ready, because it gets no second request. A request a verdict raised goes out at any time and counts once its head has green CI and its reviews. At the cap, a fresh build waits with one notice when Intakt's records of the task's earlier work say that it needs the owner (#6323).
 
   A held CI change counts while its push approval is outstanding (#6321), and no longer once its task was closed or failed for good. It is still asked about at any time, whatever the cap: its own place in the queue is not built.
 

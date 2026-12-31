@@ -120,7 +120,11 @@ The request's own ledger line is written without that lock. The count therefore 
 
 A request the forge refused gives the place back. When the answer was lost, Intakt looks for the request on the pull request first, and keeps the place while the forge cannot say.
 
-The ledger tells it all: `owner_wait_queued`, `owner_place_taken`, `owner_place_returned` and `owner_wait_ended` ([Ledger](ledger.md)). Not built yet: held CI changes that wait in the queue themselves, and builds that wait at the cap.
+The ledger tells it all: `owner_wait_queued`, `owner_place_taken`, `owner_place_returned` and `owner_wait_ended` ([Ledger](ledger.md)). Not built yet: held CI changes that wait in the queue themselves.
+
+**Builds at the cap** (issue #6323). `BuildsBeforeTheOwner` tells the build lane, through `Review/Contract/OwnerCapOnBuilds`, whether a task's fresh build must wait. It waits while no place is free, counting the queued requests that still come to ask, and only when the task's newest record needs the owner: a pull request of the task that showed a decision or was asked about, or a held push that waits or is queued.
+
+A later head that shows no decision, or an answered push, clears it. The build lane passes the task over and sends one notice per commit that showed the need. A rework of an open pull request is never asked about. The check reserves no place. Tests: `BuildsBeforeTheOwnerOnSqliteTest`, `FillBuildSlotOwnerCapTest`.
 
 **Held pushes in the count** (issue #6321). `PushesBeforeTheOwner` adds the held CI changes that wait for the owner's [push approval](workflow-risk-scan.md#the-wait-of-a-held-push). It counts them from `Review/Contract/HeldPushWaits`, one per project and issue, without a forge read.
 

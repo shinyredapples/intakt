@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\ChangesOfIssue;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -21,7 +22,7 @@ use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Override;
 
 // The task a pull request answers, found through the build run that opened it, because the pull request step's row is the one that names both the task and the pull request.
-final readonly class TaskOfChange implements IssueOfChange
+final readonly class TaskOfChange implements ChangesOfIssue, IssueOfChange
 {
     public function __construct(
         private Ledger $ledger,
@@ -56,14 +57,38 @@ final readonly class TaskOfChange implements IssueOfChange
 
         foreach ($this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::BuildStepEnded) as $recorded) {
             $payload = PayloadFields::of($recorded);
-            $opened = $payload->text('change');
+            $opened = $this->openedIn($payload, $project);
             $task = $payload->text('task');
 
-            if ($project === $payload->text('project') && BuildStepOutcome::Passed->value === $payload->text('outcome') && null !== $opened && null !== $task && ctype_digit($task) && ChangeAddress::sameChange($opened, $change->value)) {
+            if (null !== $opened && null !== $task && ctype_digit($task) && ChangeAddress::sameChange($opened, $change->value)) {
                 $number = (int) $task;
             }
         }
 
         return $number;
+    }
+
+    #[Override]
+    public function changesOf(string $project, int $issue): array
+    {
+        $changes = [];
+
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $issue)), LedgerEventKind::BuildStepEnded) as $recorded) {
+            $payload = PayloadFields::of($recorded);
+            $opened = $this->openedIn($payload, $project);
+
+            if (null !== $opened && (string) $issue === $payload->text('task')) {
+                $changes[ChangeAddress::canonical($opened)] = new ChangeId($opened);
+            }
+        }
+
+        return array_values($changes);
+    }
+
+    private function openedIn(PayloadFields $payload, string $project): ?string
+    {
+        $opened = $project === $payload->text('project') && BuildStep::PullRequest->value === $payload->text('step') && BuildStepOutcome::Passed->value === $payload->text('outcome');
+
+        return $opened ? $payload->text('change') : null;
     }
 }

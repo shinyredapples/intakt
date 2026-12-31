@@ -106,6 +106,21 @@ final readonly class OwnerPlaces
         }
     }
 
+    // Whether a build that ends with the owner would find no place left. The queued requests count too, because a place that frees is theirs before a new one's. Without the lock, because it reserves nothing: a place taken meanwhile only makes the request of that build queue.
+    public function areFull(): bool
+    {
+        try {
+            $this->pushes->endThoseOfEndedTasks();
+        } catch (HeldPushNotRecorded) {
+            // Nothing to do, because the count is then too high and never too low, and the next look ends the wait.
+        }
+
+        $lines = $this->lines();
+        $asking = array_filter($lines->queued(), fn (StandingOwnerWait $queued): bool => $this->willStillAsk($queued->request) && !$this->isOfAnEndedTask($queued->request));
+
+        return $this->taken($lines) + count($asking) >= $this->cap;
+    }
+
     private function lines(): OwnerWaitLines
     {
         return new OwnerWaitLines($this->ledger->readOfKinds(...OwnerWaitLines::KINDS));
@@ -150,10 +165,16 @@ final readonly class OwnerPlaces
         }
 
         foreach ($lines->queuedBesides($request) as $queued) {
-            if ($queued->request->about instanceof HeldPush && $this->pushes->isOfAnEndedTask($queued->request->about)) {
+            if ($this->isOfAnEndedTask($queued->request)) {
                 $this->record(LedgerEventKind::OwnerWaitEnded, $queued->request, $queued->priority);
             }
         }
+    }
+
+    // Of the pushes alone, because a head of an ended task is no longer listed.
+    private function isOfAnEndedTask(QueuedRequest $request): bool
+    {
+        return $request->about instanceof HeldPush && $this->pushes->isOfAnEndedTask($request->about);
     }
 
     // Read anew under the lock, because another worker can decide during the reads before it: the same request would then wait behind its own place, and an older commit would end the wait of the newer one that replaced it.
