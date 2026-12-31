@@ -390,7 +390,7 @@ final class ScopedReReviewTest extends KernelTestCase
         self::assertSame([VerdictNeed::MissingClass, null], $this->needsAt($head));
     }
 
-    // At the ceiling and one byte over it, as the note itself is chosen.
+    // At the ceiling and one byte over it, because the class must stop counting exactly where the note takes the part's place.
     #[TestWith([0, ProtectedClass::Neutral, null])]
     #[TestWith([0, ProtectedClass::Tightens, null])]
     #[TestWith([1, ProtectedClass::Neutral, VerdictNeed::MissingClass])]
@@ -505,7 +505,6 @@ final class ScopedReReviewTest extends KernelTestCase
         return $this->repository->commitFile('rules/long.txt', str_repeat('x', PromptCut::CEILING_BYTES - $around + $over)."\n");
     }
 
-    // What the owner is asked for by each stored verdict of the head, in the reviewers' order.
     /**
      * @return list<?VerdictNeed>
      */

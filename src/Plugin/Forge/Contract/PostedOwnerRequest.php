@@ -8,7 +8,6 @@ namespace Intakt\Plugin\Forge\Contract;
 final readonly class PostedOwnerRequest
 {
     public function __construct(
-        // The raisedBy it was posted with, or null for a request at the end.
         public ?string $raisedBy,
     ) {
     }

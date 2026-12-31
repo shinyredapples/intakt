@@ -186,7 +186,7 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 
 Both answer forms (`Verdict` and `CitingVerdict`) take the fields' schema from the constants of `ReviewerAnswer/Verdict`. A class that is missing, no text or none of the three is read as no class, never as an invalid answer (`VerdictInText`), and counts as loosening on a protected head ([the request it raises](handed-to-intakt.md#a-request-a-verdict-raises)).
 
-**A part that was not shown.** `ReviewWithReviewerHandler` drops `tightens` and `neutral`, with their reason, before it stores a verdict whose reviewer was not shown the whole protected part (`ReviewBrief::showsWhatTheChangeDoesToProtectedPaths()`, `Verdict::withoutReassuringClass()`). The class is then missing, so the owner is asked. A `loosens` stays. This covers:
+**A part that was not shown.** `ReviewWithReviewerHandler` drops `tightens` and `neutral`, with their reason, before it stores a verdict whose reviewer was not shown the whole protected part (`ReviewBrief::countingOnlyAClassOfWhatItShows()`, `Verdict::withoutReassuringClass()`). The class is then missing, so the owner is asked. A `loosens` stays. This covers:
 
 - a part too long to show, decided by the check that chose the note (`ProtectedPart::isTooLongToShow()`);
 - a re-review, or a review of a cut diff, whose brief held no part because the change was not yet recorded as handed over.

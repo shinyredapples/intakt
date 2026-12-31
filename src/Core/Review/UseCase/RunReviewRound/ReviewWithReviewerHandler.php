@@ -317,7 +317,7 @@ final readonly class ReviewWithReviewerHandler
         }
 
         // Plain code and not the prompt's note alone, because a reviewer that classes a part it never saw would keep the owner from being asked.
-        return $brief->showsWhatTheChangeDoesToProtectedPaths($this->cut) ? $checked : $checked->withoutReassuringClass();
+        return $brief->countingOnlyAClassOfWhatItShows($checked, $this->cut);
     }
 
     // A new attempt that uses the one restart, never an outage, because the CLI answered that it holds no such session; the new attempt starts without one, so it cannot lose a session again.

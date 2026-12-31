@@ -129,7 +129,7 @@ final readonly class OwnerAsks
         $ask = $this->postedAbout($listed, $changes, $this->behind->ofTheRequestAbout($listed, $verdict));
         if ($ask instanceof OwnerAsk) {
             $this->record($round, $ask);
-            $this->rounds->lookAtOnce($listed);
+            $this->rounds->lookAtOnce($this->rounds->latestJudgedAt($listed->project, $listed->change, $listed->head) ?? $round);
         }
     }
 

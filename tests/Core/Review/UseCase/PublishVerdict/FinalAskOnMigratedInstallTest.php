@@ -1580,7 +1580,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return $paths;
     }
 
-    // Apart from the questions about decisions, whose marker names the decision.
+    // Found by the marker and not the heading, because a question about a decision has the same heading.
     /**
      * @return list<string>
      */
