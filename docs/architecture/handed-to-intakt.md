@@ -69,7 +69,8 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 - `outvoted`: the quorum approves, but a reviewer asks for changes, in this round or in a later one that ended without a judgment, so the owner is not asked. A later round of the head without that objection, or a new head, goes on. The description is `Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.`
 
   The counted votes decide this, so a judged round that approves on a [split vote](review-flow.md), possible from the second reviewed head on, is not `outvoted`: `CountedVotes::withSplitApproval()` counts the reviewer that asked for changes as approving, and the owner is asked.
-- `asking`: ready now, so this publication carries the request. It is posted only while the pull request still stands at this head (`PublishedVerdict::onlyWhileCurrent()`). For a head replaced since the forge reads nothing is written, the review comment and the ledger line included, because the new head gets its own review.
+- `queued`: ready, but [the owner's places are taken](#the-owners-places). There is no request and no label for the owner, and the description is `Intakt approves this head; the owner is asked about it once fewer heads wait for an answer.`
+- `asking`: ready now and holding a place, so this publication carries the request. It is posted only while the pull request still stands at this head (`PublishedVerdict::onlyWhileCurrent()`). For a head replaced since the forge reads nothing is written, the review comment and the ledger line included, because the new head gets its own review.
 - `asked`: the ledger holds the head's request, also when the owner's approval was withdrawn since. No second request is posted.
 - `questioned`: every decision the head shows has its question, and the owner has not approved them all. No request is posted, unless the owner sent back an earlier head with the same decision after its question: that answer covers no later head, so the rework gets the one request at the end (`WatchedHeads::isSentBackSinceTheQuestion()`).
 - `answered`: the owner decided on the head, or on the decisions it shows, before any request, so none is posted. An early approval withdrawn before any request makes the head `questioned` when its decisions were asked about, else `asking` once it is ready.
@@ -97,7 +98,23 @@ The owner's answer is read from the ledger again after the forge answered, so on
 
 The quorum must be met and no reviewer may ask for changes (`LoopPublication::$isOutvoted`). A reviewer without a verdict is no objection and no approval: where the quorum is met without it, the owner is asked; where it is not, and no reviewer asks for changes, the head gets an `error` status and no request. No timer approves anything.
 
-A `deferred`, `outvoted`, `questioned` or `answered` head is looked at again every five minutes by [the publication's retry](review-flow.md). It writes the status only when GitHub shows another description, so an early answer, or its withdrawal, is shown at the next look. The look that finds the head `asking` or `asked` is the last one (`ReviewRounds::lookNoMore()`). The wait is these ledger lines and the round's row alone, so it holds no build slot.
+A `deferred`, `outvoted`, `queued`, `questioned` or `answered` head is looked at again every five minutes by [the publication's retry](review-flow.md). It writes the status only when GitHub shows another description, so an early answer, or its withdrawal, is shown at the next look. The look that finds the head `asking` or `asked` is the last one (`ReviewRounds::lookNoMore()`). The wait is these ledger lines and the round's row alone, so it holds no build slot.
+
+<a id="the-owners-places"></a>**The owner's places** (issue #6090). At most `intakt.review.owner_wait_cap` heads (`config/services.yaml`, 3 by default, at least 1) wait for the owner's merge approval at once, over every project. `LimitOwnerWaits/OwnerPlaces::take()` runs last, right before the request, and answers whether this head may ask.
+
+`HeadsBeforeTheOwner` counts from Intakt's own records, without a forge read: a listed head with an unanswered request, no red or running CI, an approving review and no review running. A request a verdict raised counts from the moment its head meets all of that.
+
+A question about a decision never counts. Neither does a head the owner answered, one no longer listed, or one whose builder parked a question. A request on a head without any stored round counts, because nobody can classify it.
+
+A ready head past the cap joins the queue. The order is the task's priority (`WorkSource::priorityOf()`, `normal` without a task), then age. The age is the head's first line in the queue and survives a moment of unready CI; a new head starts anew. A queued head is asked at its own next look, so a freed place waits up to five minutes for the head whose turn it is.
+
+A head that will never come to ask (closed, replaced, withdrawn, or of a project Intakt no longer watches) holds nobody back.
+
+The count and the reservation run under one lock of the install, tried without waiting. A publication that finds it held is brought back by Messenger. The place is reserved before the forge is written to.
+
+A request the forge refused gives the place back. When the answer was lost, Intakt looks for the request on the pull request first, and keeps the place while the forge cannot say.
+
+The ledger tells it all: `owner_wait_queued`, `owner_place_taken`, `owner_place_returned` and `owner_wait_ended` ([Ledger](ledger.md)). Not built yet: held CI changes in the count, and builds that wait at the cap.
 
 A handed-over head without protected paths needs the owner when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97). A head whose dependency change waits for the owner or was not read needs the owner too (`dependency_change`).
 
