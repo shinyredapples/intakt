@@ -1154,11 +1154,50 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->passAt('+10 minutes');
 
         $parts = $this->requestParts();
-        preg_match_all('#<code>(bin/check/[^<]+)</code>#', implode("\n", $parts), $named);
         self::assertSame([1, 2, $quoted], [count($first), count($parts), str_contains($parts[0], 'Their reason, quoted:')]);
-        // The differences alone, because a failure would otherwise print every path.
-        self::assertSame([count($paths), []], [count($named[1]), array_values(array_diff($paths, $named[1]))]);
+        self::assertEachPathIsNamedOnce($paths, $parts);
         self::assertCount(1, $this->verdictRequests());
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function headsWithAndWithoutReadDecisions(): iterable
+    {
+        yield 'found by a later verdict' => [true];
+        // Without a question of its own such a head is asked about at the end, so the publication finds the request.
+        yield 'found by the publication' => [false];
+    }
+
+    // Raised for a reviewer the round never had, because no stored verdict then matches the key of the posted part, as after an edit of the comment.
+    #[DataProvider('headsWithAndWithoutReadDecisions')]
+    public function testARequestInTwoPartsWhoseVerdictIsNotFoundStillNamesEveryPathOnceAfterTheRetry(bool $areDecisionsRead): void
+    {
+        $paths = $this->openPullOfPathsForTwoParts();
+        $this->pull->mainInHead = $areDecisionsRead ? $this->pull->mainInHead : str_repeat('9', 40);
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId, $reviewers] = $this->started();
+        $this->pull->takesFurtherParts = false;
+        $this->failsToDeliver(fn () => $this->deliver(new AskAboutVerdict($roundId, new CommitId($this->head), VerdictNeed::LooseningClass, 'role-9', str_pad('', 2000, 'It is so. '))));
+        $this->pull->takesFurtherParts = true;
+        $first = $this->requestParts();
+
+        if ($areDecisionsRead) {
+            $this->arrives($reviewers[0], self::loosening());
+        } else {
+            $this->arrives($reviewers[0], self::neutral());
+            $this->arrives($reviewers[1], self::neutral());
+            $this->pull->ciConclusion = 'success';
+            $this->judge(self::neutral());
+            $this->passAt('+10 minutes');
+        }
+
+        $parts = $this->requestParts();
+        self::assertSame([1, 2], [count($first), count($parts)]);
+        self::assertEachPathIsNamedOnce($paths, $parts);
+        self::assertSame([], $this->verdictRequests());
+        self::assertSame('owner_asked protected_paths', array_last($this->shown()[1]));
     }
 
     /**
@@ -1587,6 +1626,18 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function requestParts(): array
     {
         return array_values(array_filter($this->pull->conversation->comments, static fn (string $comment): bool => str_contains($comment, '<!-- intakt-owner-ask: ')));
+    }
+
+    // The differences alone, because a failure would otherwise print every path.
+    /**
+     * @param list<string> $paths
+     * @param list<string> $parts
+     */
+    private static function assertEachPathIsNamedOnce(array $paths, array $parts): void
+    {
+        preg_match_all('#<code>(bin/check/[^<]+)</code>#', implode("\n", $parts), $named);
+
+        self::assertSame([count($paths), []], [count($named[1]), array_values(array_diff($paths, $named[1]))]);
     }
 
     private function requestAfterTheReason(string $reason): string

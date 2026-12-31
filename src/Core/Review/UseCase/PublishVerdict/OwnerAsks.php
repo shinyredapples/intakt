@@ -95,11 +95,11 @@ final readonly class OwnerAsks
         }
 
         // A request a verdict raised and no line records is this head's one request, so it is finished and recorded as what it is.
-        $raisedBy = $this->behind->ofTheRequestAbout($listed);
-        $asks = $raisedBy instanceof AskAboutVerdict ? $this->text->ofVerdict($raisedBy, $changes, $this->shownAt($listed)) : $this->requestFor($listed, $changes, $cause);
+        $request = $this->behind->requestAbout($listed);
+        $asks = null === $request->raisedBy ? $this->requestFor($listed, $changes, $cause) : $this->text->ofVerdict($request, $changes, $this->shownAt($listed));
 
         // A request only while its head is current, because a push after the forge reads would leave the owner asked about a replaced head; the review comment it skips too is not missed, because the new head gets its own review.
-        return new OwnerAsk($changes, $cause, $step, $pending->asking($asks, $raisedBy instanceof AskAboutVerdict ? VerdictsBehindRequests::keyOf($raisedBy) : null)->onlyWhileCurrent(), $raisedBy);
+        return new OwnerAsk($changes, $cause, $step, $pending->asking($asks, $request->raisedBy)->onlyWhileCurrent(), $request->verdict);
     }
 
     // As the verdict arrives, about the head it judged and no other, because a class belongs to that head alone. Under the change's publication lock, which the caller holds.
@@ -126,7 +126,7 @@ final readonly class OwnerAsks
             return;
         }
 
-        $ask = $this->postedAbout($listed, $changes, $this->behind->ofTheRequestAbout($listed, $verdict));
+        $ask = $this->postedAbout($listed, $changes, $this->behind->requestAbout($listed, $verdict));
         if ($ask instanceof OwnerAsk) {
             $this->record($round, $ask);
             $this->rounds->lookAtOnce($this->rounds->latestJudgedAt($listed->project, $listed->change, $listed->head) ?? $round);
@@ -181,38 +181,38 @@ final readonly class OwnerAsks
      * @throws ForgeWriteFailed
      * @throws ReviewTextHoldsSecret
      */
-    private function postedAbout(ListedHead $listed, ProtectedChanges $changes, ?AskAboutVerdict $verdict): ?OwnerAsk
+    private function postedAbout(ListedHead $listed, ProtectedChanges $changes, HeadRequest $request): ?OwnerAsk
     {
-        $ask = $this->requestAbout($listed, $changes, $verdict);
+        $ask = $this->requestAbout($listed, $changes, $request);
         $change = new ChangeId($listed->change);
 
         try {
             return $this->forge->publishVerdict($listed->project, $change, $ask->verdict) ? $ask : null;
         } catch (ReviewTextHoldsSecret) {
-            $bare = $this->requestAbout($listed, $changes, $verdict?->withoutReason());
+            $bare = $this->requestAbout($listed, $changes, $request->withoutReason());
 
             return $this->forge->publishVerdict($listed->project, $change, $bare->verdict) ? $bare : null;
         }
     }
 
-    // No status, because it judges nothing, and only while the head is current, because it names that head as the one to approve. In the words of the request at the end without a verdict, because the posted one is that request and its missing parts must go on where its first one stopped.
-    private function requestAbout(ListedHead $listed, ProtectedChanges $changes, ?AskAboutVerdict $verdict): OwnerAsk
+    // No status, because it judges nothing, and only while the head is current, because it names that head as the one to approve. In the words of the request at the end when no verdict raised it, because the posted one is that request and its missing parts must go on where its first one stopped.
+    private function requestAbout(ListedHead $listed, ProtectedChanges $changes, HeadRequest $request): OwnerAsk
     {
         // Encoded as a list, so no project or change name can end where another begins.
         $token = new ReviewToken('verdict-ask-'.hash('sha256', json_encode([$listed->project, strtolower(ChangeAddress::canonical($listed->change)), $listed->head], JSON_THROW_ON_ERROR)));
-        $request = new PublishedVerdict(
-            new CommitId($listed->head),
+        $published = new PublishedVerdict(
+            $request->head,
             HeadStatus::Pending,
             'Waiting for the owner.',
             null,
             $token,
-            $verdict instanceof AskAboutVerdict ? $this->text->ofVerdict($verdict, $changes, $this->shownAt($listed)) : $this->requestFor($listed, $changes, OutcomeCause::ProtectedPaths),
+            null === $request->raisedBy ? $this->requestFor($listed, $changes, OutcomeCause::ProtectedPaths) : $this->text->ofVerdict($request, $changes, $this->shownAt($listed)),
             statusPublication: StatusPublication::Never,
             headCondition: HeadCondition::MustBeCurrent,
-            raisedBy: $verdict instanceof AskAboutVerdict ? VerdictsBehindRequests::keyOf($verdict) : null,
+            raisedBy: $request->raisedBy,
         );
 
-        return new OwnerAsk($changes, OutcomeCause::ProtectedPaths, OwnerAskStep::Asking, $request, $verdict);
+        return new OwnerAsk($changes, OutcomeCause::ProtectedPaths, OwnerAskStep::Asking, $published, $request->verdict);
     }
 
     // The author asked only for a head without protected paths, because a protected head needs the owner whoever opened it, while a dependency bot's needs the owner whatever it shows.

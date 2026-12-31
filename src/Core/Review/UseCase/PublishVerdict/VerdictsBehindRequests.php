@@ -32,18 +32,22 @@ final readonly class VerdictsBehindRequests
         return hash('sha256', json_encode([$verdict->roundId, $verdict->need->value, $verdict->role], JSON_THROW_ON_ERROR));
     }
 
-    // The verdict the head's one request is about: the one behind the posted request, or the arrived one while none is posted. Null for a posted request that names no verdict of the head, because its comment never mentions the arrived one; also for a key no verdict has, because someone with write access can edit the comment. Without the reason, because the part that quotes it is on the forge already.
+    // The head's one request: the posted one, or the arrived verdict's while none is posted. Without a verdict for a posted request that names none of the head, because its comment never mentions the arrived one; also for a key no verdict has, because someone with write access can edit the comment. Without the reason, because the part that quotes it is on the forge already.
     /**
      * @throws ForgeRateLimited
      * @throws ForgeWriteFailed
      */
-    public function ofTheRequestAbout(ListedHead $listed, ?AskAboutVerdict $arrived = null): ?AskAboutVerdict
+    public function requestAbout(ListedHead $listed, ?AskAboutVerdict $arrived = null): HeadRequest
     {
-        $posted = $this->answers->requestPostedAbout(new ChangeId($listed->change), new CommitId($listed->head));
+        $head = new CommitId($listed->head);
+        $posted = $this->answers->requestPostedAbout(new ChangeId($listed->change), $head);
+        if (!$posted instanceof PostedOwnerRequest) {
+            return new HeadRequest($head, $arrived instanceof AskAboutVerdict ? self::keyOf($arrived) : null, $arrived);
+        }
 
-        return $posted instanceof PostedOwnerRequest
-            ? array_find($this->verdictsAt($listed), static fn (AskAboutVerdict $verdict): bool => self::keyOf($verdict) === $posted->raisedBy)?->withoutReason()
-            : $arrived;
+        $verdict = array_find($this->verdictsAt($listed), static fn (AskAboutVerdict $verdict): bool => self::keyOf($verdict) === $posted->raisedBy);
+
+        return new HeadRequest($head, $posted->raisedBy, $verdict)->withoutReason();
     }
 
     // Withdrawn rounds too, because the posted request still quotes their verdicts.

@@ -59,17 +59,18 @@ final readonly class OwnerAskText
         return $this->listing($head, $this->introOf($head, $changes, $shown), $this->entriesOf($changes, $shown));
     }
 
-    // The whole request as at the end, because it is then the only one of the head, with the verdict that raised it.
+    // The whole request as at the end, because it is then the only one of the head, with the verdict that raised it where that is known.
     /**
      * @param ?list<ShownDecision> $shown
      */
-    public function ofVerdict(AskAboutVerdict $verdict, ProtectedChanges $changes, ?array $shown): CommentBodies
+    public function ofVerdict(HeadRequest $request, ProtectedChanges $changes, ?array $shown): CommentBodies
     {
-        $text = implode("\n", [...$this->introOf($verdict->head, $changes, $shown), '', ...$this->concernOf($verdict)]);
-        // Counted as if the text always had its full room, because a retry leaves the reason out, and a first part that then held more paths would leave some of them in no comment.
-        $groups = $this->grouped($verdict->head, $this->entriesOf($this->redacted($changes), $shown), max(strlen($text), self::VERDICT_TEXT_BYTES));
+        $concern = $request->verdict instanceof AskAboutVerdict ? ['', ...$this->concernOf($request->verdict)] : [];
+        $text = implode("\n", [...$this->introOf($request->head, $changes, $shown), ...$concern]);
+        // Counted as if the text always had its full room, because a retry leaves the reason out or no longer finds the verdict, and a first part that then held more paths would leave some of them in no comment.
+        $groups = $this->grouped($request->head, $this->entriesOf($this->redacted($changes), $shown), max(strlen($text), self::VERDICT_TEXT_BYTES));
 
-        return $this->inParts($verdict->head, $text, $groups);
+        return $this->inParts($request->head, $text, $groups);
     }
 
     // As the question about the same paths lists them, because the forge's scan would otherwise refuse a request over a key-shaped name on every pass.

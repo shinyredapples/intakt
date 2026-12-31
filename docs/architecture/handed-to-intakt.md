@@ -274,7 +274,9 @@ A worker can stop after GitHub stored the request and before its `owner_asked` l
 
 Before Intakt posts or records a request, `VerdictsBehindRequests` reads that key back (`PublishedAnswers::requestPostedAbout()`) and finds its verdict among the rounds of the head, withdrawn ones included. The line then names that verdict's need, reviewer and round.
 
-A posted request that names no verdict, such as the one at the end, is recorded without `need` and `reviewer`, also when a later verdict finds it, because its comment never mentions that verdict. The same goes for a key no verdict has, as after an edit of the comment.
+A posted request that names no verdict, such as the one at the end, is recorded without `need` and `reviewer`, also when a later verdict finds it, because its comment never mentions that verdict.
+
+A key no verdict of the head has, as after an edit of the comment, is recorded without them too. The request then keeps its key and its layout (`HeadRequest`): the paths redacted and the first part ended as if 5000 bytes came before the list. So a part that was refused still goes on where the posted one stopped.
 
 **The status after a late request.** A request can follow an approval already published as `answered`, `questioned`, `deferred` or `outvoted`. Recording it makes that round's next look due at once (`ReviewRounds::lookAtOnce()`). The next watcher pass then writes that the head waits for the owner, and the looks end. A status GitHub refuses is tried again.
 
