@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Intakt\Tests\Support\FolderOfThisProcess;
 use Intakt\Tests\Support\KernelTestCase;
@@ -69,7 +70,7 @@ final class MigratedDatabaseTest extends KernelTestCase
         $files = new Filesystem();
         $files->remove($folder->path.'/migrated.db');
         $files->dumpFile($folder->path.'/migrated.db.part', 'broken off');
-        $files->touch($folder->path.'/migrated.db.part', time() + 60);
+        $files->touch($folder->path.'/migrated.db.part', new DateTimeImmutable('2100-01-01T00:00:00+00:00')->getTimestamp());
         $folder->removeAtTheEnd();
 
         MigratedDatabase::in(self::bootKernel());
