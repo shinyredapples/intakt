@@ -1154,13 +1154,6 @@ final class EntrypointSampleSeedTest extends TestCase
         return $folder;
     }
 
-    private function healthChecksDuringTheWarmup(): string
-    {
-        $checks = @file_get_contents($this->callsFile().'.during-warmup');
-
-        return is_string($checks) ? $checks : '';
-    }
-
     // The probe counts passes, so only its poll can run faster. Wait for the server because a slow start could use up the attempts.
     private function countingSleep(): string
     {
@@ -1329,6 +1322,13 @@ final class EntrypointSampleSeedTest extends TestCase
         $filesystem->chmod([$programs.'/php', $programs.'/frankenphp', $programs.'/curl', $programs.'/timeout'], 0755);
 
         return $programs;
+    }
+
+    private function healthChecksDuringTheWarmup(): string
+    {
+        $checks = @file_get_contents($this->callsFile().'.during-warmup');
+
+        return is_string($checks) ? $checks : '';
     }
 
     private function waitForTheAddress(string $address = 'http://localhost:7781'): void
