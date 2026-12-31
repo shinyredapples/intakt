@@ -20,7 +20,7 @@ The journeys run on a push to main whose commit did not already pass as the head
 
 Its ten jobs are `ref` (on a nightly or on-demand run only: whether the ref is exactly `refs/heads/main`, see the fork guard bullet), `main` (on a push to main only, see the `main` bullet), `check` (`bin/check`, in three parts), `tested-tree` (on a pull request into main whose `check` passed, see the `main` bullet) and `journeys` (`bin/check --journeys` on the change, see the `journeys` bullet).
 
-The others are `changes` (whether a pull request touches persistence), `persistence-engine` (one job per engine, see [Persistence](persistence.md)), `persistence` (the engines' one required status), `image`, and `nightly-failed` (only after a failed nightly run).
+The others are `changes` (whether a pull request touches persistence), `persistence-engine` (two jobs per engine, see [Persistence](persistence.md)), `persistence` (the engines' one required status), `image`, and `nightly-failed` (only after a failed nightly run).
 
 The `image` job runs four things: `docker build --tag intakt:ci .`, nothing pushed; `docker/smoke-test.sh intakt:ci` on the host, which prints both digests, see [Container image](container-image.md); `docker/verify-first-start.sh intakt:ci`, a smoke check of the demo's first start, see [The demo with docker compose](demo-with-docker-compose.md); and when needed the upgrade check below.
 
@@ -249,7 +249,7 @@ Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-
 - **Composer's cache in the persistence engines:** each `persistence-engine` job restores the same Actions cache entry as `check` (the same key and fallback, so main's `check` run serves it) and never saves; its own save would only duplicate that entry. `.github/ci/persistence-engines.sh` makes the restored directory readable by uid 1000 and mounts it into the engine container read-only with `COMPOSER_CACHE_READ_ONLY=1`, so the engine reads it and never writes to it; Composer downloads what it lacks.
 
   The script fails before any engine starts when `COMPOSER_CACHE` does not name the directory. A self-hosted runner uses the same Actions cache.
-- **`persistence-engine` and `persistence`:** a matrix of one job per engine, and two for PostgreSQL (`fail-fast: false`, so each runs to its end even when another fails), each with only its own database service, named `database`, its data directory on a tmpfs (the databases are throwaway, so disk syncs only cost time). Its step runs the engine through `.github/ci/persistence-engines.sh` (covered by `tests/Gates/PersistenceEnginesTest.php`) in the CI image on the network the runner creates for the job's service (`job.services.database.network`); no port is published.
+- **`persistence-engine` and `persistence`:** a matrix of two jobs per engine (`fail-fast: false`, so each runs to its end even when another fails), each with only its own database service, named `database`, its data directory on a tmpfs (the databases are throwaway, so disk syncs only cost time). Its step runs the engine through `.github/ci/persistence-engines.sh` (covered by `tests/Gates/PersistenceEnginesTest.php`) in the CI image on the network the runner creates for the job's service (`job.services.database.network`); no port is published.
 
   The step runs only once the CI image was built, the engine's output in its own log group. In one job running all three at once the engines competed for one runner: run 48974588347 (2,728 tests per engine) took 11:05 on MySQL, 10:54 on PostgreSQL and 6:35 on MariaDB.
 
@@ -257,7 +257,9 @@ Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-
 
   One test ran a queue worker whose time limit the pinned test clock hid, so on PostgreSQL alone it waited a minute for a notification, three times; and 44 test classes dropped and created every table before each test. The worker now stops when the queue is empty, and those classes start from `EmptyDatabase::rowsIn()` (see [Persistence](persistence.md)).
 
-  What is left is spread over all tests, and a slower runner takes half as long again (the test run alone 10:19 in run 52598371777, 15:19 in run 52610208320). So PostgreSQL's tests run in two jobs, each with its own database.
+  What is left is spread over all tests, and a slower runner takes half as long again (the test run alone 10:19 in run 52598371777, 15:19 in run 52610208320). So PostgreSQL's tests went to two jobs, each with its own database.
+
+  MySQL and MariaDB followed once `check` was split too (#6312), because MySQL was then the slowest job of a run: 17:54, 12:05 and 18:08 in runs 52869988587, 52879701926 and 52886069533.
 
   `.github/ci/persistence-part.sh` takes the part, such as `1/2`, and deals out PHPUnit's own list of the group's test files (`--list-test-files`) in turn, so each file is in exactly one part and a new test needs no entry. It fails when a part holds no file or is unknown (`tests/Gates/PersistencePartTest.php`); `CiMainJobTest.php` fails when a part has no job.
 
