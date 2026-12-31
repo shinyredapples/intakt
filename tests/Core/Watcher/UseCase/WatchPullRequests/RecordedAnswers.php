@@ -30,6 +30,12 @@ final readonly class RecordedAnswers implements PublishedAnswers
         return array_find($this->forge->published, static fn (array $published): bool => $published['change'] === $change->value && $published['verdict']->askedDecision === $decision)['verdict']->head ?? null;
     }
 
+    #[Override]
+    public function verdictAskedAbout(ChangeId $change, CommitId $head): ?string
+    {
+        return array_find($this->forge->published, static fn (array $published): bool => $published['change'] === $change->value && $published['verdict']->head->hash === $head->hash && null !== $published['verdict']->raisedBy)['verdict']->raisedBy ?? null;
+    }
+
     /**
      * @return array{string, string, string, list<string>}
      */

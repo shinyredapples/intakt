@@ -43,6 +43,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictsBehindRequests;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
@@ -110,6 +111,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(EarlyOwnerAsks::class)]
 #[CoversClass(AskAboutVerdictHandler::class)]
 #[CoversClass(OwedVerdictRequests::class)]
+#[CoversClass(VerdictsBehindRequests::class)]
 #[CoversClass(DecisionHeadsOfMirrors::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(PublishVerdictHandler::class)]
@@ -991,6 +993,88 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([ProtectedAskState::Open, 2], [$this->answerAtTheHead(), $this->shown()[0]]);
     }
 
+    /**
+     * @return iterable<string, array{Closure(self, list<ReviewWithReviewer>): void}>
+     */
+    public static function deliveriesAfterALostRecord(): iterable
+    {
+        yield 'the other reviewer\'s verdict arrives' => [static fn (self $test, array $reviewers) => $test->arrives($reviewers[0], self::judgedAs(null))];
+        yield 'a verdict of a later round arrives' => [static function (self $test): void {
+            [, $later] = $test->started();
+            $test->arrives($later[0], self::loosening());
+        }];
+        yield 'a watcher pass finds two verdicts that show a need' => [static function (self $test, array $reviewers): void {
+            $test->fixture->deliver($reviewers[0], self::judgedAs(null));
+            $test->loseTheQueue();
+            $test->passAt('+10 minutes');
+        }];
+    }
+
+    // The answer to the post lost, because the worker then stops between the forge's write and the ledger line; the second reviewer first, because a later look takes the reviewers in their order.
+    /**
+     * @param Closure(self, list<ReviewWithReviewer>): void $next
+     */
+    #[DataProvider('deliveriesAfterALostRecord')]
+    public function testARequestWhoseRecordWasLostIsRecordedForTheVerdictItQuotes(Closure $next): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId, $reviewers] = $this->started();
+        $this->pull->answersComments = false;
+        $this->arrivesAndFails($reviewers[1], self::loosening());
+        $this->pull->answersComments = true;
+        $lost = [$this->shown()[0], $this->verdictRequests()];
+
+        $next($this, $reviewers);
+
+        self::assertSame([2, []], $lost);
+        self::assertStringContainsString('A code reviewer (<code>role-2</code>) classed the protected part of this head as loosening.', $this->lastAsk());
+        self::assertSame([['loosening_class', 'role-2', $this->head, $roundId]], $this->verdictRequests());
+        self::assertSame(2, $this->shown()[0]);
+    }
+
+    // On a head whose decisions were never read, because it has no question of its own, so the publication asks at the end and no pass looks for a lost request.
+    public function testAPublicationThatFindsAVerdictsRequestWithoutARecordRecordsItForThatVerdict(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->mainInHead = str_repeat('9', 40);
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId, $reviewers] = $this->started();
+        $this->pull->answersComments = false;
+        $this->arrivesAndFails($reviewers[1], self::loosening());
+        $this->pull->answersComments = true;
+        $this->fixture->deliver($reviewers[0], self::judgedAs(null));
+        $this->loseTheQueue();
+        $lost = $this->shown();
+
+        $this->pull->ciConclusion = 'success';
+        $this->judge(self::neutral());
+        $this->passAt('+10 minutes');
+
+        self::assertSame([[1, []], [1, ['owner_asked protected_paths']]], [$lost, $this->shown()]);
+        self::assertSame([['loosening_class', 'role-2', $this->head, $roundId]], $this->verdictRequests());
+        self::assertSame([self::WAITS], $this->statuses());
+    }
+
+    // Dispatched by the test, because no stored verdict holds the security review's disagreement.
+    public function testALostRecordOfASecurityReviewsRequestIsRecordedAsItsDisagreement(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId, $reviewers] = $this->started();
+        $this->pull->answersComments = false;
+        $this->failsToDeliver(fn () => $this->deliver(new AskAboutVerdict($roundId, new CommitId($this->head), VerdictNeed::SecurityDisagreement, reason: 'The gate passes what it failed.')));
+        $this->pull->answersComments = true;
+
+        $this->arrives($reviewers[0], self::loosening());
+
+        self::assertSame([['security_disagreement', null, $this->head, $roundId]], $this->verdictRequests());
+        self::assertSame(2, $this->shown()[0]);
+    }
+
     public function testAPassThatFindsThePublicationLockHeldLeavesTheLostRequestToTheNext(): void
     {
         $this->openPullOf('bin/check');
@@ -1377,7 +1461,12 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
     private static function loosening(): VerdictPerRole
     {
-        return new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens));
+        return self::judgedAs(ProtectedClass::Loosens);
+    }
+
+    private static function judgedAs(?ProtectedClass $class): VerdictPerRole
+    {
+        return new VerdictPerRole(otherwise: self::judged($class));
     }
 
     // One reviewer's verdict and the worker's turn that follows, because the request goes out when the verdict arrives.
@@ -1391,12 +1480,36 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function arrivesWhileTheForgeRefusesComments(ReviewWithReviewer $message, VerdictPerRole $vendor): void
     {
         $this->pull->takesComments = false;
+        $this->arrivesAndFails($message, $vendor);
+        $this->pull->takesComments = true;
+    }
+
+    private function arrivesAndFails(ReviewWithReviewer $message, VerdictPerRole $vendor): void
+    {
+        $this->failsToDeliver(fn () => $this->arrives($message, $vendor));
+    }
+
+    /**
+     * @param Closure(): void $delivery
+     */
+    private function failsToDeliver(Closure $delivery): void
+    {
         try {
-            $this->arrives($message, $vendor);
-            self::fail('The forge refuses the request.');
-        } catch (HandlerFailedException $refused) {
-            self::assertInstanceOf(ForgeWriteFailed::class, $refused->getPrevious());
-            $this->pull->takesComments = true;
+            $delivery();
+            self::fail('The forge fails the request.');
+        } catch (HandlerFailedException $failed) {
+            self::assertInstanceOf(ForgeWriteFailed::class, $failed->getPrevious());
+        }
+    }
+
+    // Taken off undelivered, because Messenger gives a message up after its last try.
+    private function loseTheQueue(): void
+    {
+        $queue = self::getContainer()->get('messenger.transport.async');
+        self::assertInstanceOf(InMemoryTransport::class, $queue);
+
+        foreach ($queue->get() as $envelope) {
+            $queue->ack($envelope);
         }
     }
 

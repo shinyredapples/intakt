@@ -25,6 +25,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskText;
 use Intakt\Core\Review\UseCase\PublishVerdict\UnreadHeads;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictNeeds;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictsBehindRequests;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
@@ -80,12 +81,12 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $text = new OwnerAskText(new HeldCredentialRedactor(new Redaction(), new HeldCredentials([])));
         $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), new DecisionReadings(new WatchedHeads($ledger), $this, $this, new ShownLandingBoard(), $ledger, new UnreadHeads(new ArrayAdapter(), new MockClock())), $this, new ChangePublications(new LockFactory(new InMemoryStore())), $text, $forge, $forge);
 
-        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, $text, $askLedger ?? $ledger, $early, $forge);
+        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, $text, $askLedger ?? $ledger, $early, $forge, new VerdictsBehindRequests($forge, $fixture->transactions(), self::needs()));
     }
 
     public static function owedRequests(RoundFixture $fixture, OwnerAsks $asks): OwedVerdictRequests
     {
-        return new OwedVerdictRequests(new WatchedHeads($fixture->ledger()), $fixture->transactions(), new VerdictNeeds(new StoredVerdicts(StoredSerializerFactory::create())), $asks, new ChangePublications(new LockFactory(new InMemoryStore())));
+        return new OwedVerdictRequests(new WatchedHeads($fixture->ledger()), $fixture->transactions(), self::needs(), $asks, new ChangePublications(new LockFactory(new InMemoryStore())));
     }
 
     // A head that shows no decision, so these tests see the request at the end alone.
@@ -136,5 +137,10 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $this->reads[] = 'author';
 
         return $this->authorUnanswered instanceof ForgeReadFailed ? throw $this->authorUnanswered : $this->byDependencyBot;
+    }
+
+    private static function needs(): VerdictNeeds
+    {
+        return new VerdictNeeds(new StoredVerdicts(StoredSerializerFactory::create()));
     }
 }

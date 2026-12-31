@@ -56,6 +56,7 @@ final readonly class OwnerAsks
         private Ledger $ledger,
         private EarlyOwnerAsks $early,
         private ForgeWrites $forge,
+        private VerdictsBehindRequests $behind,
     ) {
     }
 
@@ -85,12 +86,18 @@ final readonly class OwnerAsks
         }
 
         $step = $this->stepOf($round, $publication);
-        $asks = OwnerAskStep::Asking === $step ? $this->requestFor($listed, $changes, $cause) : new CommentBodies();
         // Pending, never success, so Intakt's status cannot stand in for the owner's approval.
-        $pending = new PublishedVerdict($verdict->head, HeadStatus::Pending, $this->descriptionOf($step, $cause), $verdict->comment, $verdict->token, $asks, $verdict->openFindings);
+        $pending = new PublishedVerdict($verdict->head, HeadStatus::Pending, $this->descriptionOf($step, $cause), $verdict->comment, $verdict->token, openFindings: $verdict->openFindings);
+        if (OwnerAskStep::Asking !== $step) {
+            return new OwnerAsk($changes, $cause, $step, $pending);
+        }
+
+        // A request a verdict raised and no line records is this head's one request, so it is finished and recorded as what it is.
+        $raisedBy = $this->behind->ofTheRequestAbout($listed);
+        $asks = $raisedBy instanceof AskAboutVerdict ? $this->text->ofVerdict($raisedBy, $changes, $this->shownAt($listed)) : $this->requestFor($listed, $changes, $cause);
 
         // A request only while its head is current, because a push after the forge reads would leave the owner asked about a replaced head; the review comment it skips too is not missed, because the new head gets its own review.
-        return new OwnerAsk($changes, $cause, $step, OwnerAskStep::Asking === $step ? $pending->onlyWhileCurrent() : $pending);
+        return new OwnerAsk($changes, $cause, $step, $pending->asking($asks, $raisedBy instanceof AskAboutVerdict ? VerdictsBehindRequests::keyOf($raisedBy) : null)->onlyWhileCurrent(), $raisedBy);
     }
 
     // As the verdict arrives, about the head it judged and no other, because a class belongs to that head alone. Under the change's publication lock, which the caller holds.
@@ -117,7 +124,7 @@ final readonly class OwnerAsks
             return;
         }
 
-        $ask = $this->postedAbout($listed, $changes, $verdict);
+        $ask = $this->postedAbout($listed, $changes, $this->behind->ofTheRequestAbout($listed) ?? $verdict);
         if ($ask instanceof OwnerAsk) {
             $this->record($round, $ask);
         }
@@ -199,6 +206,7 @@ final readonly class OwnerAsks
             $this->text->ofVerdict($verdict, $changes, $this->shownAt($listed)),
             statusPublication: StatusPublication::Never,
             headCondition: HeadCondition::MustBeCurrent,
+            raisedBy: VerdictsBehindRequests::keyOf($verdict),
         );
 
         return new OwnerAsk($changes, OutcomeCause::ProtectedPaths, OwnerAskStep::Asking, $request, $verdict);
@@ -313,7 +321,8 @@ final readonly class OwnerAsks
             'project' => $round->project(),
             'change' => $round->change(),
             'head' => $ask->verdict->head->hash,
-            'round' => $round->id()->toRfc4122(),
+            // The raising verdict's, because a request found on the forge can be from an earlier round than the one that records it.
+            'round' => $ask->raisedBy->roundId ?? $round->id()->toRfc4122(),
             'paths' => [...$ask->changes->paths],
             'unreadable' => $ask->changes->unreadable,
             'cause' => $ask->cause->value,

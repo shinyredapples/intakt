@@ -44,4 +44,17 @@ final readonly class GitHubPublishedAnswers implements PublishedAnswers
 
         return null === $posted ? null : OwnerDecisionMarker::headNamedIn($posted);
     }
+
+    #[Override]
+    public function verdictAskedAbout(ChangeId $change, CommitId $head): ?string
+    {
+        if (!$this->app->whenConfigured(static fn (): bool => true)) {
+            return null;
+        }
+
+        $marker = new OwnerAskMarker($head, 1);
+        $posted = $this->comments->ownCommentWith(PullRequestAddress::of($change), $marker->marks(...));
+
+        return null === $posted ? null : $marker->raisedByIn($posted);
+    }
 }

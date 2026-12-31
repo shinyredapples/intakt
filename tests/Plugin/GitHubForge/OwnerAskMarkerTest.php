@@ -30,6 +30,7 @@ final class OwnerAskMarkerTest extends TestCase
         $heading = '**Waiting for the owner** (head '.self::HEAD.'), continued';
 
         yield 'this release' => ["Any text.\n\n<!-- intakt-owner-ask: ".self::HEAD.' part 2 -->'];
+        yield 'one a verdict raised' => ["Any text.\n\n<!-- intakt-owner-ask: ".self::HEAD.' part 2 raised by '.self::DIGEST.' -->'];
         yield 'the release that named the round and a digest' => [$heading."\n\n- <code>bin/check</code>\n\n<!-- intakt-owner-ask: ".self::ROUND.' '.self::DIGEST.' part 2 -->'];
         yield 'the release that named only the round' => [$heading."\n\n- <code>bin/check</code>\n\n<!-- intakt-owner-ask: ".self::ROUND.' part 2 -->'];
         yield 'whitespace after an earlier marker' => [$heading."\r\n\r\n<!-- intakt-owner-ask: ".self::ROUND.' '.self::DIGEST." part 2 -->\r\n"];
@@ -50,6 +51,8 @@ final class OwnerAskMarkerTest extends TestCase
         $marker = '<!-- intakt-owner-ask: '.self::ROUND.' '.self::DIGEST.' part %d -->';
 
         yield 'another head of this release' => ["Any text.\n\n<!-- intakt-owner-ask: ".self::OTHER_HEAD.' part 2 -->'];
+        yield 'another head a verdict raised' => ["Any text.\n\n<!-- intakt-owner-ask: ".self::OTHER_HEAD.' part 2 raised by '.self::DIGEST.' -->'];
+        yield 'another part a verdict raised' => ["Any text.\n\n<!-- intakt-owner-ask: ".self::HEAD.' part 1 raised by '.self::DIGEST.' -->'];
         yield 'another head of an earlier release' => ['**Waiting for the owner** (head '.self::OTHER_HEAD.")\n\n".sprintf($marker, 2)];
         yield 'another part of an earlier release' => [$heading."\n\n".sprintf($marker, 1)];
         yield 'a part number that only ends the same' => [$heading."\n\n".sprintf($marker, 12)];
@@ -63,5 +66,14 @@ final class OwnerAskMarkerTest extends TestCase
     public function testAnotherCommentIsNoAskForThePart(string $body): void
     {
         self::assertFalse(new OwnerAskMarker(new CommitId(self::HEAD), 2)->marks($body));
+    }
+
+    public function testAMarkerNamesTheVerdictThatRaisedTheRequestAndOnlyAtTheEndOfTheText(): void
+    {
+        $head = new CommitId(self::HEAD);
+        $raised = "Any text.\n\n".new OwnerAskMarker($head, 1, self::DIGEST)->text;
+        $marker = new OwnerAskMarker($head, 1);
+
+        self::assertSame([self::DIGEST, null, null], array_map($marker->raisedByIn(...), [$raised."\r\n", $raised."\n\nMore text.", "Any text.\n\n".$marker->text]));
     }
 }

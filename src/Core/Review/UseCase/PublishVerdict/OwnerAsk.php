@@ -16,7 +16,7 @@ final readonly class OwnerAsk
         public OutcomeCause $cause,
         public OwnerAskStep $step,
         public PublishedVerdict $verdict,
-        // None for the request at the end, because no single verdict raised it.
+        // None for the request at the end, because no single verdict raised it, unless the forge already shows one that a verdict raised.
         public ?AskAboutVerdict $raisedBy = null,
     ) {
     }
