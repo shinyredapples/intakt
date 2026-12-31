@@ -13,7 +13,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\KernelInterface;
 
-// The tables the migrations build, with only the rows they write. The migrations run once per test process, because running them all took about a second per test on SQLite and four on a server. Later tests get a copy of the SQLite file they left, or the server's kept tables with only the rows they wrote.
+// The tables the migrations build, with only the rows they write. On SQLite the migrations run once per test process and later tests get a copy of the file they left, because running every migration took about a second per test.
 final class MigratedDatabase
 {
     private const string FILE = '/migrated.db';
@@ -22,13 +22,6 @@ final class MigratedDatabase
     {
         $container = $kernel->getContainer()->get('test.service_container');
         $connection = $container->get('doctrine.dbal.default_connection');
-
-        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::onAServer($kernel, $container, $connection);
-
-            return;
-        }
-
         $file = self::sqliteFile($connection);
 
         if (null === $file) {
@@ -55,18 +48,12 @@ final class MigratedDatabase
         new Filesystem()->copy($folder->path.self::FILE, $file, true);
     }
 
-    private static function onAServer(KernelInterface $kernel, ContainerInterface $container, Connection $connection): void
-    {
-        $kept = new KeptMigrations($connection);
-
-        if (!$kept->restored()) {
-            self::migrate($kernel, $container);
-            $kept->remember();
-        }
-    }
-
     private static function sqliteFile(Connection $connection): ?string
     {
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            return null;
+        }
+
         $file = $connection->fetchOne("SELECT file FROM pragma_database_list WHERE name = 'main'");
 
         // Because a database in memory has no file to copy, every test that uses one runs the migrations itself.

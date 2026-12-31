@@ -46,10 +46,7 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
         ORDER BY c.relname
         SQL;
 
-    /**
-     * @param list<string> $leftOut
-     */
-    public function __construct(private Connection $connection, private array $leftOut = EmptyDatabase::UNMAPPED_TABLES)
+    public function __construct(private Connection $connection)
     {
     }
 
@@ -59,7 +56,7 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
     public function definitions(): array
     {
         /** @var array<string, string> $definitions */
-        $definitions = $this->connection->fetchAllKeyValue(self::TABLES, [$this->leftOut], [ArrayParameterType::STRING]);
+        $definitions = $this->connection->fetchAllKeyValue(self::TABLES, [EmptyDatabase::UNMAPPED_TABLES], [ArrayParameterType::STRING]);
 
         return $definitions;
     }
@@ -70,16 +67,6 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
     public function isTheOneLastBuilt(array $definitions): bool
     {
         return $this->file()->holds($this->fingerprint($definitions));
-    }
-
-    /**
-     * @param array<string, string> $definitions
-     */
-    public function fingerprint(array $definitions): string
-    {
-        $others = $this->connection->fetchAllNumeric(self::OTHER_RELATIONS, [$this->leftOut], [ArrayParameterType::STRING]);
-
-        return hash('sha256', json_encode([$definitions, $others], JSON_THROW_ON_ERROR));
     }
 
     public function remember(): void
@@ -105,6 +92,16 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
     private function file(): SchemaFingerprintFile
     {
         return new SchemaFingerprintFile($this->connection->fetchNumeric('SELECT inet_server_addr(), inet_server_port(), current_database(), current_schema()'));
+    }
+
+    /**
+     * @param array<string, string> $definitions
+     */
+    private function fingerprint(array $definitions): string
+    {
+        $others = $this->connection->fetchAllNumeric(self::OTHER_RELATIONS, [EmptyDatabase::UNMAPPED_TABLES], [ArrayParameterType::STRING]);
+
+        return hash('sha256', json_encode([$definitions, $others], JSON_THROW_ON_ERROR));
     }
 
     /**

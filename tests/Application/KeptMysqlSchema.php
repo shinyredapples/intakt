@@ -9,10 +9,7 @@ use Doctrine\DBAL\Connection;
 
 final readonly class KeptMysqlSchema implements KeptSchema
 {
-    /**
-     * @param list<string> $leftOut
-     */
-    public function __construct(private Connection $connection, private array $leftOut = EmptyDatabase::UNMAPPED_TABLES)
+    public function __construct(private Connection $connection)
     {
     }
 
@@ -22,7 +19,7 @@ final readonly class KeptMysqlSchema implements KeptSchema
     public function definitions(): array
     {
         $definitions = [];
-        foreach ($this->connection->fetchFirstColumn('SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name NOT IN (?) ORDER BY table_name', [$this->leftOut], [ArrayParameterType::STRING]) as $table) {
+        foreach ($this->connection->fetchFirstColumn('SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name NOT IN (?) ORDER BY table_name', [EmptyDatabase::UNMAPPED_TABLES], [ArrayParameterType::STRING]) as $table) {
             assert(is_string($table));
             $definition = $this->connection->fetchNumeric(sprintf('SHOW CREATE TABLE %s', $this->quoted($table)))[1] ?? null;
             assert(is_string($definition));
@@ -38,16 +35,6 @@ final readonly class KeptMysqlSchema implements KeptSchema
     public function isTheOneLastBuilt(array $definitions): bool
     {
         return $this->file()->holds($this->fingerprint($definitions));
-    }
-
-    /**
-     * @param array<string, string> $definitions
-     */
-    public function fingerprint(array $definitions): string
-    {
-        $triggers = $this->connection->fetchAllNumeric('SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_statement FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY trigger_name');
-
-        return hash('sha256', json_encode([preg_replace('/ AUTO_INCREMENT=\d+/', '', $definitions), $triggers], JSON_THROW_ON_ERROR));
     }
 
     public function remember(): void
@@ -81,6 +68,16 @@ final readonly class KeptMysqlSchema implements KeptSchema
     private function file(): SchemaFingerprintFile
     {
         return new SchemaFingerprintFile($this->connection->fetchNumeric('SELECT @@hostname, @@port, DATABASE()'));
+    }
+
+    /**
+     * @param array<string, string> $definitions
+     */
+    private function fingerprint(array $definitions): string
+    {
+        $triggers = $this->connection->fetchAllNumeric('SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_statement FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY trigger_name');
+
+        return hash('sha256', json_encode([preg_replace('/ AUTO_INCREMENT=\d+/', '', $definitions), $triggers], JSON_THROW_ON_ERROR));
     }
 
     // Also the tables whose identity counter moved, because rows that were deleted or rolled back leave it where it was.

@@ -1249,9 +1249,10 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->clock = $clock;
         $this->scenario = new MergeScenario();
         $this->answerFromRecordings();
-        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted before the migrations.'));
-        $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), prepared: true);
+        // Before the migrations, because the fixture empties the database into the schema of the mapping.
+        $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
         $this->fixture->clock->modify(self::START);
+        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted before the migrations.'));
     }
 
     protected function tearDown(): void

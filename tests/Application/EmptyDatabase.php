@@ -66,12 +66,9 @@ final class EmptyDatabase
         self::dropUnmappedTables($connection);
     }
 
-    /**
-     * @param list<string> $leftOut
-     */
-    public static function keptSchema(Connection $connection, array $leftOut = self::UNMAPPED_TABLES): KeptSchema
+    public static function keptSchema(Connection $connection): KeptSchema
     {
-        return $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? new KeptPostgresqlSchema($connection, $leftOut) : new KeptMysqlSchema($connection, $leftOut);
+        return $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? new KeptPostgresqlSchema($connection) : new KeptMysqlSchema($connection);
     }
 
     private static function rowsOnAServer(ContainerInterface $container, EntityManagerInterface $manager): void

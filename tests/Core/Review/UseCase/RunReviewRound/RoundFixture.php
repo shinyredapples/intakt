@@ -226,8 +226,6 @@ final readonly class RoundFixture
         private ReviewProxy $proxy = new ReadyReviewProxy(),
         // The application's list over its mirrors unless a test names the protected paths itself.
         private ?ProtectedHeads $protected = null,
-        // True when the test prepared the database itself, because emptying it here would drop the kept tables of the migrations.
-        bool $prepared = false,
     ) {
         $entities = $container->get('doctrine.orm.entity_manager');
         $this->entities = $entities;
@@ -250,9 +248,7 @@ final readonly class RoundFixture
         $this->ledger = new DoctrineLedger($registry, $this->clock);
         $this->events->addListener(RoundDecided::class, new PublishDecidedRound($this->liveProgress($this->entities)));
 
-        if (!$prepared) {
-            EmptyDatabase::rowsIn($container);
-        }
+        EmptyDatabase::rowsIn($container);
     }
 
     public function start(int $reviewers): ReviewRound

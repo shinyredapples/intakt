@@ -115,13 +115,10 @@ final class LandingRig implements MessageBusInterface
     /** @var list<object> */
     public array $dispatched = [];
 
-    // Prepared when the test set up the database itself, because emptying it here would drop the kept tables of the migrations.
-    public function __construct(private readonly TestContainer $container, bool $prepared = false)
+    public function __construct(private readonly TestContainer $container)
     {
         // Rows only, because rebuilding every table for each landing test took more than a third of these tests' time on SQLite.
-        if (!$prepared) {
-            EmptyDatabase::rowsIn($container);
-        }
+        EmptyDatabase::rowsIn($container);
         $this->connection = $container->get(EntityManagerInterface::class)->getConnection();
         $this->ledger = $container->get(Ledger::class);
         $this->clock = new MockClock('2026-12-19 10:00:00', 'UTC');

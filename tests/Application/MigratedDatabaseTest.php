@@ -6,7 +6,6 @@ namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\DriverException;
-use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
@@ -52,14 +51,11 @@ final class MigratedDatabaseTest extends KernelTestCase
     public function testATableTheMappingDoesNotKnowIsAsTheMigrationsLeftItAfterATestChangedIt(): void
     {
         MigratedDatabase::in(self::bootKernel());
-        $this->assertAServerKeepsTheTables(true);
         $this->connection()->executeStatement('ALTER TABLE reviewer_conversation ADD left_behind INTEGER');
-        $this->assertAServerKeepsTheTables(false);
 
         self::ensureKernelShutdown();
         MigratedDatabase::in(self::bootKernel());
 
-        $this->assertAServerKeepsTheTables(true);
         $this->expectException(DriverException::class);
         $this->connection()->fetchOne('SELECT left_behind FROM reviewer_conversation');
     }
@@ -80,14 +76,6 @@ final class MigratedDatabaseTest extends KernelTestCase
             } else {
                 $_ENV['DATABASE_URL'] = $url;
             }
-        }
-    }
-
-    // Only on a server, because SQLite gets a copy of the migrated file instead.
-    private function assertAServerKeepsTheTables(bool $kept): void
-    {
-        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
-            self::assertSame($kept, new KeptMigrations($this->connection())->restored());
         }
     }
 
