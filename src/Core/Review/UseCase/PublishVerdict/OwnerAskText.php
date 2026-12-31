@@ -78,7 +78,7 @@ final readonly class OwnerAskText
         return $this->inParts($request->head, $text, $groups);
     }
 
-    // For the ledger, spelled as a verdict's request and the question about the same paths list them.
+    // For the ledger, because none of its lines is ever removed and a path may hold a key.
     public function redacted(ProtectedChanges $changes): ProtectedChanges
     {
         return $changes->paths->isEmpty() ? $changes : ProtectedChanges::touching(new Paths(...array_map($this->redactor->redact(...), [...$changes->paths])));

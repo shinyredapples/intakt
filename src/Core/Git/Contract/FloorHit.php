@@ -11,7 +11,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class FloorHit
 {
     /**
-     * @param non-empty-list<ApprovalFloor> $floors
+     * @param list<ApprovalFloor> $floors
      */
     public function __construct(
         public string $path,

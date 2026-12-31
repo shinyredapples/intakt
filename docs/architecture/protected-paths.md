@@ -31,7 +31,9 @@ Each project's list is the key `projects.<name>.protected_paths` of the owner's 
 
 `config/packages/ai.php` takes both keys off each project and processes them with `Infrastructure/ProtectedPathsConfiguration` into the parameters `intakt.git.protected_paths` and `intakt.git.approval_floors` (`GitServices`). Both are keyed by project, with an entry only for a project that has one of the keys; the command uses an empty list for a project without one.
 
-The configuration validates every entry by building `Domain/ProtectedPaths`, so a malformed entry fails at boot with the rule the check applies: an entry is relative, has no empty, `.` or `..` part and at most one trailing slash. An entry covers the path it names and every path below it, compared byte for byte (case included). `.gitmodules` at the root and every submodule entry (mode `160000` on either side of a diff record) count as protected without an entry. The owner-only list and the approval rules of the design are not built: they arrive with the approval task that reads them.
+The configuration validates every entry by building `Domain/ProtectedPaths`, so a malformed entry fails at boot with the rule the check applies: an entry is relative, has no empty, `.` or `..` part and at most one trailing slash. An entry covers the path it names and every path below it, compared byte for byte (case included).
+
+`.gitmodules` at the root and every submodule entry (mode `160000` on either side of a diff record) count as protected without an entry. The rules by which Intakt would approve a protected change itself are not built.
 
 ## The hard floors
 

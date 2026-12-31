@@ -285,6 +285,14 @@ final class ProjectTiersTest extends KernelTestCase
 
         self::assertSame(['alpha' => ['config/gates/']], $container->getParameter(GitServices::PROTECTED_PATHS));
         self::assertSame(['alpha' => ['approval_system' => ['config/gates/'], 'permissions' => []]], $container->getParameter(GitServices::APPROVAL_FLOORS));
+        self::assertEquals([new ProjectOverride('alpha', 'config/gates/')], $container->get(InstallSettings::class)->inForce()->protectedFiles->overrides);
+    }
+
+    public function testAProjectThatProtectsNothingIsNotListedUnderTheProtectedFiles(): void
+    {
+        file_put_contents($this->file, "projects:\n    - name: alpha\n      tiers:\n          strong: { provider: openai, model: other }\n");
+
+        self::assertSame([], $this->bootedContainer()->get(InstallSettings::class)->inForce()->protectedFiles->overrides);
     }
 
     public function testTheConfiguredProtectedPathsOfAListedProjectAreReportedAsSetUnderItsName(): void
