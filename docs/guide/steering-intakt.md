@@ -83,9 +83,9 @@ A question from a rework of a sent-back pull request is stored with that pull re
 
 ## Approving
 
-The dashboard's "Waiting on you" column says what needs you. You are asked once, about a version that passed review and CI and merges cleanly; a sent-back one returns once fixed.
+The dashboard's "Waiting on you" column says what needs you. You are asked once, about a version that passed review and CI and merges cleanly (three at most); a sent-back one returns once fixed.
 
-A decision only you can make, such as a new outside package, is asked when first shown. Answer on that version or newer. Your answer, or taking it back, counts for newer versions that keep that part. Looser rules a reviewer finds, or cannot rule out, are asked per version. Approvals:
+A decision only you can make, such as a new outside package, is asked when first shown. Answer on that version or newer. Your answer, or its withdrawal, counts for newer versions keeping it. Looser rules a reviewer finds, or cannot rule out, are asked per version. Approvals:
 
 | What | How |
 |---|---|

@@ -326,30 +326,34 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
   For a round the watcher starts, the task opens with the pull request's title and description (a description too long for the reviewers' ceiling is split around the instruction, and the verdict step reads it all) only when its author is trusted (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
-  A P3 finding that plain code marks as about an unchanged line, because it quotes code of a file the change does not touch, is act only when the change makes that line wrong, else defer.
+  A finding that plain code marks as about an unchanged line, because it quotes code of a file the change does not touch, is act only when the change makes that line wrong, else defer or reject. For such a finding the model's mark counts whatever its severity, so it can set aside a P1 or P2 (#6277).
 
-  The marker is one fixed word pair on the finding's first line inside the fence. Plain code sets it by comparing the file and the quotes of the finding with the diff and the head, so a reviewer cannot just claim it. A finding's text that imitates it can at most turn a P3 into a follow-up.
+  The marker is one fixed word pair on the finding's first line inside the fence. Plain code sets it by comparing the file and the quotes of the finding with the diff and the head, and applies a P1 or P2 mark only to the findings it classified itself, so a reviewer cannot just claim it. A finding's text that imitates it can at most turn a P3 into a follow-up.
+
+  The risk of that power: a steered verdict step, or one that misjudges, can turn a real blocking finding about an untouched file into a follow-up or a rejection.
+
+  It is limited to the classified findings, never a P1 or P2 with a quote that shares a name with the change and does not stand whole in the named file; a mark that is missing or unreadable keeps a P1 or P2 on the act list; the set-aside counts as approval only for a verdict that met an approval's guards; and the finding is kept as a follow-up or a rejection with its note.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
 
-  Its mark for a P1 or P2 is not applied: plain code (`DecidedFindings::of`) puts every P1 and P2 the verdict step was given on the act list whatever the verdict step marked, and the prompt and the answer schema say so (`VerdictStepPrompt`, `DecidedFinding`).
+  Its mark for any other P1 or P2 is not applied: plain code (`DecidedFindings::of`) puts every such P1 and P2 the verdict step was given on the act list whatever the verdict step marked, and the prompt and the answer schema say so (`VerdictStepPrompt`, `DecidedFinding`).
 
   A reviewer's gate-gap mark (`gate_gap`) changes that only for a P3, which an `act` or `defer` then makes a follow-up instead of an act-list entry. A P1 or P2 marked as a gate gap stays on the act list, because the mark is the reviewer's own claim, so a reviewer cannot take a blocking finding off the builder's list or lift its veto by marking it (`DecidedFindingsTest`, `DecideRoundTest`).
 
   An owner's proposal (a P3 that only the owner fixes, its requirement starting with `Proposal:`) is routed like a gate-gap P3.
 
-  It can give its reason for a `defer` or `reject` of a P1 or P2 (`note`): plain code keeps the note only for such a mark (`DecidedFindings::of`), and the note never takes the finding off the act list or decides anything. It is stored with the finding in `judge_done` redacted (credential shapes and the credentials the install holds) and trimmed (`RoundLedger`), because it is model text that may quote a secret.
+  It can give its reason for a `defer` or `reject` of a P1 or P2 (`note`): plain code keeps the note only for such a mark (`DecidedFindings::of`), and the note itself never takes the finding off the act list or decides anything. It is stored with the finding in `judge_done` redacted (credential shapes and the credentials the install holds) and trimmed (`RoundLedger`), because it is model text that may quote a secret.
 
   It can also link a finding to another it was given as one cause (`same_cause_as`); plain code refuses a link to the finding itself or to an id it was not given, and keeps a link only when both findings are in one hunk of one file of the round's diff and at most five lines apart (`CausesInOneHunk`).
 
   Plain code merges linked findings only when the whole group, with the findings that share its lines, stays in one file and within five lines (`OnePerPlace`), so links cannot be chained past that bound.
 
   A merged entry keeps the higher severity and the merged ids, so a steered verdict step cannot drop a finding's id or severity, and cannot fold a defect more than five lines away into another entry. Within that window it can: the entry keeps the first finding's text only.
-- **Before it:** plain code, not a model, drops a finding before the verdict step sees it only when the finding quotes code and none of its quoted code is in the change (`QuotesInChange`), nor, for a P3, in the file it names at the head; a finding without a quote, or with any quote found, reaches the verdict step. A dropped finding is on no list, whatever its severity.
+- **Before it:** plain code, not a model, drops a finding before the verdict step sees it only when the finding quotes code and none of its quoted code is in the change (`QuotesInChange`), nor in the file it names at the head; a finding without a quote, or with any quote found, reaches the verdict step. A dropped finding is on no list, whatever its severity.
 
-  For that P3 lookup plain code reads only the one file the finding names, in the round's checkout and with the bounds of the declaration check: a path outside the checkout, in the git directory, through a link or to anything but a regular file is not read. The file's content goes into no prompt, only the marker does.
+  For that lookup plain code reads only the one file the finding names, in the round's checkout and with the bounds of the declaration check: a path outside the checkout, in the git directory, through a link or to anything but a regular file is not read. The file's content goes into no prompt, only the marker does.
 
-  The risk: a real finding that quotes only code absent from the change (a name the fix still has to add, written without any name the change holds) is dropped and does not reach the Developer. A P3 is the exception when the file it names holds a quote at the head: it reaches the verdict step.
+  The risk: a real finding that quotes only code absent from the change (a name the fix still has to add, written without any name the change holds) is dropped and does not reach the Developer, unless the file it names holds a quote at the head: then it reaches the verdict step.
 
   Its reason is recorded with the round (`dropped` in `judge_done`), with the changed lines nearest to each quote (`NearestChangedLines`, plain code, at most three short lines per quote), so the drop can be seen and checked. Those lines are code of the change and go into no prompt of Intakt's.
 
@@ -358,9 +362,13 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
   Some files give no line: a file that cannot be read from the checkout, a symbolic link or a file under one (its target may be a file the change does not touch), a file that is not the same regular file when it is opened as when it was checked (it is opened once and read only from that open file), a file in which a redacted part spans a line break, or a path the redaction changes.
 - **Checks:** its output is a typed list over the finding ids it was given, read through structured output and checked by the Validator and by plain code (`VerdictStepAgent`). An unknown id, a repeated id, a missing mark or a mark that is not act, defer or reject is a failure.
 
-  A failure (also a cut-off stream) marks every P1 and P2 finding `act`, so a broken verdict step leaves every blocking finding on the Developer's list. A steered verdict step that answers well-formed can only defer or drop P3 findings, and only the ids it was given: a `defer` or `reject` it gives a P1 or P2 is ignored, so it cannot hide a blocking finding from the Developer.
+  A failure (also a cut-off stream) marks every P1 and P2 finding `act`, so a broken verdict step leaves every blocking finding on the Developer's list. A steered verdict step that answers well-formed can only defer or drop P3 findings and findings about an unchanged line, and only the ids it was given: a `defer` or `reject` it gives another P1 or P2 is ignored, so it cannot hide a blocking finding about the change from the Developer.
 
-  Its marks never change a reviewer's verdict or count toward the quorum. The task text, the changed-file list and the findings reach it only through the fence (`UntrustedSource::Task`, `ChangedFiles` and `FindingsToJudge`). It runs on the light tier through `Vendor::verdictStep`. It decides only what the next build works on: it never turns a reviewer's `changes` into an approval, because the quorum counts the reviewers' own verdicts on the exact head.
+  Its marks never change a reviewer's stored verdict, but they can change the vote that verdict counts as (`CountedVote`). A `changes` whose findings are each a P3 or a finding about an unchanged line that it marked `defer` or `reject`, or a refuted claim, counts as an approval.
+
+  Plain code limits that. Any finding of the verdict left on the act list keeps the vote at `changes`, and a verdict with a set-aside P1 or P2 counts as an approval only with an approval proof (a confirmed read of the complete input). Without one the vote is `blocked`. A missing mark or an unreadable answer never makes an approval.
+
+  The task text, the changed-file list and the findings reach it only through the fence (`UntrustedSource::Task`, `ChangedFiles` and `FindingsToJudge`). It runs on the light tier through `Vendor::verdictStep`.
 
 ### Tech lead: strong-tier plan for a cheaper build
 The Tech lead (`tech_lead`, formerly the planner) writing a plan for a build on a cheaper tier.
@@ -482,7 +490,7 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 Once a review round completes, a worker indexes the findings it resolved into project memory. This is plain code, not a model role: which findings count is decided by the change's finding ledger (a resolved claim from a failed review, or one another reviewer of the round reported again, does not count), and the text, cause and probe output of each are kept with the round when it completes. Reviewers never reach the indexing side; they only read memory, fenced, through the briefing.
 - **New model input:** that text, written by reviewers (often of another vendor), is sent to the embedding model (OpenAI's `text-embedding-3-small`, through the enabled OpenAI account). This is what leaves the install for memory: the finding's text, its cause (the requirement it names) and its probe output, and nothing of the checkout. The embedding call has no tools and returns only a vector, so steered text cannot make it act; at worst it places a note poorly in search.
 - **Stored text stays untrusted:** a note is model text, so when the briefing gives it to a later reviewer it is fenced as project memory ([Untrusted text](#untrusted-text)).
-- **Settled findings:** after the verdict step, and after an escalation review, plain code settles each finding the verdict step marked `reject` (a P3 only: a P1 or P2 keeps its veto) or the escalation review rejected.
+- **Settled findings:** after the verdict step, and after an escalation review, plain code settles each finding the verdict step marked `reject` (a P3, or a P1 or P2 about an unchanged line; any other P1 or P2 keeps its veto) or the escalation review rejected.
 
   The embedding input is the finding's file path and its text (model text, redacted), sent to the same embedding model; the reason (the verdict step's note or the escalation's reasons, model text, redacted) is stored as metadata beside it and is not embedded. The code itself is not sent: only a SHA-256 of the finding's file stays in the install.
 

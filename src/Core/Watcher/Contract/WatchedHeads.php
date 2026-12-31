@@ -12,7 +12,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
-use Intakt\Core\Review\Contract\RedCiCause;
+use Intakt\Core\Watcher\Domain\CiLine;
 use Intakt\Core\Watcher\Domain\DecisionAnswers;
 use Intakt\Core\Watcher\Domain\DecisionLines;
 use Intakt\Core\Watcher\Domain\OwnerDecisionLines;
@@ -46,19 +46,7 @@ final readonly class WatchedHeads
     // Pending while the head's newest CI line says its CI had not finished; red while it says CI failed, or was cancelled with no newer run, which makes a head red too (docs/design/05-architecture/08-merge.md#waiting-for-ci). Null for any other line: a wait for the head's commit or a head that did not boot is no CI result. No line says that CI turned green, so a caller asks OwedReads too.
     public function newestCiOn(ListedHead $listed): ?NewestCi
     {
-        $newest = $this->newestCiLineOn($listed);
-
-        if (!$newest instanceof RecordedEvent) {
-            return null;
-        }
-
-        $cause = PayloadFields::of($newest)->text('cause');
-
-        return match (true) {
-            LedgerEventKind::HeadPending === $newest->event->kind && HeadPendingCause::HeadNotFetched->value !== $cause => NewestCi::Pending,
-            LedgerEventKind::HeadRed === $newest->event->kind && (PayloadFields::of($newest)->lacks('cause') || RedCiCause::CiCancelled->value === $cause) => NewestCi::Red,
-            default => null,
-        };
+        return CiLine::says($this->newestCiLineOn($listed));
     }
 
     // Null while the owner decided nothing here, because this reads one head alone; an approval of the same owner decision on another head counts only for the ask, in protectedAskStateAt().

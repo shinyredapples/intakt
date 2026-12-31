@@ -21,6 +21,7 @@ use Intakt\Core\Review\Domain\QuotesInChange;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\ChangeText;
+use Intakt\Core\Review\Infrastructure\UntouchedFileQuotes;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 
@@ -33,6 +34,7 @@ final readonly class CertainRejection
         private ReviewedHeads $heads,
         private ChangeDecision $decision,
         private ChangeText $change,
+        private UntouchedFileQuotes $untouched,
     ) {
     }
 
@@ -81,14 +83,14 @@ final readonly class CertainRejection
         $votes = [];
 
         foreach ($panel as $reviewer) {
-            $votes[$reviewer->id()->toRfc4122()] = new PanelVerdict($reviewer->tier(), $this->bestVerdictOf($reviewer, $change), ReviewLane::ofRole($reviewer->roleName()));
+            $votes[$reviewer->id()->toRfc4122()] = new PanelVerdict($reviewer->tier(), $this->bestVerdictOf($round, $reviewer, $change), ReviewLane::ofRole($reviewer->roleName()));
         }
 
         return $votes;
     }
 
     // A changes verdict without a certain finding is taken as an approval, because the head goes back only when a finding is left to act on.
-    private function bestVerdictOf(RoundReviewer $reviewer, string $change): Verdict
+    private function bestVerdictOf(ReviewRound $round, RoundReviewer $reviewer, string $change): Verdict
     {
         $given = $this->givenBy($reviewer) ?? new Verdict(Decision::Blocked, [], [], []);
 
@@ -96,17 +98,18 @@ final readonly class CertainRejection
             return $given;
         }
 
-        $certain = array_values(array_filter($given->findings, fn (Finding $finding): bool => $this->isCertain($finding, $change)));
+        $certain = array_values(array_filter($given->findings, fn (Finding $finding): bool => $this->isCertain($round, $finding, $change)));
 
         return [] === $certain ? $this->approval() : $given->withFindings($certain);
     }
 
-    // Only a finding the verdict step must act on, because it may set a P3 aside, refute a claim that something is missing and drop a finding by its quotes.
-    private function isCertain(Finding $finding, string $change): bool
+    // Only a finding the verdict step must act on, because it may set a P3 or a finding about an unchanged line aside, refute a claim that something is missing and drop a finding by its quotes.
+    private function isCertain(ReviewRound $round, Finding $finding, string $change): bool
     {
         return Severity::P3 !== $finding->severity
             && !$finding->search_target instanceof SearchTarget
-            && null === new QuotesInChange()->reasonToDrop($finding, $change);
+            && null === new QuotesInChange()->reasonToDrop($finding, $change)
+            && !$this->untouched->holds($finding, $round, $change);
     }
 
     /**

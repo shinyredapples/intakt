@@ -74,6 +74,7 @@ use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
+use Intakt\Core\Review\Infrastructure\UntouchedFileQuotes;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
@@ -96,7 +97,10 @@ use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHa
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\LandingExclusions;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindingsHandler;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\HeadsBeforeTheOwner;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
@@ -130,12 +134,14 @@ use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\CiOfAskedHeads;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\ReplacedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Core\Watcher\Infrastructure\StoredOwedReads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -458,7 +464,7 @@ final readonly class RoundFixture
     {
         $rejected = $this->rejectedFindingsOn($settlements);
 
-        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision(), $this->reviewSlots(), $this->budgetHandOffs()), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
+        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision(), $this->reviewSlots(), $this->budgetHandOffs()), $vendor, $this->events, $this->container->get(Redactor::class), $rejected, new UntouchedFileQuotes(new DiffPaths()));
     }
 
     public function rejectedFindings(): RejectedFindings
@@ -744,6 +750,20 @@ final readonly class RoundFixture
         return $this->ledger;
     }
 
+    public function ownerPlaces(): OwnerPlaces
+    {
+        return new OwnerPlaces($this->ledger, new LockFactory(new InMemoryStore()), $this->headsBeforeTheOwner(), new PrioritizedTasks(), new PrioritizedTasks(), 3);
+    }
+
+    // Of the project every round of the fixture belongs to, because a head of a project nobody watches never waits.
+    public function headsBeforeTheOwner(?Ledger $ledger = null): HeadsBeforeTheOwner
+    {
+        $ledger ??= $this->ledger;
+        $later = new LaterRounds($this->transactions(), $this->unjudgedRounds(), $this->verdictsForTheLoop());
+
+        return new HeadsBeforeTheOwner(new ListedHeads($this->entities), new WatchedHeads($ledger), new CiOfAskedHeads($ledger), new StoredOwedReads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), $this->transactions(), $later, $this->verdictsForTheLoop(), $ledger, ['alpha' => []]);
+    }
+
     // The owner_asked line of a protected head as OwnerAsks appends it, without a subject, so every test reads the one ledger format the publisher writes.
     public function askTheOwnerAt(string $change, string $head, string $round): void
     {
@@ -791,7 +811,7 @@ final readonly class RoundFixture
     {
         $reading = new RoundLedgerReading($ledger ?? $this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
 
-        return new SubstituteTurns(new ReviewerPanels($entities), $this->leases($entities, $ledger), new CertainRejection(new StoredVerdicts($this->serializer), $reading, new ReviewedHeads($this->rounds($entities, $ledger), $reading), new ChangeDecision(), new ChangeText(new DiffPaths())));
+        return new SubstituteTurns(new ReviewerPanels($entities), $this->leases($entities, $ledger), new CertainRejection(new StoredVerdicts($this->serializer), $reading, new ReviewedHeads($this->rounds($entities, $ledger), $reading), new ChangeDecision(), new ChangeText(new DiffPaths()), new UntouchedFileQuotes(new DiffPaths())));
     }
 
     private function escalationHandler(EscalationReviews $reviews, LockFactory $locks, Ledger $handOverReads): EscalateRecurringP1Handler

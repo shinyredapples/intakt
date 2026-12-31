@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Contract;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Matched by id because the verdict step's answer is data, and prose of a finding is never read; a gate-gap P3 is never on the act list, because a gate that misses a case gets a gate issue and not a send-back (decision D4 of #845): marked act or defer it is a follow-up, marked reject it is rejected, and without a mark it is on neither list, because only the verdict step's own mark may set a finding aside. Every P1 or P2 is always on the act list whatever its mark, a gate gap too, because the gate-gap flag is the reviewer's own unverified claim and must never take away the veto of a blocking finding nor let the fallback's act make a follow-up (a defer or reject keeps only the verdict step's note, as given, because the ledger redacts it when it stores it), and any other P3 with no mark or marked reject is on neither list.
+// Matched by id because the verdict step's answer is data, and prose of a finding is never read; a gate-gap P3 is never on the act list, because a gate that misses a case gets a gate issue and not a send-back (decision D4 of #845): marked act or defer it is a follow-up, marked reject it is rejected, and without a mark it is on neither list, because only the verdict step's own mark may set a finding aside. Every P1 or P2 about a changed line is always on the act list whatever its mark, a gate gap too, because the gate-gap flag is the reviewer's own unverified claim and must never take away the veto of a blocking finding nor let the fallback's act make a follow-up (a defer or reject keeps only the verdict step's note, as given, because the ledger redacts it when it stores it), and any other P3 with no mark or marked reject is on neither list. One about an unchanged line is judged by its mark, because an old defect must not block the change, and it leaves the act list only by an explicit defer or reject, so a missing mark never drops it.
 #[Exclude]
 final readonly class DecidedFindings
 {
@@ -23,7 +23,7 @@ final readonly class DecidedFindings
         public array $followUps,
         public array $dropped,
         public SameCause $sameCause,
-        // The P3 findings the verdict step marked reject, apart from the ones it gave no mark, because only the verdict step's own mark lets a changes verdict count as approval.
+        // The P3 findings and the ones about an unchanged line that the verdict step marked reject, apart from the ones it gave no mark, because only the verdict step's own mark lets a changes verdict count as approval.
         public array $rejected,
         public VerdictStepNotes $notes,
         // True when the fallback for an answer that cannot be read stands in for the verdict step, taken from the verdict step call that chose it, because the marks cannot tell: a fallback over P1 and P2 findings alone marks every one.
@@ -49,30 +49,38 @@ final readonly class DecidedFindings
             }
         }
 
-        $actList = array_values(array_filter($findings, static fn (Finding $finding): bool => self::actedOn($finding, $marks[$finding->id] ?? null)));
-        $deferred = array_values(array_filter($findings, static fn (Finding $finding): bool => self::deferred($finding, $marks[$finding->id] ?? null)));
-        $rejected = array_values(array_filter($findings, static fn (Finding $finding): bool => self::rejected($finding, $marks[$finding->id] ?? null)));
+        $actList = array_values(array_filter($findings, static fn (Finding $finding): bool => self::actedOn($finding, $marks[$finding->id] ?? null, $call)));
+        $deferred = array_values(array_filter($findings, static fn (Finding $finding): bool => self::deferred($finding, $marks[$finding->id] ?? null, $call)));
+        $rejected = array_values(array_filter($findings, static fn (Finding $finding): bool => self::rejected($finding, $marks[$finding->id] ?? null, $call)));
 
         return new self($findings, $actList, array_map(static fn (Finding $finding): FollowUp => new FollowUp($finding), $deferred), $dropped, $sameCause, $rejected, self::notesOf($call, $findings), $call->fallback(), $call->path());
     }
 
-    private static function actedOn(Finding $finding, ?Mark $mark): bool
+    private static function actedOn(Finding $finding, ?Mark $mark, VerdictStepCall $call): bool
     {
-        return self::blocking($finding) || (!self::neverActedOn($finding) && Mark::Act === $mark);
+        if (self::blocking($finding)) {
+            return !$call->isAboutUnchangedLine($finding->id) || !in_array($mark, [Mark::Defer, Mark::Reject], true);
+        }
+
+        return !self::neverActedOn($finding) && Mark::Act === $mark;
     }
 
     // A gate-gap P3 or an owner's proposal the verdict step marked act is deferred as well, because a gate that misses a case gets a gate issue and a proposal waits for the owner, not a send-back.
-    private static function deferred(Finding $finding, ?Mark $mark): bool
+    private static function deferred(Finding $finding, ?Mark $mark, VerdictStepCall $call): bool
     {
-        return !self::blocking($finding) && (self::neverActedOn($finding) ? in_array($mark, [Mark::Act, Mark::Defer], true) : Mark::Defer === $mark);
+        if (self::blocking($finding)) {
+            return $call->isAboutUnchangedLine($finding->id) && Mark::Defer === $mark;
+        }
+
+        return self::neverActedOn($finding) ? in_array($mark, [Mark::Act, Mark::Defer], true) : Mark::Defer === $mark;
     }
 
-    private static function rejected(Finding $finding, ?Mark $mark): bool
+    private static function rejected(Finding $finding, ?Mark $mark, VerdictStepCall $call): bool
     {
-        return Mark::Reject === $mark && !self::blocking($finding);
+        return Mark::Reject === $mark && (!self::blocking($finding) || $call->isAboutUnchangedLine($finding->id));
     }
 
-    // Only a P1 or P2 marked defer or reject keeps a note, because plain code does not apply that mark (the finding stays on the act list), so the note takes the place of the mark.
+    // Only a P1 or P2 marked defer or reject keeps a note, because for a changed line plain code does not apply that mark (the finding stays on the act list), so the note takes the place of the mark, and for an unchanged line it says why the finding was set aside.
     /**
      * @param list<Finding> $findings
      */

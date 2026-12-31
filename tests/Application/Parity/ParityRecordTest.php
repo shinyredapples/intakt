@@ -65,7 +65,6 @@ final class ParityRecordTest extends TestCase
             'Planning and budget, line 68: The cheaper tier starts; a label, a sensitive path or an earlier failure starts strong; a P1 raises the next rework.',
             'Merge and protection, line 76: Only the owner\'s approval of exactly this head counts; Intakt never submits a review.',
             'Merge and protection, line 77: A head waiting for the owner holds no build slot; an ordinary change never waits.',
-            'Merge and protection, line 78: At the owner-wait cap a head is queued and asked once a place frees.',
             'Merge and protection, line 79: A conflict after the owner\'s approval parks it; an unchanged resolution merges without a new ask.',
             'Merge and protection, line 80: Owner and maintainer pull requests are reviewed on every head and merge like a task\'s.',
             'Merge and protection, line 81: A third party\'s priority label on a pull request is ignored.',

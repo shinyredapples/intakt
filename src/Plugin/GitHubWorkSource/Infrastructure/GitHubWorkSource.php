@@ -165,6 +165,11 @@ final readonly class GitHubWorkSource implements WorkSource
         };
     }
 
+    public function priorityOf(string $project, int $number): ?TaskPriority
+    {
+        return $this->listing->planOf($project)?->listed($number)?->priority()->asTaskPriority();
+    }
+
     public function failedForGood(string $project, int $number, string $reason): void
     {
         $this->store->failForGood($project, $number, $reason);
