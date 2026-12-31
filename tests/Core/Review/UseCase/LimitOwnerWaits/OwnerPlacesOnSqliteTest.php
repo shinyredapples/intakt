@@ -633,14 +633,14 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @param list<string> $steps each a verb and the letter of a commit
+     * @param list<string> $steps
      */
     private function doToThePush(array $steps): void
     {
         foreach ($steps as $step) {
             [$verb, $commit] = explode(' ', $step);
             if ('take' === $verb) {
-                self::assertIsBool($this->places()->take(self::push($commit)));
+                $this->places()->take(self::push($commit));
             } else {
                 $this->answered(self::push($commit));
             }
