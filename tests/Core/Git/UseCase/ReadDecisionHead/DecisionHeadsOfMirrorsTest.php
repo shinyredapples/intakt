@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git\UseCase\ReadDecisionHead;
 
+use Closure;
+use Intakt\Core\Git\Contract\ApprovalFloor;
+use Intakt\Core\Git\Contract\FloorDecision;
+use Intakt\Core\Git\Contract\FloorHit;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\HeadDecisionContent;
+use Intakt\Core\Git\Domain\ApprovalFloors;
 use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\UseCase\DecideDependencyChange\DecideDependencyChange;
 use Intakt\Core\Git\UseCase\DecideDependencyChange\RevisionFiles;
@@ -19,11 +24,16 @@ use Intakt\Plugin\Language\Contract\DependencyPath;
 use Intakt\Plugin\Language\Contract\Language;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(DecisionHeadsOfMirrors::class)]
 #[CoversClass(HeadDecisionContent::class)]
+#[CoversClass(ListProtectedChanges::class)]
+#[CoversClass(ApprovalFloors::class)]
+#[CoversClass(FloorDecision::class)]
+#[CoversClass(FloorHit::class)]
 final class DecisionHeadsOfMirrorsTest extends TestCase
 {
     private string $mirrors;
@@ -36,6 +46,9 @@ final class DecisionHeadsOfMirrorsTest extends TestCase
 
     /** @var list<?string> */
     private array $comparedLocks = [];
+
+    /** @var array<string, list<string>> */
+    private array $floors = ['approval_system' => ['gates'], 'permissions' => ['run']];
 
     public function testAHeadShowsItsProtectedDiffAndItsDependencyDecision(): void
     {
@@ -104,6 +117,161 @@ final class DecisionHeadsOfMirrorsTest extends TestCase
         self::assertNotInstanceOf(HeadDecisionContent::class, $this->read('../alpha', $this->main, $this->main));
     }
 
+    public function testAHeadShowsItsFloorPathsApartFromItsOtherProtectedPaths(): void
+    {
+        $this->repository->commitFile('gates/rule', 'one');
+        $this->repository->commitFile('run/job', 'one');
+        $head = $this->repository->commitFile('bin/check', 'two');
+
+        $protected = $this->read('alpha', $head, $this->main)?->protected;
+
+        self::assertSame(['bin/check'], [...$protected?->paths ?? []]);
+        self::assertEquals([new FloorHit(ApprovalFloor::ApprovalSystem, 'gates/rule'), new FloorHit(ApprovalFloor::Permissions, 'run/job')], $protected?->floor?->hits);
+    }
+
+    public function testAProjectWithoutFloorsShowsNoFloorDecision(): void
+    {
+        $this->floors = [];
+        $head = $this->repository->commitFile('gates/rule', 'one');
+
+        $protected = $this->read('alpha', $head, $this->main)?->protected;
+
+        self::assertSame([['gates/rule'], null], [[...$protected?->paths ?? []], $protected?->floor]);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(TemporaryRepository): void}>
+     */
+    public static function reworksThatKeepTheFloor(): iterable
+    {
+        yield 'an unrelated file' => [static function (TemporaryRepository $work): void {
+            $work->commitFile('src/widget.txt', 'one');
+        }];
+        yield 'an unrelated protected file' => [static function (TemporaryRepository $work): void {
+            $work->commitFile('bin/check', 'two');
+        }];
+        yield 'a floor file changed and put back' => [static function (TemporaryRepository $work): void {
+            $work->commitFile('gates/rule', 'two');
+            $work->commitFile('gates/rule', 'approved');
+        }];
+    }
+
+    /**
+     * @param Closure(TemporaryRepository): void $rework
+     */
+    #[DataProvider('reworksThatKeepTheFloor')]
+    public function testAReworkThatKeepsEveryFloorEntryShowsTheSameFloorDecision(Closure $rework): void
+    {
+        $this->repository->commitFile('gates/rule', 'approved');
+        $approved = $this->floorOfTheBranch();
+
+        $rework($this->repository);
+
+        self::assertSame($approved, $this->floorOfTheBranch());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(TemporaryRepository): void, Closure(TemporaryRepository): void}>
+     */
+    public static function reworksThatChangeAFloorEntryOrPath(): iterable
+    {
+        $file = static function (TemporaryRepository $work): void {
+            $work->commitFile('gates/rule', 'approved');
+        };
+        // Committed with a file beside it, because the helper that commits stages whatever else changed in the work tree.
+        $then = static fn (Closure $change): Closure => static function (TemporaryRepository $work) use ($change): void {
+            $change($work->path);
+            $work->commitFile('src/marker.txt', bin2hex(random_bytes(4)));
+        };
+        $linkTo = static fn (string $target): Closure => $then(static function (string $path) use ($target): void {
+            new Filesystem()->remove($path.'/gates/rule');
+            new Filesystem()->mkdir($path.'/gates');
+            symlink($target, $path.'/gates/rule');
+        });
+        $submoduleAt = static fn (string $digit): Closure => static function (TemporaryRepository $work) use ($digit): void {
+            $work->commitSubmodule('gates/rule', str_repeat($digit, 40));
+        };
+
+        yield 'other bytes' => [$file, $then(static fn (string $path) => file_put_contents($path.'/gates/rule', 'changed'))];
+        yield 'the executable bit' => [$file, $then(static fn (string $path) => chmod($path.'/gates/rule', 0o755))];
+        yield 'a symlink in place of the file' => [$file, $linkTo('approved')];
+        yield 'another symlink target' => [$linkTo('one'), $linkTo('two')];
+        yield 'another commit of a submodule' => [$submoduleAt('1'), $submoduleAt('2')];
+        yield 'the file deleted' => [$file, $then(static fn (string $path) => unlink($path.'/gates/rule'))];
+        yield 'the file renamed on the floor' => [$file, $then(static fn (string $path) => rename($path.'/gates/rule', $path.'/gates/other'))];
+        yield 'the file renamed off the floor' => [$file, $then(static fn (string $path) => rename($path.'/gates/rule', $path.'/src.rule'))];
+        yield 'another path of the same floor' => [$file, $then(static fn (string $path) => file_put_contents($path.'/gates/more', 'new'))];
+        yield 'a path of the other floor' => [$file, $then(static function (string $path): void {
+            new Filesystem()->dumpFile($path.'/run/job', 'new');
+        })];
+    }
+
+    /**
+     * @param Closure(TemporaryRepository): void $approve
+     * @param Closure(TemporaryRepository): void $rework
+     */
+    #[DataProvider('reworksThatChangeAFloorEntryOrPath')]
+    public function testAReworkThatChangesAFloorEntryOrPathShowsAnotherFloorDecision(Closure $approve, Closure $rework): void
+    {
+        $approve($this->repository);
+        $approved = $this->floorOfTheBranch();
+
+        $rework($this->repository);
+
+        self::assertNotSame($approved, $this->floorOfTheBranch());
+    }
+
+    public function testAPathMovedToAnotherFloorShowsAnotherFloorDecisionOverTheSameFiles(): void
+    {
+        $this->repository->commitFile('gates/rule', 'approved');
+        $approved = $this->floorOfTheBranch();
+
+        $this->floors = ['permissions' => ['gates']];
+
+        self::assertNotSame($approved, $this->floorOfTheBranch());
+    }
+
+    public function testAPathAddedToASecondFloorShowsAnotherFloorDecisionOverTheSameFiles(): void
+    {
+        $this->repository->commitFile('gates/rule', 'approved');
+        $approved = $this->floorOfTheBranch();
+
+        $this->floors['permissions'][] = 'gates/rule';
+
+        self::assertNotSame($approved, $this->floorOfTheBranch());
+    }
+
+    public function testReorderedFloorListsShowTheSameFloorDecision(): void
+    {
+        $this->repository->commitFile('run/job', 'one');
+        $this->repository->commitFile('gates/rule', 'approved');
+        $approved = $this->floorOfTheBranch();
+
+        $this->floors = ['permissions' => ['other', 'run'], 'approval_system' => ['nothing', 'gates']];
+
+        self::assertSame($approved, $this->floorOfTheBranch());
+    }
+
+    public function testAChangedProtectedPathOffTheFloorsMovesOnlyTheOtherDecision(): void
+    {
+        $this->repository->commitFile('gates/rule', 'approved');
+        $first = $this->read('alpha', $this->repository->commitFile('bin/check', 'two'), $this->main)?->protected;
+        $this->repository->checkout('feat/side');
+        $second = $this->read('alpha', $this->repository->commitFile('bin/check', 'three'), $this->main)?->protected;
+
+        self::assertSame($first?->floor?->identity, $second?->floor?->identity);
+        self::assertNotSame($first?->digest, $second?->digest);
+    }
+
+    public function testAHeadWhoseTreeCannotBeReadStaysUnread(): void
+    {
+        $head = $this->repository->commitFile('gates/rule', 'one');
+
+        $content = $this->whileGitRefuses('ls-tree', fn (): ?HeadDecisionContent => $this->read('alpha', $head, $this->main));
+
+        self::assertNotInstanceOf(HeadDecisionContent::class, $content);
+    }
+
     protected function setUp(): void
     {
         $this->decision = DependencyDecision::of([], [], 'nothing changed');
@@ -136,7 +304,42 @@ final class DecisionHeadsOfMirrorsTest extends TestCase
         });
         $changed = new ChangedPaths(new HardenedGit());
 
-        return new DecisionHeadsOfMirrors(new ListProtectedChanges($changed), new DecideDependencyChange($changed, new RevisionFiles(new HardenedGit()), $language), new Mirrors($this->mirrors), ['alpha' => ['bin/check']])->of($project, $head, $newestMain);
+        return new DecisionHeadsOfMirrors(new ListProtectedChanges($changed), new DecideDependencyChange($changed, new RevisionFiles(new HardenedGit()), $language), new Mirrors($this->mirrors), ['alpha' => ['bin/check', 'gates', 'run']], ['alpha' => $this->floors])->of($project, $head, $newestMain);
+    }
+
+    // Back on the branch afterwards, because a read leaves the work tree on main and a rework commits to the branch.
+    private function floorOfTheBranch(): string
+    {
+        $content = $this->read('alpha', $this->repository->objectAt('refs/heads/feat/side'), $this->main);
+        $this->repository->checkout('feat/side');
+
+        return $content?->protected->floor?->identity ?? self::fail('The head hits a floor.');
+    }
+
+    /**
+     * @param callable(): ?HeadDecisionContent $read
+     */
+    private function whileGitRefuses(string $command, callable $read): ?HeadDecisionContent
+    {
+        $path = (string) getenv('PATH');
+        $shim = $this->mirrors.'/bin';
+        mkdir($shim);
+        file_put_contents($shim.'/git', implode("\n", [
+            '#!/bin/sh',
+            'PATH='.escapeshellarg($path),
+            'export PATH',
+            'case " $* " in *" '.$command.' "*) exit 1;; esac',
+            'exec git "$@"',
+            '',
+        ]));
+        chmod($shim.'/git', 0o755);
+        putenv('PATH='.$shim.':'.$path);
+
+        try {
+            return $read();
+        } finally {
+            putenv('PATH='.$path);
+        }
     }
 
     /**

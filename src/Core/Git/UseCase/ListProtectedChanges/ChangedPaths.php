@@ -18,6 +18,9 @@ final readonly class ChangedPaths
     // No renames, so both sides of a move count, and no ignored submodule, because the repository's own settings must not hide one.
     private const array RAW_DIFF = ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--ignore-submodules=none'];
 
+    // One record of "git ls-tree -r -z": mode, type and object, a tab, the path.
+    private const string TREE_RECORD = '/\A([0-7]{6} (?:blob|commit) [0-9a-f]{40,64})\t(.+)\z/s';
+
     // Because merge-base exits with 1 and prints nothing when two commits share no history, which is no failure.
     private const int NO_COMMON_ANCESTOR = 1;
 
@@ -195,6 +198,31 @@ final readonly class ChangedPaths
     public function between(string $repository, string $from, string $to): array
     {
         return ChangedPath::listFrom($this->mustSucceed($this->run($repository, [...self::RAW_DIFF, $from, $to]), 'diff-tree'));
+    }
+
+    // Every file, symlink and submodule of the commit's tree with its mode and object. The whole tree, because a path given to git would be read as a pattern.
+    /**
+     * @return array<string, string> by path
+     *
+     * @throws ChangeNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function entriesOf(string $repository, string $head): array
+    {
+        $entries = [];
+        foreach (explode("\0", $this->mustSucceed($this->run($repository, ['ls-tree', '-r', '-z', '--full-tree', $head]), 'ls-tree')) as $record) {
+            if ('' === $record) {
+                continue;
+            }
+
+            if (1 !== preg_match(self::TREE_RECORD, $record, $fields)) {
+                throw ChangeNotRead::because('git printed a tree record that is not one');
+            }
+
+            $entries[$fields[2]] = $fields[1];
+        }
+
+        return $entries;
     }
 
     /**

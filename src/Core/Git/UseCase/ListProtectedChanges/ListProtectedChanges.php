@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Core\Git\UseCase\ListProtectedChanges;
 
 use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\FloorDecision;
+use Intakt\Core\Git\Contract\FloorHit;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedDiff;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Git\Domain\ApprovalFloors;
 use Intakt\Core\Git\Domain\ChangedPath;
 use Intakt\Core\Git\Domain\ChangeNotRead;
 use Intakt\Core\Git\Domain\ComparedHead;
@@ -61,9 +64,9 @@ final readonly class ListProtectedChanges
         }
     }
 
-    // Null when the change cannot be read. The digest covers each protected path with what the head changes there against each merge base, so it stays only while the same change would reach main.
+    // Null when the change cannot be read. The digest covers each protected path on no floor with what the head changes there against each merge base, so it stays only while the same change would reach main.
     #[NoDiscard]
-    public function diffOf(ComparedHead $compared, ProtectedPaths $protected): ?ProtectedDiff
+    public function diffOf(ComparedHead $compared, ProtectedPaths $protected, ApprovalFloors $floors): ?ProtectedDiff
     {
         [$repository, $main, $head] = [$compared->repository, $compared->main, $compared->head];
 
@@ -73,11 +76,15 @@ final readonly class ListProtectedChanges
             $sinceEachBase = array_map(fn (string $base): array => $this->changed->between($repository, $base, $head), $this->changed->mergeBases($repository, $main, $head));
             // Each commit against its own merge base too, so a path changed and put back counts, while an earlier merge of main does not list what main added.
             $paths = $protected->touchedBy([...array_merge(...$sinceEachBase), ...$this->changed->ofEachCommitSinceItsMergeBase($repository, $main, $head)]);
+            $hits = $floors->hitBy($paths);
+            $floor = [] === $hits ? null : $this->floorDecisionOf($hits, $this->changed->entriesOf($repository, $head));
         } catch (ChangeNotRead|RepositoryAttributesRefused) {
             return null;
         }
 
-        return new ProtectedDiff(new Paths(...$paths), $this->digestOf($paths, array_map(static fn (array $changes): array => array_column($changes, 'record', 'path'), $sinceEachBase)));
+        $others = array_values(array_diff($paths, array_column($hits, 'path')));
+
+        return new ProtectedDiff(new Paths(...$others), $this->digestOf($others, array_map(static fn (array $changes): array => array_column($changes, 'record', 'path'), $sinceEachBase)), $floor);
     }
 
     // Main as the landing read it and not as the repository's HEAD names it, because a landing fetches main without moving the mirror's own ref.
@@ -115,6 +122,19 @@ final readonly class ListProtectedChanges
         $this->changed->mustBeComplete($repository);
 
         return $this->changed->sinceMergeBase($repository, $main, $head);
+    }
+
+    // By the head's own entries and not by its change against main, because an approval of a floor covers what each file is. A path the head lacks, deleted or renamed away, has an empty entry.
+    /**
+     * @param non-empty-list<FloorHit> $hits
+     * @param array<string, string>    $entries
+     */
+    private function floorDecisionOf(array $hits, array $entries): FloorDecision
+    {
+        $states = array_map(static fn (FloorHit $hit): array => [$hit->floor->value, $hit->path, $entries[$hit->path] ?? ''], $hits);
+
+        // Serialized, because a path may hold any byte and each name's end is marked.
+        return new FloorDecision(hash('sha256', serialize($states)), $hits);
     }
 
     /**

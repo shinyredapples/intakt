@@ -8,6 +8,7 @@ use Intakt\Core\Git\Contract\DecisionHeads;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Contract\HeadDecisionContent;
 use Intakt\Core\Git\Contract\ProtectedDiff;
+use Intakt\Core\Git\Domain\ApprovalFloors;
 use Intakt\Core\Git\Domain\ComparedHead;
 use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\Domain\ProjectNameRefused;
@@ -22,7 +23,8 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final readonly class DecisionHeadsOfMirrors implements DecisionHeads
 {
     /**
-     * @param array<string, list<string>> $protectedPaths
+     * @param array<string, list<string>>                $protectedPaths
+     * @param array<string, array<string, list<string>>> $approvalFloors by project, then by the floor's value
      */
     public function __construct(
         private ListProtectedChanges $changes,
@@ -30,6 +32,8 @@ final readonly class DecisionHeadsOfMirrors implements DecisionHeads
         private Mirrors $mirrors,
         #[Autowire(param: GitServices::PROTECTED_PATHS)]
         private array $protectedPaths,
+        #[Autowire(param: GitServices::APPROVAL_FLOORS)]
+        private array $approvalFloors,
     ) {
     }
 
@@ -42,7 +46,7 @@ final readonly class DecisionHeadsOfMirrors implements DecisionHeads
                 return null;
             }
 
-            $protected = $this->changes->diffOf($compared, new ProtectedPaths($this->protectedPaths[$project] ?? []));
+            $protected = $this->changes->diffOf($compared, new ProtectedPaths($this->protectedPaths[$project] ?? []), new ApprovalFloors($this->approvalFloors[$project] ?? []));
             if (!$protected instanceof ProtectedDiff) {
                 return null;
             }

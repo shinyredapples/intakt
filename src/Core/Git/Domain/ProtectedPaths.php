@@ -52,12 +52,14 @@ final readonly class ProtectedPaths
         return $paths;
     }
 
+    // By the owner's entries alone, without the submodules that are always protected, because a floor holds only what it names.
+    public function lists(string $path): bool
+    {
+        return array_any($this->entries, static fn (string $entry): bool => $path === $entry || str_starts_with($path, $entry.'/'));
+    }
+
     private function covers(ChangedPath $change): bool
     {
-        if ($change->submodule || self::SUBMODULES_FILE === $change->path) {
-            return true;
-        }
-
-        return array_any($this->entries, static fn (string $entry): bool => $change->path === $entry || str_starts_with($change->path, $entry.'/'));
+        return $change->submodule || self::SUBMODULES_FILE === $change->path || $this->lists($change->path);
     }
 }

@@ -13,4 +13,5 @@ final readonly class GitServices
     public const string SIGNING_KEY = 'intakt.git.signing_key';
 
     public const string PROTECTED_PATHS = 'intakt.git.protected_paths';
+    public const string APPROVAL_FLOORS = 'intakt.git.approval_floors';
 }

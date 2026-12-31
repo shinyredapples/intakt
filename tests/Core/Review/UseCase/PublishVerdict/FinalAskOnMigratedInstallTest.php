@@ -172,6 +172,9 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private const string QUEUED = 'pending: Intakt approves this head; the owner is asked about it once fewer heads wait for an answer.';
     private const string ANSWERED = 'pending: Intakt approves this head; it needs the owner, who has already answered.';
     private const string BOT_WAITS = 'pending: Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
+    // The floor folders beside the one protected path most tests change, which is on no floor.
+    private const array PROTECTED_PATHS = ['bin/check', 'gates', '.github'];
+    private const array FLOORS = ['approval_system' => ['gates'], 'permissions' => ['.github']];
 
     /** @var array<mixed> */
     private array $savedServer = [];
@@ -2216,9 +2219,9 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $container->set('github.client', $github);
         $container->set(RecordedIssues::class, $container->get('intakt.test.issue_reads'));
         $container->set(PushedHeadSizing::class, new WithinTheSizeLimit());
-        $container->set(ProtectedHeadsOfMirrors::class, new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/check']]));
+        $container->set(ProtectedHeadsOfMirrors::class, new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => self::PROTECTED_PATHS]));
         $changed = new ChangedPaths(new HardenedGit());
-        $container->set(DecisionHeadsOfMirrors::class, new DecisionHeadsOfMirrors(new ListProtectedChanges($changed), new DecideDependencyChange($changed, new RevisionFiles(new HardenedGit()), $container->get(Language::class)), $this->scenario->mirrors(), ['alpha' => ['bin/check']]));
+        $container->set(DecisionHeadsOfMirrors::class, new DecisionHeadsOfMirrors(new ListProtectedChanges($changed), new DecideDependencyChange($changed, new RevisionFiles(new HardenedGit()), $container->get(Language::class)), $this->scenario->mirrors(), ['alpha' => self::PROTECTED_PATHS], ['alpha' => self::FLOORS]));
         $reads = $container->get(GitHubWatchReads::class);
         $container->set(FindChangedPullRequests::class, new FindChangedPullRequests($reads, $container->get(SeenListings::class), new NullLogger()));
         $container->set(FinalAskReadiness::class, new FinalAskReadiness($container->get(LaterRounds::class), $reads, $container->get(GitHubPullRequestBranches::class), new NullLogger()));

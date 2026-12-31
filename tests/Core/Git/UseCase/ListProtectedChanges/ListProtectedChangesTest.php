@@ -9,6 +9,7 @@ use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedDiff;
+use Intakt\Core\Git\Domain\ApprovalFloors;
 use Intakt\Core\Git\Domain\ChangedPath;
 use Intakt\Core\Git\Domain\ChangeNotRead;
 use Intakt\Core\Git\Domain\ComparedHead;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(BranchMerge::class)]
 #[UsesClass(ProtectedDiff::class)]
 #[UsesClass(ProtectedPaths::class)]
+#[UsesClass(ApprovalFloors::class)]
 #[UsesClass(ChangedPath::class)]
 #[UsesClass(ComparedHead::class)]
 #[UsesClass(HardenedGit::class)]
@@ -511,7 +513,7 @@ final class ListProtectedChangesTest extends TestCase
             $changes = new ListProtectedChanges(new ChangedPaths(new HardenedGit()));
             $compared = $changes->againstMain($this->repository->path.'/.git', $head, $this->base) ?? self::fail('Main holds its own first commit.');
 
-            return $changes->diffOf($compared, new ProtectedPaths(['bin/check', 'config/gates/', '.github']));
+            return $changes->diffOf($compared, new ProtectedPaths(['bin/check', 'config/gates/', '.github']), new ApprovalFloors([]));
         } finally {
             $this->repository->checkout($branch);
         }
