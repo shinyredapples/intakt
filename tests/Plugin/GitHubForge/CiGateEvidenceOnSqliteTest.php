@@ -398,7 +398,8 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     {
         $this->serveJobsOfRun(901, [
             [...$this->job(9902, 901, 'success'), 'steps' => [[...$this->gateStep('success'), 'started_at' => '2026-12-11T09:31:00Z']]],
-            $this->job(9901, 901, 'success'),
+            [...$this->job(9901, 901, 'success'), 'name' => 'static'],
+            [...$this->job(9904, 901, 'success'), 'name' => 'gate-tests', 'steps' => [[...$this->gateStep('success'), 'started_at' => '2026-12-11T09:32:00Z']]],
             [...$this->job(9903, 901, 'skipped'), 'name' => 'nightly-failed', 'steps' => []],
         ]);
 
@@ -411,7 +412,11 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     #[DataProvider('jobsThatDidNotPassTheirGates')]
     public function testAPassedGateStepIsNoPassWhileAnotherJobsGatesAreNotKnownToHavePassed(array $other): void
     {
-        $this->serveJobsOfRun(901, [$this->job(9901, 901, 'success'), [...$this->job(9902, 901, 'success'), ...$other]]);
+        $jobs = [];
+        foreach (GitHubGateSteps::JOBS as $place => $name) {
+            $jobs[] = [...$this->job(9901 + $place, 901, 'success'), 'name' => $name, ...($name === ($other['name'] ?? 'gate-tests') ? $other : [])];
+        }
+        $this->serveJobsOfRun(901, $jobs);
 
         self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
     }
@@ -428,15 +433,20 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         yield 'failed' => [['conclusion' => 'failure', 'steps' => [$step('failure')]]];
         yield 'stopped before the gates' => [['conclusion' => 'failure', 'steps' => [$step('skipped')]]];
         yield 'cancelled during the gates' => [['conclusion' => 'cancelled', 'steps' => [$step('cancelled')]]];
-        yield 'failed while the first part was set up' => [['conclusion' => 'failure', 'steps' => [$setUp]]];
+        yield 'failed while the first part was set up' => [['name' => 'check', 'conclusion' => 'failure', 'steps' => [$setUp]]];
         yield 'failed while another part was set up' => [['name' => 'static', 'conclusion' => 'failure', 'steps' => [$setUp]]];
         yield 'cancelled while the last part was set up' => [['name' => 'gate-tests', 'conclusion' => 'cancelled', 'steps' => [$setUp]]];
-        yield 'another part was skipped' => [['name' => 'gate-tests', 'conclusion' => 'skipped', 'steps' => []]];
-        yield 'passed, with the third part not listed' => [['name' => 'static']];
         yield 'cancelled before it started' => [['conclusion' => 'cancelled', 'steps' => []]];
         yield 'waiting for a runner' => [['status' => 'queued', 'conclusion' => null, 'steps' => []]];
         yield 'running, with the gate step not listed yet' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'success']]]];
         yield 'running its gates' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [$step(null)]]];
+    }
+
+    public function testTwoPassedPartsAreNoPassWhenTheThirdIsNotListed(): void
+    {
+        $this->serveJobsOfRun(901, [$this->job(9901, 901, 'success'), [...$this->job(9902, 901, 'success'), 'name' => 'static']]);
+
+        self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
     }
 
     #[DataProvider('placesOfASkippedPart')]
