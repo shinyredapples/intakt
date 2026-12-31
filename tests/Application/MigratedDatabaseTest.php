@@ -87,6 +87,10 @@ final class MigratedDatabaseTest extends KernelTestCase
         $rows = [];
         foreach ($this->connection()->createSchemaManager()->introspectTableNames() as $table) {
             $name = $table->getUnqualifiedName()->getValue();
+            // Left out, because it holds when each migration ran, which differs on a server, where they run again each time.
+            if ('doctrine_migration_versions' === $name) {
+                continue;
+            }
             $rows[$name] = $this->connection()->fetchAllAssociative(sprintf('SELECT * FROM %s ORDER BY 1', $this->connection()->getDatabasePlatform()->quoteSingleIdentifier($name)));
         }
 
