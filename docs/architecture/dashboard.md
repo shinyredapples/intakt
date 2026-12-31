@@ -107,7 +107,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   Not built, because the data does not exist yet (decision D4): pause, build limits other than the in-flight limit and memory limit, boot gate, sandbox, forge budget and reserve, tasks; not shown yet: the weekly share, which the project file's `weekly_share` sets (see [The build lane](lanes.md)); the page has no form (D5). Tests `ShowProjectControllerTest`, `ShowProjectOverviewControllerTest`, `ProjectDetailLiveUpdatesTest`.
 - `Infrastructure/LedgerReviewPages::reviewOf(round)` reads the review page without reading the whole ledger (#2418). It feeds the `review_started` rows (`Ledger::readOfKind()`) to a fresh `Infrastructure/LedgerRounds`, which names the rounds of the review (`roundsOfTheReviewOf()`, `null` when there are none).
 
-  Then it reads the rows whose payload names one of those round ids, and the rows that name the calls their `usage_recorded` started rows tie to them (`callsOf()`, because a settled call's row names only its call). Both go through `Ledger::readMentioning()`, each row once. The same review page and the judged-state live update (below) read it so.
+  The review page and the judged-state live update use `Ledger::readMentioning()` first for the round ids, then for the call ids found by `LedgerRounds::callsOf()`. A call's ending can name only the call. A row found by both queries is added once.
+
+  During call discovery, `LedgerUsageRows` keeps decoded starts and drops unreadable starts so pricing never tries either again. It leaves endings as recorded rows until pricing and token counting share each decoded ending in turn (test `LedgerRoundsTest`).
 
   `LedgerRounds` collects per round and joins at the end, because a reviewer's, the Code reviewers' verdict step's or a call's event can sit anywhere relative to its round's start. The first readable `review_started` (as in [Review rounds](review-rounds.md), with its `change` and `number`) makes a `Domain/ReviewedRound` (from `RoundStart` and `Domain/RoundPlace`).
 
@@ -150,7 +152,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   When two of those rounds have the same number, two spellings were stored apart with a numbering each. Only the rounds of the asked round's exact spelling are its review (`Infrastructure/LedgerRounds::oneSequenceOf()`).
 
   A legacy review kept apart so, whose spelling differs from its own canonical form, is history only. `Review::nextNumber()` is null and its page shows no Start round, because new rounds start from the canonical review. A round started without a `change` (before the ledger recorded it) is a review of its own. A round the ledger never started readably is `null`.
-- Cost: `LedgerRounds` hands the `usage_recorded` rows it was fed to `Review/Contract/RoundCosts::costsIn()` once per read, for the costs of all the rounds it completes, so a page reads no usage rows beside the ones it counts its tokens from (test `LedgerRoundsTest`). The project cards price their rounds through `RoundSpending` instead (above, test `ListProjectsControllerTest`). It is the same value `intakt:review` prints (see [Round cost](round-cost.md)), so the dashboard computes nothing of its own.
+- Cost: `LedgerRounds` passes one `RoundUsage` to `Review/Contract/RoundCosts::costsIn()` for all the rounds it completes. Token counts and costs come from the same rows (test `LedgerRoundsTest`). Project cards use `RoundSpending` (above, test `ListProjectsControllerTest`). Both use the same pricing as `intakt:review` (see [Round cost](round-cost.md)).
 
   It prices only the rounds of the review asked for on a review page and in a judged round's live update, the rounds of the cards the board page and its push show (#4858), every round on the Projects page and the Trends page, and none for the lists (tests `MercureRoundUpdatesTest`, `LedgerReviewsTest`).
 

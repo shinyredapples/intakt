@@ -65,9 +65,8 @@ final class LedgerRounds
     // Taken on the first unjudged round of this read, because a read's rounds all share one look at the failure transport.
     private ?RoundEndingLookup $lookup = null;
 
-    // Kept beside the tokens counted from them, because a round's cost must come from the rows its tokens come from.
-    /** @var list<RecordedEvent> */
-    private array $usage = [];
+    // Kept for this read because a round's tokens and cost must come from the same rows.
+    private readonly LedgerUsageRows $usageRows;
 
     // Places in the order rows were added, because LedgerClosedChanges compares a close with a round's start by place.
     private int $added = 0;
@@ -98,6 +97,7 @@ final class LedgerRounds
     ) {
         $this->reporters = new LedgerReporters($payloads);
         $this->panel = new RoundPanelDecision($decision);
+        $this->usageRows = new LedgerUsageRows($payloads);
         $this->closed = new LedgerClosedChanges();
     }
 
@@ -107,7 +107,7 @@ final class LedgerRounds
         ++$this->added;
 
         if (LedgerEventKind::UsageRecorded === $kind) {
-            $this->usage[] = $recorded;
+            $this->usageRows->add($recorded);
 
             return;
         }
@@ -209,13 +209,7 @@ final class LedgerRounds
      */
     public function callsOf(array $rounds): array
     {
-        $tokens = new LedgerTokens();
-
-        foreach ($this->payloads->usageIn($this->usage)->starts as $start) {
-            $tokens->add($start);
-        }
-
-        return $tokens->callsOf($rounds);
+        return $this->usageRows->callsOf($rounds);
     }
 
     // The one added first, because a board's card read adds its rows in append order, so it is the oldest start, after which every row of these rounds was appended; null when none of them was started readably.
@@ -420,7 +414,7 @@ final class LedgerRounds
      */
     private function costsOf(array $rounds, ?LedgerTokens $tokens = null): RoundCostList
     {
-        $usage = $this->payloads->usageIn($this->usage);
+        $usage = $this->usageRows->usage();
         $ids = array_map(static fn (ReviewedRound $round): string => $round->round, $rounds);
 
         return $tokens?->priced($usage, $this->costs, ...$ids) ?? $this->costs->costsIn($usage, ...$ids);

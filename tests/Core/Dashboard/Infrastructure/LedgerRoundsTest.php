@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\Domain\FindingDisposition;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
@@ -22,6 +23,7 @@ use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReporters;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\LedgerTokens;
+use Intakt\Core\Dashboard\Infrastructure\LedgerUsageRows;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -59,12 +61,14 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
 use Intakt\Plugin\Vendor\Contract\ProviderUnreachable;
+use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Support\FixedRoundCosts;
 use Intakt\Tests\Support\FixedRoundEndings;
 use Intakt\Tests\Support\ReplayMarkBus;
@@ -76,13 +80,17 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Platform\Exception\MaxOutputTokensException;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(LedgerRounds::class)]
 #[CoversClass(RoundPayloads::class)]
 #[CoversClass(LedgerPayloads::class)]
 #[CoversClass(LedgerTokens::class)]
+#[CoversClass(LedgerUsageRows::class)]
 #[CoversClass(LedgerReporters::class)]
+#[UsesClass(RoundLedgerReading::class)]
+#[UsesClass(ConfiguredPrices::class)]
 #[UsesClass(ReplayMarks::class)]
 #[UsesClass(ReviewStarted::class)]
 #[UsesClass(ReviewerStarted::class)]
@@ -727,6 +735,29 @@ final class LedgerRoundsTest extends TestCase
         self::assertEquals(new TokenFigures(8, 0, 0, 0, 4), $review?->rounds[0]->tokens);
     }
 
+    public function testCompletingAReviewDoesNotReadItsDiscoveredStartsAgainEvenWhenOneIsUnreadable(): void
+    {
+        $reads = [];
+        $rounds = $this->roundsCountingReads($reads);
+        $start = $this->row(LedgerEventKind::UsageRecorded, new UsageStarted('c1', 'started', 'alpha', Tier::Standard, 'r1', 'model-a'));
+        $broken = $this->event(LedgerEventKind::UsageRecorded, '{"call":"c2","phase":"started","round":"r1"}');
+        $ending = $this->row(LedgerEventKind::UsageRecorded, new UsageSettled('c1', 'settled', [$this->usage(1000, 300)]));
+        $rounds->add($this->event(LedgerEventKind::ReviewStarted, self::START));
+        $rounds->add($start);
+        $rounds->add($broken);
+
+        self::assertSame(['c1'], $rounds->callsOf(['r1']));
+        $rounds->add($ending);
+        $review = $rounds->reviewOf('r1');
+
+        self::assertNotNull($review);
+        self::assertSame([1300, '0.0050 USD'], [$review->rounds[0]->tokens->total(), $review->rounds[0]->cost->reading()]);
+
+        foreach ([$start, $broken, $ending] as $row) {
+            self::assertSame(1, $reads[$row->event->payload] ?? 0, $row->event->payload);
+        }
+    }
+
     public function testAUsageRowWithACountThatIsNoNumberIsSkipped(): void
     {
         $review = $this->reviewOf(
@@ -1053,5 +1084,24 @@ final class LedgerRoundsTest extends TestCase
     private function usage(int $prompt, int $completion): TokenUsageRow
     {
         return new TokenUsageRow('account', 'model-a', $prompt, $completion, null, null, null, null, null, $prompt + $completion, null, null, null);
+    }
+
+    /**
+     * @param array<string, int> $reads
+     */
+    private function roundsCountingReads(array &$reads): LedgerRounds
+    {
+        $count = self::callback(static function (string $json) use (&$reads): bool {
+            $reads[$json] = ($reads[$json] ?? 0) + 1;
+
+            return true;
+        });
+        $serializer = $this->createMock(SerializerInterface::class);
+        $serializer->expects(self::atLeastOnce())->method('deserialize')->with($count, self::anything(), JsonEncoder::FORMAT, self::anything())->willReturnCallback(StoredSerializerFactory::create()->deserialize(...));
+        $payloads = new LedgerPayloads($serializer);
+        $prices = new ConfiguredPrices(['model-a' => ['input' => 2.0, 'output' => 10.0, 'cache_read' => 0.2, 'cache_write' => 2.5]]);
+        $costs = new RoundLedgerReading(new DashboardLedger(), $payloads, $prices);
+
+        return new LedgerRounds(new RoundPayloads($payloads), $costs, new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
     }
 }
