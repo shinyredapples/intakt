@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Doctrine\DBAL\Connection;
-use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
@@ -13,8 +13,6 @@ use Symfony\AI\Agent\Exception\ConflictException;
 use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
 use Symfony\AI\Platform\Message\Message;
 use Symfony\AI\Platform\Message\MessageBag;
-use Symfony\Bundle\FrameworkBundle\Console\Application;
-use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Uid\UuidV7;
 
 // Covers nothing because the store is the Agent component's and the migration loads by path; this proves the two agree.
@@ -24,7 +22,7 @@ final class ReviewerConversationStoreTest extends KernelTestCase
 {
     public function testTheTableTheMigrationsBuildHoldsAConversationPerRound(): void
     {
-        $this->migrateAnEmptyDatabase();
+        MigratedDatabase::in(self::bootKernel());
         $store = self::getContainer()->get(MessageStoreInterface::class);
         self::assertInstanceOf(MessageStoreInterface::class, $store);
         $round = new UuidV7();
@@ -38,7 +36,7 @@ final class ReviewerConversationStoreTest extends KernelTestCase
 
     public function testTheStoreRefusesTheFirstMessagesOfAnotherReviewUnderAConversationAlreadyStored(): void
     {
-        $this->migrateAnEmptyDatabase();
+        MigratedDatabase::in(self::bootKernel());
         $store = self::getContainer()->get(MessageStoreInterface::class);
         self::assertInstanceOf(MessageStoreInterface::class, $store);
         $conversation = new UuidV7();
@@ -52,18 +50,6 @@ final class ReviewerConversationStoreTest extends KernelTestCase
         }
 
         self::assertSame('Role A.', $store->load($conversation)->getSystemMessage()?->getContent());
-    }
-
-    private function migrateAnEmptyDatabase(): void
-    {
-        $application = new Application(self::bootKernel());
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        EmptyDatabase::in(self::getContainer());
-
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-
-        $console->assertCommandIsSuccessful($console->getDisplay());
     }
 
     private function connection(): Connection
