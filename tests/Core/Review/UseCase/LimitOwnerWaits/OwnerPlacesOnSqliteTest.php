@@ -181,6 +181,49 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         self::assertSame([false, true], [$this->places()->take($this->head(4)), $this->places()->take($this->head(5))]);
     }
 
+    /**
+     * @return iterable<string, array{array<int, TaskPriority>, array<int, TaskPriority>, list<int>}>
+     */
+    public static function changedPriorities(): iterable
+    {
+        yield 'the younger head was raised' => [[5 => TaskPriority::Normal], [5 => TaskPriority::Urgent], [5]];
+        yield 'the younger head was lowered' => [[5 => TaskPriority::Urgent], [5 => TaskPriority::Normal], [4]];
+        yield 'the raised task of the younger head cannot be read now' => [[5 => TaskPriority::Urgent], [], [5]];
+    }
+
+    // The older head looks first and the younger one has not looked since, because the priority it was queued with is then no longer its task's.
+    /**
+     * @param array<int, TaskPriority> $queuedWith
+     * @param array<int, TaskPriority> $now
+     * @param list<int>                $asked
+     */
+    #[DataProvider('changedPriorities')]
+    public function testAFreedPlaceGoesByThePrioritiesOfNowWhoeverLooksFirst(array $queuedWith, array $now, array $asked): void
+    {
+        $this->tasks->priorities = $queuedWith;
+        $this->waitingForTheOwner(1);
+        foreach ([4, 5] as $number) {
+            $this->ready($number);
+            $this->places()->take($this->head($number));
+        }
+        $this->tasks->priorities = $now;
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+
+        self::assertSame($asked, array_values(array_filter([4, 5], fn (int $number): bool => $this->places()->take($this->head($number)))));
+    }
+
+    public function testAHeadNeverWaitsBehindItsOwnHigherPriorityOfBefore(): void
+    {
+        $this->tasks->priorities = [4 => TaskPriority::Urgent];
+        $this->waitingForTheOwner(1);
+        $this->ready(4);
+        $this->places()->take($this->head(4));
+        $this->tasks->priorities = [4 => TaskPriority::Normal];
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+
+        self::assertTrue($this->places()->take($this->head(4)));
+    }
+
     public function testAQueuedHeadThatNeverComesToAskHoldsNobodyBack(): void
     {
         $this->waitingForTheOwner(1);
@@ -238,6 +281,19 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
 
         self::assertSame([true, 'Another head is taking a place in the owner\'s queue.', false], [$taken, $during, $after]);
         self::assertSame(['owner_place_taken 4', 'owner_wait_queued 5'], $this->lines());
+    }
+
+    // The request's line forced between the two reads of the count, because the publisher appends it without the lock of the places.
+    public function testARequestRecordedDuringTheCountStillHoldsItsPlace(): void
+    {
+        array_map($this->ready(...), [4, 5]);
+        $this->places()->take($this->head(4));
+        $during = new AfterFirstReadOf($this->fixture->ledger(), LedgerEventKind::OwnerAsked, fn () => $this->request(4));
+
+        $taken = new OwnerPlaces($this->fixture->ledger(), $this->locks, $this->fixture->headsBeforeTheOwner($during), $this->tasks, $this->tasks, $this->cap)->take($this->head(5));
+
+        self::assertCount(1, iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::OwnerAsked)));
+        self::assertFalse($taken);
     }
 
     protected function setUp(): void

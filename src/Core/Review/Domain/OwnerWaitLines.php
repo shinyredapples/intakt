@@ -73,12 +73,28 @@ final readonly class OwnerWaitLines
         return $this->headsOf(array_filter($this->byChange, static fn (StandingOwnerWait $standing): bool => $standing->holdsAPlace()));
     }
 
+    // Without the head's own entry, because a head whose priority fell would otherwise wait behind itself.
     /**
+     * @return array<string, StandingOwnerWait>
+     */
+    public function queuedBesides(ListedHead $head): array
+    {
+        return array_diff_key(array_filter($this->byChange, static fn (StandingOwnerWait $standing): bool => $standing->isQueued()), [self::keyOf($head) => true]);
+    }
+
+    // By the priorities of now, under the keys of queuedBesides(), because a queued head's line holds the one of its last look.
+    /**
+     * @param array<string, TaskPriority> $priorities
+     *
      * @return list<ListedHead>
      */
-    public function queuedBefore(StandingOwnerWait $joining): array
+    public function queuedBefore(StandingOwnerWait $joining, array $priorities): array
     {
-        return $this->headsOf(array_filter($this->byChange, static fn (StandingOwnerWait $standing): bool => $standing->isQueued() && $standing->goesBefore($joining)));
+        return $this->headsOf(array_filter(
+            $this->queuedBesides($joining->head),
+            static fn (StandingOwnerWait $standing, string $change): bool => $standing->withPriority($priorities[$change] ?? $standing->priority)->goesBefore($joining),
+            ARRAY_FILTER_USE_BOTH,
+        ));
     }
 
     /**

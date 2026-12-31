@@ -108,9 +108,13 @@ A question about a decision never counts. Neither does a head the owner answered
 
 A ready head past the cap joins the queue. The order is the task's priority (`WorkSource::priorityOf()`, `normal` without a task), then age. The age is the head's first line in the queue and survives a moment of unready CI; a new head starts anew. A queued head is asked at its own next look, so a freed place waits up to five minutes for the head whose turn it is.
 
+Every look reads the priorities of all queued heads that still come to ask, before the lock. A task raised or lowered while its head is queued therefore counts at once, whichever head looks first. When a priority cannot be read, the one the head was queued with stands.
+
 A head that will never come to ask (closed, replaced, withdrawn, or of a project Intakt no longer watches) holds nobody back.
 
 The count and the reservation run under one lock of the install, tried without waiting. A publication that finds it held is brought back by Messenger. The place is reserved before the forge is written to.
+
+The request's own ledger line is written without that lock. The count therefore reads the reserved places before the requests. A request recorded in between counts its head twice until the next look, and never leaves it out.
 
 A request the forge refused gives the place back. When the answer was lost, Intakt looks for the request on the pull request first, and keeps the place while the forge cannot say.
 

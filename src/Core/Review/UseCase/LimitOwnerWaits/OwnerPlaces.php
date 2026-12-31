@@ -38,25 +38,27 @@ final readonly class OwnerPlaces
         }
     }
 
-    // False once the head stands in the queue instead. The priority read before the lock, because the read can reach the forge, and anew at each try, because the owner may change it while the head is queued.
+    // False once the head stands in the queue instead. The priorities read before the lock, because the read can reach the forge, and anew at each try for every queued head, because the owner may change one while its head is queued and has not looked again.
     /**
      * @throws OwnerPlaceNotDecided
      */
     public function take(ListedHead $head): bool
     {
-        $before = $this->lines()->of($head);
+        $lines = $this->lines();
+        $before = $lines->of($head);
         if (true === $before?->holdsAPlace()) {
             return true;
         }
 
         $priority = $this->priorityOf($head) ?? $before->priority ?? TaskPriority::Normal;
+        $others = $this->prioritiesBesides($head, $lines);
         $lock = $this->locks->createLock(self::LOCK);
         if (!$lock->acquire()) {
             throw OwnerPlaceNotDecided::whileAnotherHeadIsDecided();
         }
 
         try {
-            return $this->takenOrQueued($head, $priority);
+            return $this->takenOrQueued($head, $priority, $others);
         } finally {
             $lock->release();
         }
@@ -99,11 +101,28 @@ final readonly class OwnerPlaces
         return null === $issue ? null : $this->work->priorityOf($head->project, $issue);
     }
 
+    // Only of the heads that still come to ask, because the others hold nobody back and each read can reach the forge. A priority that cannot be read is left out, because the one the head was queued with then stands.
+    /**
+     * @return array<string, TaskPriority>
+     */
+    private function prioritiesBesides(ListedHead $head, OwnerWaitLines $lines): array
+    {
+        $asking = array_filter($lines->queuedBesides($head), fn (StandingOwnerWait $queued): bool => $this->heads->willStillAsk($queued->head));
+        $priorities = array_map(fn (StandingOwnerWait $queued): ?TaskPriority => $this->priorityOf($queued->head), $asking);
+
+        return array_filter($priorities, static fn (?TaskPriority $priority): bool => $priority instanceof TaskPriority);
+    }
+
     // Behind the heads that go first and not only behind a full cap, because a newer head that looks first would otherwise take the place an older one is about to take.
-    private function takenOrQueued(ListedHead $head, TaskPriority $priority): bool
+    /**
+     * @param array<string, TaskPriority> $others
+     *
+     * @throws OwnerPlaceNotDecided
+     */
+    private function takenOrQueued(ListedHead $head, TaskPriority $priority, array $others): bool
     {
         $lines = $this->lines();
-        $ahead = array_filter($lines->queuedBefore($lines->joining($head, $priority)), $this->heads->willStillAsk(...));
+        $ahead = array_filter($lines->queuedBefore($lines->joining($head, $priority), $others), $this->heads->willStillAsk(...));
 
         if ($this->taken($lines) + count($ahead) < $this->cap) {
             $this->record(LedgerEventKind::OwnerPlaceTaken, $head, $priority);
@@ -119,10 +138,12 @@ final readonly class OwnerPlaces
         return false;
     }
 
-    // The heads the owner was asked about and the places reserved for a request on its way, which are never one head twice, because a head no longer comes to ask once its request is recorded.
+    // The places reserved for a request on its way and the heads the owner was asked about. The places first, because a request is recorded without the lock: one recorded between the two reads then counts its head twice until the next look, while the other order would miss that head and let one more than the cap wait.
     private function taken(OwnerWaitLines $lines): int
     {
-        return $this->heads->countWaiting() + count(array_filter($lines->holdingAPlace(), $this->heads->willStillAsk(...)));
+        $reserved = count(array_filter($lines->holdingAPlace(), $this->heads->willStillAsk(...)));
+
+        return $reserved + $this->heads->countWaiting();
     }
 
     /**

@@ -34,6 +34,11 @@ final readonly class StandingOwnerWait
         return LedgerEventKind::OwnerWaitEnded === $this->newest;
     }
 
+    public function withPriority(TaskPriority $priority): self
+    {
+        return clone($this, ['priority' => $priority]);
+    }
+
     // By priority, then age, because a newer head must not pass an older one of the same priority.
     public function goesBefore(self $other): bool
     {

@@ -755,12 +755,12 @@ final readonly class RoundFixture
     }
 
     // Of the project every round of the fixture belongs to, because a head of a project nobody watches never waits.
-    public function headsBeforeTheOwner(): HeadsBeforeTheOwner
+    public function headsBeforeTheOwner(?Ledger $ledger = null): HeadsBeforeTheOwner
     {
-        $heads = new WatchedHeads($this->ledger);
+        $ledger ??= $this->ledger;
         $later = new LaterRounds($this->transactions(), $this->unjudgedRounds(), $this->verdictsForTheLoop());
 
-        return new HeadsBeforeTheOwner(new ListedHeads($this->entities), $heads, new CiOfAskedHeads($this->ledger), new StoredOwedReads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), $this->transactions(), $later, $this->verdictsForTheLoop(), $this->ledger, ['alpha' => []]);
+        return new HeadsBeforeTheOwner(new ListedHeads($this->entities), new WatchedHeads($ledger), new CiOfAskedHeads($ledger), new StoredOwedReads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), $this->transactions(), $later, $this->verdictsForTheLoop(), $ledger, ['alpha' => []]);
     }
 
     // The owner_asked line of a protected head as OwnerAsks appends it, without a subject, so every test reads the one ledger format the publisher writes.
