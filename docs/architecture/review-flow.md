@@ -12,7 +12,7 @@ Worth knowing:
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
 - While the engine lacks this release's egress proxy image, a round with a reviewer that would run in a container is refused before it opens, and such a queued reviewer waits ([The proxy image](job-containers.md#the-proxy-image)).
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
-- A finding of any severity is kept too when the head's version of the file it names holds one of its quotes. In a file the change does not touch it is marked as about an unchanged line, and the verdict step keeps it only when the change makes that line wrong ([Findings about an unchanged line](#findings-about-an-unchanged-line)).
+- A finding of any severity is kept too when the head's version of the file it names holds one of its quotes. In a file the change does not touch it is marked as about an unchanged line (a P1 or P2 only when it does not also quote the change beyond that file), and the verdict step keeps it only when the change makes that line wrong ([Findings about an unchanged line](#findings-about-an-unchanged-line)).
 - A finding whose `search_target` is set (kind `name`, `file` or `test`) skips the quote check, because its quote is the target it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
@@ -702,12 +702,15 @@ Tests: `tests/Core/Review/Domain/QuotesInChangeTest.php` (also what `countedQuot
 
 ### Findings about an unchanged line
 
-Before the quote check, `DecideRoundHandler` asks `Infrastructure\UntouchedFileQuotes::holds()` which findings (a moved claim and a set `search_target` apart) quote code of a file the change does not touch (#6276, #6277), whatever their severity. Both must hold:
+Before the quote check, `DecideRoundHandler` asks `Infrastructure\UntouchedFileQuotes::holds()` which findings (a moved claim and a set `search_target` apart) quote code of a file the change does not touch (#6276, #6277), whatever their severity. All must hold:
 
 - The file it names is not among the files of the round's diff (`DiffPaths`).
 - The head's version of that file holds one of its checkable quotes, by the same `reasonToDrop()`. It reads the file from the round's checkout with `CheckedOutFile::contentBehindNoLinkOf()`, the read of the declaration check.
+- For a P1 or P2, no quote is about the change beyond that file (`QuotesInChange::quotesTheChangeBeyond()`): each quote or unsure span the change holds a name of stands whole in the file. White space may differ, and `Cart` does not stand in `CartTest`.
 
-The change text plays no part, so a common name it shares with the quote, such as `this` in `$this->total()`, does not lose the marker.
+The marker takes away a P1's or P2's sure place on the act list, so one shared name is not enough. A P2 on an untouched `tests/CartTest.php` saying that the added `Cart::applyDiscount()` has no test stays unmarked and is `act`, also when it quotes `CartTest` too.
+
+A P3 has no such place to lose, so the change text plays no part for it: a common name it shares with the quote, such as `this` in `$this->total()`, does not lose the marker.
 
 A finding without a file, a gone checkout, a path outside it or in the git directory, a missing file, a link or a path under one, and anything but a regular file give no content. The quote check then decides alone: it drops the finding when the change holds none of its quotes, and otherwise keeps it without the marker. A quote that only another file of the head holds does not count.
 
@@ -723,10 +726,10 @@ Every such finding needs the model, so reviewers who agree on it do not skip the
 
 A finding in a file the change touches never carries the marker: the change text holds each touched file whole, so the quote check keeps it, and the ordinary rules judge it, where a small local P3 edit is `act` and a P1 or P2 stays on the act list.
 
-Tests, with the marker and the rule in the prompt in `VerdictStepAgentTest` and the rest in `DecideRoundTest` (published outcome in `PublishVerdictTest`, the list rules in `DecidedFindingsTest`, the vote in `CountedVoteTest`, the substitute in `SubstituteTurnsTest`):
+Tests, with the marker and the rule in the prompt in `VerdictStepAgentTest` and the rest in `DecideRoundTest` (published outcome in `PublishVerdictTest`, the list rules in `DecidedFindingsTest`, the vote in `CountedVoteTest`, the substitute in `SubstituteTurnsTest`, whole quotes in `QuotesInChangeTest`):
 
-- Marked: both reviewers raise it and it is acted on; deferred, both votes count as approval; the change holds one of its names.
-- Kept without the marker: in a touched file, for a quote only the change holds, without a sure quote, with a `search_target`.
+- Marked: both reviewers raise it and it is acted on; deferred, both votes count as approval; the change holds one of its names (a P1 or P2: and the file the whole quote).
+- Kept without the marker: in a touched file, for a quote only the change holds, for a P1 or P2 about added code whose untouched file shares one name, without a sure quote, with a `search_target`.
 - Dropped: the quote is in no file, only in another file, outside the checkout or behind a link; the checkout is gone.
 
 ### When every finding is dropped

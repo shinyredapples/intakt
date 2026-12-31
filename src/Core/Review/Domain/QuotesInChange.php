@@ -164,8 +164,8 @@ final readonly class QuotesInChange
     // Any white space for any other, because a quote and the line it quotes may wrap at different places.
     private function standsWholeIn(string $quote, string $file): bool
     {
-        $words = array_map(static fn (string $word): string => preg_quote($word, '/'), preg_split('/\s+/', $quote) ?: []);
+        $whole = (string) preg_replace('/\s+/', '\s+', preg_quote($quote, '/'));
 
-        return 1 === preg_match('/'.self::NOT_INSIDE_A_NAME.implode('\s+', $words).self::NOT_INSIDE_A_NAME.'/', $file);
+        return 1 === preg_match('/'.self::NOT_INSIDE_A_NAME.$whole.self::NOT_INSIDE_A_NAME.'/', $file);
     }
 }

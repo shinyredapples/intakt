@@ -330,7 +330,9 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
 
   The marker is one fixed word pair on the finding's first line inside the fence. Plain code sets it by comparing the file and the quotes of the finding with the diff and the head, and applies a P1 or P2 mark only to the findings it classified itself, so a reviewer cannot just claim it. A finding's text that imitates it can at most turn a P3 into a follow-up.
 
-  The risk of that power: a steered verdict step, or one that misjudges, can turn a real blocking finding about an untouched file into a follow-up or a rejection. It is limited to the classified findings; a mark that is missing or unreadable keeps a P1 or P2 on the act list; the set-aside counts as approval only for a verdict that met an approval's guards; and the finding is kept as a follow-up or a rejection with its note.
+  The risk of that power: a steered verdict step, or one that misjudges, can turn a real blocking finding about an untouched file into a follow-up or a rejection.
+
+  It is limited to the classified findings, never a P1 or P2 with a quote that shares a name with the change and does not stand whole in the named file; a mark that is missing or unreadable keeps a P1 or P2 on the act list; the set-aside counts as approval only for a verdict that met an approval's guards; and the finding is kept as a follow-up or a rejection with its note.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
 
@@ -362,7 +364,11 @@ The model call of the Code reviewers' verdict step (formerly the judge), which m
 
   A failure (also a cut-off stream) marks every P1 and P2 finding `act`, so a broken verdict step leaves every blocking finding on the Developer's list. A steered verdict step that answers well-formed can only defer or drop P3 findings and findings about an unchanged line, and only the ids it was given: a `defer` or `reject` it gives another P1 or P2 is ignored, so it cannot hide a blocking finding about the change from the Developer.
 
-  Its marks never change a reviewer's verdict or count toward the quorum. The task text, the changed-file list and the findings reach it only through the fence (`UntrustedSource::Task`, `ChangedFiles` and `FindingsToJudge`). It runs on the light tier through `Vendor::verdictStep`. It decides only what the next build works on: it never turns a reviewer's `changes` into an approval, because the quorum counts the reviewers' own verdicts on the exact head.
+  Its marks never change a reviewer's stored verdict, but they can change the vote that verdict counts as (`CountedVote`). A `changes` whose findings are each a P3 or a finding about an unchanged line that it marked `defer` or `reject`, or a refuted claim, counts as an approval.
+
+  Plain code limits that. Any finding of the verdict left on the act list keeps the vote at `changes`, and a verdict with a set-aside P1 or P2 counts as an approval only with an approval proof (a confirmed read of the complete input). Without one the vote is `blocked`. A missing mark or an unreadable answer never makes an approval.
+
+  The task text, the changed-file list and the findings reach it only through the fence (`UntrustedSource::Task`, `ChangedFiles` and `FindingsToJudge`). It runs on the light tier through `Vendor::verdictStep`.
 
 ### Tech lead: strong-tier plan for a cheaper build
 The Tech lead (`tech_lead`, formerly the planner) writing a plan for a build on a cheaper tier.

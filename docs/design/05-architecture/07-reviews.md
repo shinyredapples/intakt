@@ -141,7 +141,9 @@
 
   A P3 finding that is a local edit in a file the change already touches and needs no new design (docs or guide wording, a name, a comment, a missing assertion or test case for behavior the change adds) is act; defer is only for a finding that needs its own design or tests, or files outside the change. The Developer only sees what to act on.
 
-  A finding of any severity that names a file the change does not touch, and quotes code the head's version of that file holds (#6276, #6277), goes to that call marked as about an unchanged line, also when every reviewer raised it or the change shares a name with the quote.
+  A finding of any severity that names a file the change does not touch, and quotes code the head's version of that file holds (#6276, #6277), goes to that call marked as about an unchanged line, also when every reviewer raised it. A P3 does so also when the change shares a name with the quote.
+
+  A P1 or P2 does so only when each of its quotes that shares a name with the change stands whole in that file. Otherwise it may be about code the change adds, such as a missing test, so it keeps its veto and stays on the act list.
 
   It is act only when the change makes that line wrong. An old defect the change does not affect, or an unsure case, is defer, becomes a follow-up and never blocks the change; a wrong one is reject. The model's mark counts for it whatever its severity, and only an explicit defer or reject takes a P1 or P2 off the act list, so an unreadable or missing answer keeps it there.
 

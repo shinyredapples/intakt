@@ -3453,8 +3453,11 @@ The outcome comes from plain code, never from what a reviewer wrote: `approve` w
 
 A reviewer that asked for changes only with P3 findings, all of which the judge deferred or rejected (a gate-gap P3 the judge marked `act` counts as deferred), counts as approving: the deferred findings become follow-ups and the rejected ones are dropped, so no reviewer holds the review at `changes` only for findings the judge deferred or rejected.
 
+A P1 or P2 [about an unchanged line](#findings-about-an-unchanged-line) that the judge deferred or rejected counts the same way when the reviewer's verdict has an approval proof.
+
 A reviewer that asked for changes with no finding on the act list in any other way counts as `blocked`:
 
+- the judge set aside its P1 or P2 about an unchanged line, but its verdict has no approval proof;
 - its findings were dropped by the quote check, so the judge never saw them;
 - the judge's answer could not be read, so its P3 findings got no mark;
 - its answer uses one of the finding ids Intakt keeps for a failed review, such as `no-tools`, whose findings are never recorded.
@@ -3467,7 +3470,7 @@ The tokens are the prompt, completion and total tokens (the prompt includes cach
 
 That is each reviewer's calls and the judge's call (as recorded in the ledger, including calls that failed after spending tokens); each of these calls is recorded with the round it was made for, so another round of the same project running at the same time is not counted. The cost prices each of those calls by its model, from the prices you set (see [The cost of a round](#the-cost-of-a-round)).
 
-A reviewer whose findings are each such a P3 or a finding the declaration check refuted counts as approving too (see [Sorting findings in the Code reviewers' verdict step](#sorting-findings-in-the-code-reviewers-verdict-step)). A refuted finding sets aside only its own reviewer's vote: another reviewer repeating its id with other words, or citing another file, still counts, and a quote drop never counts as approval. A refuted finding is not on the act list.
+A reviewer whose findings are each such a set-aside finding or one the declaration check refuted counts as approving too (see [Sorting findings in the Code reviewers' verdict step](#sorting-findings-in-the-code-reviewers-verdict-step)). A refuted finding sets aside only its own reviewer's vote: another reviewer repeating its id with other words, or citing another file, still counts, and a quote drop never counts as approval. A refuted finding is not on the act list.
 
 Since #4609, a split vote approves from the second reviewed head of a change. A reviewed head is a head on which an earlier judged round got at least one counted Code vote that is not `blocked`, so a second round on the same head does not count.
 
@@ -3714,13 +3717,17 @@ Backticks the check cannot read for sure can only keep a finding: it stays when 
 
 <a id="findings-about-an-unchanged-line"></a>
 
-**Findings about an unchanged line.** For a finding of any severity in a file the change does not touch, the check also looks in that one file, as it is in the reviewed checkout. A quote found there keeps the finding and marks it as about an unchanged line, also when the change holds one of the quoted names. A file that is missing, a link, under a linked folder or outside the checkout keeps nothing.
+**Findings about an unchanged line.** For a finding of any severity in a file the change does not touch, the check also looks in that one file, as it is in the reviewed checkout. A quote found there keeps the finding and marks it as about an unchanged line. A file that is missing, a link, under a linked folder or outside the checkout keeps nothing.
+
+A P3 is marked also when the change holds one of the quoted names. A P1 or P2 is not marked when one of its quotes shares a name with the change and does not stand whole in that file, because it may be about the change itself.
+
+For example, a P2 on an untouched `tests/CartTest.php` says that the new `Cart::applyDiscount()` has no test. It stays on the Developer's list whatever the model marks.
 
 A finding about an unchanged line of a file the change does touch gets no mark: the ordinary rules above judge it, so a small local P3 edit there is `act`.
 
 A marked finding always goes to the model, also when every reviewer reported it. The model is told to answer `act` only when the change makes that line wrong, and `defer` for an old defect the change does not affect or when it is unsure.
 
-For a marked finding the model's mark counts, a P1 or P2 included. A deferred one is a follow-up and does not block the change, a rejected one is set aside, and only an `act` keeps it on the list.
+For a marked finding the model's mark counts, a P1 or P2 included. A deferred one is a follow-up and does not block the change, and a rejected one is set aside. A P1 or P2 leaves the list only by an explicit `defer` or `reject`, so a missing mark keeps it there; a P3 stays only by an `act`.
 
 Fenced code blocks, quoted paths and file names, and quoted numbers are not checked. A line that starts with three backticks opens a fenced block only when no other backtick follows on that line, as in Markdown. So a line starting with an inline quote in three backticks (```` ```grepName``` is not defined ````) is read as a quote, and the lines after it are still checked.
 
@@ -3742,7 +3749,7 @@ The head's code is only read, never run, and a file or test that is really missi
 
 A finding that says more is kept too: one that quotes an error or a diagnostic, one that also says the name exists, one that calls it not implemented, or one that names a missing call ("Authorization bypass: `Thing::guard()` is missing, so any user may save"), because a declaration does not prove the method is called.
 
-A reviewer whose findings are all refuted (or P3 findings the verdict step set aside) counts as approving; a quote drop never counts that way.
+A reviewer whose findings are all refuted or set aside by the verdict step counts as approving (with a P1 or P2 set aside, only when its verdict has an approval proof); a quote drop never counts that way.
 
 The finding's symbol is never checked, because it is a place like the file and line. So a finding without a quote is never dropped, whatever its symbol, and goes on to the verdict step's sorting. A round whose every finding is dropped is recorded as judged without a model call. When the dropped findings are why such a round has no verdict, its published comment [names them](#reviewer-for-loop-mode).
 
