@@ -46,19 +46,28 @@ final readonly class WatchedHeads
     // Pending while the head's newest CI line says its CI had not finished; red while it says CI failed, or was cancelled with no newer run, which makes a head red too (docs/design/05-architecture/08-merge.md#waiting-for-ci). Null for any other line: a wait for the head's commit or a head that did not boot is no CI result. No line says that CI turned green, so a caller asks OwedReads too.
     public function newestCiOn(ListedHead $listed): ?NewestCi
     {
-        $newest = $this->newestCiLineOn($listed);
+        return $this->ciSaidIn($this->newestCiLineOn($listed));
+    }
 
-        if (!$newest instanceof RecordedEvent) {
-            return null;
+    // Only the lines after a request at the end, because that request goes out on green CI alone and no line says that a rerun turned CI green; one a verdict raised says nothing of CI. One read of both, because only their place in the ledger orders them.
+    public function newestCiSinceItWasReady(ListedHead $listed): ?NewestCi
+    {
+        $newest = null;
+
+        foreach ($this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), LedgerEventKind::OwnerAsked, ...self::CI_LINES) as $line) {
+            $fields = PayloadFields::of($line);
+            if (!$this->names($line, $listed->project, $listed->change) || $listed->head !== $fields->text('head')) {
+                continue;
+            }
+
+            $newest = match (true) {
+                LedgerEventKind::OwnerAsked !== $line->event->kind => $line,
+                !$fields->lacks('round') && $fields->lacks('need') => null,
+                default => $newest,
+            };
         }
 
-        $cause = PayloadFields::of($newest)->text('cause');
-
-        return match (true) {
-            LedgerEventKind::HeadPending === $newest->event->kind && HeadPendingCause::HeadNotFetched->value !== $cause => NewestCi::Pending,
-            LedgerEventKind::HeadRed === $newest->event->kind && (PayloadFields::of($newest)->lacks('cause') || RedCiCause::CiCancelled->value === $cause) => NewestCi::Red,
-            default => null,
-        };
+        return $this->ciSaidIn($newest);
     }
 
     // Null while the owner decided nothing here, because this reads one head alone; an approval of the same owner decision on another head counts only for the ask, in protectedAskStateAt().
@@ -217,6 +226,21 @@ final readonly class WatchedHeads
             ProtectedAskState::Approved => $answers->endApprovalOf($head, $own->standing()) ? ProtectedAskState::Open : $state,
             null => $answers->carriedTo($head),
             default => $state,
+        };
+    }
+
+    private function ciSaidIn(?RecordedEvent $newest): ?NewestCi
+    {
+        if (!$newest instanceof RecordedEvent) {
+            return null;
+        }
+
+        $cause = PayloadFields::of($newest)->text('cause');
+
+        return match (true) {
+            LedgerEventKind::HeadPending === $newest->event->kind && HeadPendingCause::HeadNotFetched->value !== $cause => NewestCi::Pending,
+            LedgerEventKind::HeadRed === $newest->event->kind && (PayloadFields::of($newest)->lacks('cause') || RedCiCause::CiCancelled->value === $cause) => NewestCi::Red,
+            default => null,
         };
     }
 

@@ -116,6 +116,9 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewProxyWait;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\HeadsBeforeTheOwner;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
+use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -135,6 +138,7 @@ use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\ReplacedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Infrastructure\StoredOwedReads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
@@ -742,6 +746,16 @@ final readonly class RoundFixture
     public function ledger(): Ledger
     {
         return $this->ledger;
+    }
+
+    // Over another ledger and another worker's locks when a test hands them in, because a test of two workers scripts their order there.
+    public function ownerPlaces(?Ledger $ledger = null, int $cap = 3, ?LockFactory $locks = null, PrioritizedTasks $tasks = new PrioritizedTasks()): OwnerPlaces
+    {
+        $heads = new WatchedHeads($this->ledger);
+        $later = new LaterRounds($this->transactions(), $this->unjudgedRounds(), $this->verdictsForTheLoop());
+        $before = new HeadsBeforeTheOwner(new ListedHeads($this->entities), $heads, new StoredOwedReads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), $this->transactions(), $later, $this->verdictsForTheLoop(), $this->ledger, ['alpha' => []]);
+
+        return new OwnerPlaces($ledger ?? $this->ledger, $locks ?? new LockFactory(new InMemoryStore()), $before, $tasks, $tasks, $cap);
     }
 
     // The owner_asked line of a protected head as OwnerAsks appends it, without a subject, so every test reads the one ledger format the publisher writes.

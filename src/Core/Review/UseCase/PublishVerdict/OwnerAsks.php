@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
+use Closure;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
@@ -14,6 +15,8 @@ use Intakt\Core\Review\Contract\AskAboutVerdict;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaceNotDecided;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHead;
@@ -35,6 +38,7 @@ use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Plugin\Forge\Contract\StatusPublication;
+use Throwable;
 
 // The requests about a whole head, once per head on the forge and in the ledger: one as soon as a verdict shows a need, else one at the end, for a head no question about its decisions covers and only when nothing but the owner's approval is missing, because such a head of a pull request handed to Intakt merges only with that approval: docs/design/05-architecture/08-merge.md
 final readonly class OwnerAsks
@@ -43,6 +47,7 @@ final readonly class OwnerAsks
     private const string BOT = 'Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
     private const string DEPENDENCY = 'Intakt approves this head; its dependency change waits for the owner.';
     private const string DEFERRED = 'Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
+    private const string QUEUED = 'Intakt approves this head; the owner is asked about it once fewer heads wait for an answer.';
     private const string OUTVOTED = 'Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.';
     private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
 
@@ -59,12 +64,14 @@ final readonly class OwnerAsks
         private ForgeWrites $forge,
         private VerdictsBehindRequests $behind,
         private ReviewRounds $rounds,
+        private OwnerPlaces $places,
     ) {
     }
 
-    // Only an approval, because a head sent back goes to its builder before anyone asks the owner, and only a handed-over head, because the loop asks the owner for its own.
+    // The place in the owner's queue last, because everything read before it can still say that the head is not ready. A head that needs none any longer leaves the queue; one with its request keeps its wait.
     /**
      * @throws ChangeNotFound
+     * @throws OwnerPlaceNotDecided
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws ForgeWriteFailed
@@ -73,33 +80,49 @@ final readonly class OwnerAsks
      */
     public function askFor(ReviewRound $round, LoopPublication $publication): ?OwnerAsk
     {
-        $verdict = $publication->verdict;
-        if (HeadStatus::Success !== $verdict->status || null === $verdict->comment || !$this->handed->isHandedToIntakt($round->project(), $round->change())) {
-            return null;
+        $listed = new ListedHead($round->project(), $round->change(), $publication->verdict->head->hash);
+        $ask = $this->askOnceReady($listed, $round, $publication);
+
+        if (OwnerAskStep::Asking === $ask?->step) {
+            return $this->places->take($listed) ? $ask : $this->queued($ask);
         }
 
-        $listed = new ListedHead($round->project(), $round->change(), $verdict->head->hash);
-        // Before the request at the end, because a decision asked at first is not asked again, also when no watcher pass read the head yet.
-        $this->early->askAbout($listed);
-        $changes = $this->protected->of($round->project(), $verdict->head->hash);
-        $cause = $this->causeOf($listed, $changes);
-        if (!$cause instanceof OutcomeCause) {
-            return null;
+        if (OwnerAskStep::Asked !== $ask?->step) {
+            $this->places->leave($listed);
         }
 
-        $step = $this->stepOf($round, $publication);
-        // Pending, never success, so Intakt's status cannot stand in for the owner's approval.
-        $pending = new PublishedVerdict($verdict->head, HeadStatus::Pending, $this->descriptionOf($step, $cause), $verdict->comment, $verdict->token, openFindings: $verdict->openFindings);
-        if (OwnerAskStep::Asking !== $step) {
-            return new OwnerAsk($changes, $cause, $step, $pending);
+        return $ask;
+    }
+
+    // The request's place goes back when the forge took no request, because the owner then has nothing to answer.
+    /**
+     * @param Closure(): bool $publish
+     *
+     * @throws OwnerPlaceNotDecided
+     */
+    public function whilePlaceIsHeld(ReviewRound $round, ?OwnerAsk $ask, Closure $publish): bool
+    {
+        if (OwnerAskStep::Asking !== $ask?->step) {
+            return $publish();
         }
 
-        // A request a verdict raised and no line records is this head's one request, so it is finished and recorded as what it is.
-        $request = $this->behind->requestAbout($listed);
-        $asks = null === $request->raisedBy ? $this->requestFor($listed, $changes, $cause) : $this->text->ofVerdict($request, $changes, $this->shownAt($listed));
+        $listed = new ListedHead($round->project(), $round->change(), $ask->verdict->head->hash);
 
-        // A request only while its head is current, because a push after the forge reads would leave the owner asked about a replaced head; the review comment it skips too is not missed, because the new head gets its own review.
-        return new OwnerAsk($changes, $cause, $step, $pending->asking($asks, $request->raisedBy)->onlyWhileCurrent(), $request->verdict);
+        try {
+            $published = $publish();
+        }
+        // Boundary: the place reserved for this request, because whatever stopped it, no other head may wait for a request nobody posted.
+        catch (Throwable $failure) {
+            $this->giveBackUnlessPosted($listed);
+
+            throw $failure;
+        }
+
+        if (!$published) {
+            $this->places->giveBack($listed);
+        }
+
+        return $published;
     }
 
     // As the verdict arrives, about the head it judged and no other, because a class belongs to that head alone. Under the change's publication lock, which the caller holds.
@@ -136,10 +159,7 @@ final readonly class OwnerAsks
     // For a head whose approval the forge shows without a request, also one the owner answered early, because an early approval can still be withdrawn and nothing else would then ask about the head or correct its status. Until a look ended the looks and not until the request's line, because a verdict's request is recorded without a word on the status an approval published before it.
     public function isStillOwedFor(ReviewRound $round): bool
     {
-        return HeadStatus::Pending === $round->publishedStatus()
-            && !$round->hasStaleVerdicts()
-            && $round->isLookedAtAgain()
-            && !$this->later->endTheWaitOf($round);
+        return $this->later->leaveAnotherLookAt($round);
     }
 
     // Whether the head's request stands although this later round ended unjudged, because such a round says nothing of the head unless one of its reviewers asked for changes. Not by the request's line alone, because it outlives the withdrawal of the review it asked about. Read under the change's publication lock, where the request is recorded too.
@@ -156,6 +176,69 @@ final readonly class OwnerAsks
         $result = $this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, $this->payloadOf($round, $ask)));
         if (!$result->succeeded()) {
             throw OwnerAskNotRecorded::of($ask->verdict->head->hash, (string) $result->failure);
+        }
+    }
+
+    // Only an approval, because a head sent back goes to its builder before anyone asks the owner, and only a handed-over head, because the loop asks the owner for its own.
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     * @throws ReviewTextHoldsSecret
+     * @throws OwnerAskNotRecorded
+     */
+    private function askOnceReady(ListedHead $listed, ReviewRound $round, LoopPublication $publication): ?OwnerAsk
+    {
+        $verdict = $publication->verdict;
+        if (HeadStatus::Success !== $verdict->status || null === $verdict->comment || !$this->handed->isHandedToIntakt($round->project(), $round->change())) {
+            return null;
+        }
+
+        // Before the request at the end, because a decision asked at first is not asked again, also when no watcher pass read the head yet.
+        $this->early->askAbout($listed);
+        $changes = $this->protected->of($round->project(), $verdict->head->hash);
+        $cause = $this->causeOf($listed, $changes);
+        if (!$cause instanceof OutcomeCause) {
+            return null;
+        }
+
+        $step = $this->stepOf($round, $publication);
+        // Pending, never success, so Intakt's status cannot stand in for the owner's approval.
+        $pending = new PublishedVerdict($verdict->head, HeadStatus::Pending, $this->descriptionOf($step, $cause), $verdict->comment, $verdict->token, openFindings: $verdict->openFindings);
+        if (OwnerAskStep::Asking !== $step) {
+            return new OwnerAsk($changes, $cause, $step, $pending);
+        }
+
+        // A request a verdict raised and no line records is this head's one request, so it is finished and recorded as what it is.
+        $request = $this->behind->requestAbout($listed);
+        $asks = null === $request->raisedBy ? $this->requestFor($listed, $changes, $cause) : $this->text->ofVerdict($request, $changes, $this->shownAt($listed));
+
+        // A request only while its head is current, because a push after the forge reads would leave the owner asked about a replaced head; the review comment it skips too is not missed, because the new head gets its own review.
+        return new OwnerAsk($changes, $cause, $step, $pending->asking($asks, $request->raisedBy)->onlyWhileCurrent(), $request->verdict);
+    }
+
+    private function queued(OwnerAsk $ask): OwnerAsk
+    {
+        $ready = $ask->verdict;
+
+        return new OwnerAsk($ask->changes, $ask->cause, OwnerAskStep::Queued, new PublishedVerdict($ready->head, HeadStatus::Pending, $this->descriptionOf(OwnerAskStep::Queued, $ask->cause), $ready->comment, $ready->token, openFindings: $ready->openFindings));
+    }
+
+    // Kept while the forge cannot say, because GitHub can store a request and lose its answer, and the owner then reads it; the head's own next try asks again and settles it.
+    /**
+     * @throws OwnerPlaceNotDecided
+     */
+    private function giveBackUnlessPosted(ListedHead $listed): void
+    {
+        try {
+            $posted = $this->behind->isPostedAbout($listed);
+        } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited) {
+            return;
+        }
+
+        if (!$posted) {
+            $this->places->giveBack($listed);
         }
     }
 
@@ -281,6 +364,7 @@ final readonly class OwnerAsks
         return match ($step) {
             // Withdrawn beside it only to complete the match, because its status is never written.
             OwnerAskStep::Deferred, OwnerAskStep::Withdrawn => self::DEFERRED,
+            OwnerAskStep::Queued => self::QUEUED,
             OwnerAskStep::Outvoted => self::OUTVOTED,
             OwnerAskStep::Answered => self::ANSWERED,
             OwnerAskStep::Asking, OwnerAskStep::Asked, OwnerAskStep::Questioned => match ($cause) {
