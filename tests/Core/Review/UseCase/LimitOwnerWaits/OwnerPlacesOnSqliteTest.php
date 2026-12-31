@@ -290,7 +290,7 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         $this->places()->take($this->head(4));
         $during = new AfterFirstReadOf($this->fixture->ledger(), LedgerEventKind::OwnerAsked, fn () => $this->request(4));
 
-        $taken = new OwnerPlaces($this->fixture->ledger(), $this->locks, $this->fixture->headsBeforeTheOwner($during), $this->tasks, $this->tasks, $this->cap)->take($this->head(5));
+        $taken = new OwnerPlaces($this->fixture->ledger(), $this->locks, $this->fixture->headsBeforeTheOwner($during), $this->fixture->pushesBeforeTheOwner(), $this->tasks, $this->tasks, $this->cap)->take($this->head(5));
 
         self::assertCount(1, iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::OwnerAsked)));
         self::assertFalse($taken);
@@ -305,7 +305,7 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
 
     private function places(?Ledger $ledger = null): OwnerPlaces
     {
-        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), $this->locks, $this->fixture->headsBeforeTheOwner(), $this->tasks, $this->tasks, $this->cap);
+        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), $this->locks, $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner(), $this->tasks, $this->tasks, $this->cap);
     }
 
     private function waitingForTheOwner(int $number): void

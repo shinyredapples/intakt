@@ -118,7 +118,11 @@ The request's own ledger line is written without that lock. The count therefore 
 
 A request the forge refused gives the place back. When the answer was lost, Intakt looks for the request on the pull request first, and keeps the place while the forge cannot say.
 
-The ledger tells it all: `owner_wait_queued`, `owner_place_taken`, `owner_place_returned` and `owner_wait_ended` ([Ledger](ledger.md)). Not built yet: held CI changes in the count, and builds that wait at the cap.
+The ledger tells it all: `owner_wait_queued`, `owner_place_taken`, `owner_place_returned` and `owner_wait_ended` ([Ledger](ledger.md)). Not built yet: held CI changes that wait in the queue themselves, and builds that wait at the cap.
+
+**Held pushes in the count** (issue #6321). `PushesBeforeTheOwner` adds the held CI changes that wait for the owner's [push approval](workflow-risk-scan.md#the-wait-of-a-held-push). It reads them from `Review/Contract/HeldPushWaits`, one per project and issue, without a forge read.
+
+A push of a project Intakt no longer watches does not count, and neither does one whose task is parked on a question. Every other outstanding one counts. A push is asked about without a place, so it can lift the number of waits above the cap; no merge request then goes out until enough places are free.
 
 A handed-over head without protected paths needs the owner when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97). A head whose dependency change waits for the owner or was not read needs the owner too (`dependency_change`).
 

@@ -10,6 +10,7 @@ use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCommentEdits;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskCloses;
@@ -53,6 +54,16 @@ final class ScriptedIssue
     // Answered after the comment is kept, because GitHub can store a comment and still answer 502.
     public ?int $answerToAStoredPost = null;
 
+    // Answered instead of keeping the comment, because GitHub can refuse a write while it still answers reads.
+    public ?int $postRefusal = null;
+
+    // From the first post on, because a request whose answer is lost and an issue nobody can read leave open whether the owner was asked.
+    public ?int $refusalAfterAPost = null;
+
+    // The comments, by node id, GitHub edited in the second of their posting, which only its GraphQL answer shows.
+    /** @var list<string> */
+    public array $editedUnseen = [];
+
     public string $state = 'open';
 
     /** @var list<array<mixed>> */
@@ -93,7 +104,7 @@ final class ScriptedIssue
 
     public function byPerson(string $body, string $login = 'owner'): void
     {
-        $this->comments[] = ['body' => $body, 'user' => ['login' => $login, 'type' => 'User'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => null];
+        $this->comments[] = ['node_id' => 'IC_'.count($this->comments), 'body' => $body, 'user' => ['login' => $login, 'type' => 'User'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => null];
     }
 
     // An App acting with the owner's own token keeps the owner's login and `User` type; only the App's id on the comment tells it apart.
@@ -129,6 +140,11 @@ final class ScriptedIssue
         [$calls, $tokens] = $this->calls();
 
         return new GitHubIssueComments($calls, $tokens, $this->repositories(), self::APP_ID);
+    }
+
+    public function edits(): GitHubCommentEdits
+    {
+        return new GitHubCommentEdits(...$this->calls());
     }
 
     public function closes(): GitHubTaskCloses
@@ -191,6 +207,15 @@ final class ScriptedIssue
 
         $body = $options['body'] ?? '';
         $payload = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
+        if (str_ends_with($url, '/graphql')) {
+            return $this->editsOf((array) ($payload['variables'] ?? []));
+        }
+
+        $this->refusal = $this->refusalAfterAPost;
+        if (null !== $this->postRefusal) {
+            return new MockResponse('{"message":"Refused"}', ['http_code' => $this->postRefusal]);
+        }
+
         // Stamped with the App's id, because GitHub stamps a comment posted with an installation token so.
         $stored = [...$payload, 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => ['id' => (int) self::APP_ID], ...$this->storedOtherwise];
         $this->comments[] = $stored;
@@ -199,6 +224,16 @@ final class ScriptedIssue
         }
 
         return new MockResponse(json_encode($stored, JSON_THROW_ON_ERROR), ['http_code' => 201]);
+    }
+
+    /**
+     * @param array<mixed> $variables
+     */
+    private function editsOf(array $variables): ResponseInterface
+    {
+        $nodes = array_map(fn (mixed $id): array => ['id' => $id, 'lastEditedAt' => in_array($id, $this->editedUnseen, true) ? self::MOMENT : null, 'includesCreatedEdit' => false], (array) ($variables['ids'] ?? []));
+
+        return new MockResponse(json_encode(['data' => ['nodes' => $nodes]], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
     /**

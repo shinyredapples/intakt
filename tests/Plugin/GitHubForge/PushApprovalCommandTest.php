@@ -4,8 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Closure;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\HeldPush;
+use Intakt\Core\Review\Contract\HeldPushNotRecorded;
+use Intakt\Core\Review\Contract\HeldPushWaits;
 use Intakt\Plugin\Forge\Contract\BinaryFiles;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -20,6 +27,7 @@ use Intakt\Plugin\GitHubForge\Domain\ContainedTrigger;
 use Intakt\Plugin\GitHubForge\Domain\HeldChange;
 use Intakt\Plugin\GitHubForge\Domain\HostedRunnerLabel;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
+use Intakt\Plugin\GitHubForge\Domain\OwnerSendBack;
 use Intakt\Plugin\GitHubForge\Domain\PushApproval;
 use Intakt\Plugin\GitHubForge\Domain\PushRequest;
 use Intakt\Plugin\GitHubForge\Domain\SecretReferences;
@@ -39,18 +47,24 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowRisk;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowScalar;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSequence;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCommentEdits;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\OwnerPushAnswer;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushApprovalCommand;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushApprovalInput;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushDecision;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushGate;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushOutcome;
+use Intakt\Tests\Core\Build\ReadBackLedger;
+use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Application;
@@ -64,6 +78,12 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(PushDecision::class)]
 #[CoversClass(PushOutcome::class)]
 #[CoversClass(PushApprovalInput::class)]
+#[CoversClass(OwnerPushAnswer::class)]
+#[UsesClass(OwnerSendBack::class)]
+#[UsesClass(GitHubCommentEdits::class)]
+#[UsesClass(HeldPush::class)]
+#[UsesClass(HeldPushWaits::class)]
+#[UsesClass(HeldPushNotRecorded::class)]
 #[UsesClass(TaskIssue::class)]
 #[UsesClass(MirrorChange::class)]
 #[UsesClass(BinaryFiles::class)]
@@ -110,6 +130,7 @@ final class PushApprovalCommandTest extends TestCase
     private TemporaryRepository $repository;
     private ScriptedIssue $issue;
     private LockFactory $locks;
+    private KindRefusingLedger $ledger;
 
     public function testACiChangeInsideTheEnvelopePushesWithoutAskingTheOwner(): void
     {
@@ -366,8 +387,232 @@ final class PushApprovalCommandTest extends TestCase
         self::assertSame([], $this->issue->requests);
     }
 
+    public function testARequestWaitsForTheOwnerOnceHoweverOftenThePushIsLookedAt(): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $this->execute();
+
+        self::assertSame(['push_approval_asked '.$head], $this->lines());
+        self::assertEquals([$this->held($head)], $this->waits()->standing());
+    }
+
+    public function testARequestTheLedgerDoesNotKnowIsRecordedWithoutASecondComment(): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $this->ledger = self::emptyLedger();
+
+        $this->execute();
+
+        self::assertCount(1, $this->issue->posted());
+        self::assertEquals([$this->held($head)], $this->waits()->standing());
+    }
+
+    public function testAChangeThatNeedsNoApprovalNeverWaits(): void
+    {
+        $this->repository->commitFile('bin/check', "#!/bin/sh\nexit 0\n");
+
+        $this->execute();
+
+        self::assertSame([], $this->lines());
+    }
+
+    public function testTheOwnersApproveEndsTheWait(): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $this->issue->byPerson('approve '.$head);
+        $this->execute();
+        $this->execute();
+
+        self::assertSame(['push_approval_asked '.$head, 'push_approval_ended '.$head], $this->lines());
+    }
+
+    public function testAnApproveTheOwnerDeletesMakesThePushWaitAgain(): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $this->issue->byPerson('approve '.$head);
+        $this->execute();
+        array_pop($this->issue->comments);
+
+        $this->execute();
+
+        self::assertEquals([$this->held($head)], $this->waits()->standing());
+    }
+
+    public function testASendBackOfTheOwnerEndsTheWaitAndAsksNoSecondTime(): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $this->issue->byPerson('changes '.$head.' use a hosted runner');
+        $sentBack = $this->execute();
+        // The request edited away, because a missing request is otherwise posted again.
+        $this->issue->comments[0]['updated_at'] = '2026-11-25T10:05:00Z';
+        $again = $this->execute();
+
+        self::assertSame([Command::FAILURE, Command::FAILURE], [$sentBack->getStatusCode(), $again->getStatusCode()]);
+        self::assertStringEndsWith(sprintf("push: held, the owner sent %s back on issue #7\n", $head), $sentBack->getDisplay());
+        self::assertStringEndsWith(sprintf("push: held, the owner sent %s back on issue #7\n", $head), $again->getDisplay());
+        self::assertCount(1, $this->issue->posted());
+        self::assertSame(['push_approval_asked '.$head, 'push_approval_ended '.$head], $this->lines());
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, string, int}>
+     */
+    public static function answersInOrder(): iterable
+    {
+        yield 'sent back, then approved' => [['changes', 'approve'], 'approved by the owner', 0];
+        yield 'approved, then sent back' => [['approve', 'changes'], 'the owner sent', 0];
+    }
+
+    /**
+     * @param list<string> $commands
+     */
+    #[DataProvider('answersInOrder')]
+    public function testTheNewestAnswerOfTheOwnerDecides(array $commands, string $said, int $waiting): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        foreach ($commands as $command) {
+            $this->issue->byPerson($command.' '.$head);
+        }
+
+        self::assertStringContainsString($said, $this->execute()->getDisplay());
+        self::assertCount($waiting, $this->waits()->standing());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ScriptedIssue, string): void}>
+     */
+    public static function wordsThatSendNothingBack(): iterable
+    {
+        yield 'of another account' => [static fn (ScriptedIssue $issue, string $head) => $issue->byPerson('changes '.$head, 'maintainer')];
+        yield 'of an App with the owner\'s token' => [static fn (ScriptedIssue $issue, string $head) => $issue->byOwnerThroughAnApp('changes '.$head, 999)];
+        yield 'edited' => [static fn (ScriptedIssue $issue, string $head) => $issue->editedByOwner('changes '.$head)];
+        yield 'edited in the second of the posting' => [static function (ScriptedIssue $issue, string $head): void {
+            $issue->byPerson('changes '.$head);
+            $issue->editedUnseen = ['IC_1'];
+        }];
+        yield 'about another commit' => [static fn (ScriptedIssue $issue) => $issue->byPerson('changes '.str_repeat('a', 40))];
+    }
+
+    /**
+     * @param Closure(ScriptedIssue, string): void $say
+     */
+    #[DataProvider('wordsThatSendNothingBack')]
+    public function testWordsThatAreNotTheOwnersSendBackLeaveThePushWaiting(Closure $say): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $say($this->issue, $head);
+
+        $tester = $this->execute();
+
+        self::assertStringEndsWith(sprintf("push: held, still waiting for the owner's approve %s on issue #7\n", $head), $tester->getDisplay());
+        self::assertEquals([$this->held($head)], $this->waits()->standing());
+    }
+
+    public function testARevisedHeldChangeWaitsInPlaceOfTheEarlierCommit(): void
+    {
+        $this->riskyHead();
+        $this->execute();
+        $revised = $this->repository->commitFile('deploy.sh', "#!/bin/sh\n");
+
+        $this->execute();
+
+        self::assertEquals([$this->held($revised)], $this->waits()->standing());
+    }
+
+    public function testARevisionThatNeedsNoApprovalEndsTheEarlierWait(): void
+    {
+        $this->riskyHead();
+        $this->execute();
+        $this->repository->removeFile('.github/workflows/deploy.yml');
+
+        $tester = $this->execute();
+
+        self::assertStringEndsWith("push: free (no risky CI change)\n", $tester->getDisplay());
+        self::assertSame([], $this->waits()->standing());
+    }
+
+    public function testARevisionThatGoesBackToBeSplitEndsTheEarlierWait(): void
+    {
+        $this->riskyHead();
+        $this->execute();
+        $this->repository->commitFile('data.txt', str_repeat("line\n", intdiv(PushRequest::MAX_CHARACTERS, 5)));
+
+        $tester = $this->execute();
+
+        self::assertStringStartsWith('push: held, the change cannot be shown in full and goes back to be split', $tester->getDisplay());
+        self::assertSame([], $this->waits()->standing());
+    }
+
+    public function testAnIssueThatCannotBeReadLeavesTheWaitStanding(): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $this->issue->refusal = 502;
+
+        self::assertSame(Command::INVALID, $this->execute()->getStatusCode());
+        self::assertEquals([$this->held($head)], $this->waits()->standing());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ScriptedIssue): void, int}>
+     */
+    public static function failedPosts(): iterable
+    {
+        yield 'refused' => [static function (ScriptedIssue $issue): void { $issue->postRefusal = 503; }, 0];
+        yield 'kept as another App\'s, which no approve would answer' => [static function (ScriptedIssue $issue): void { $issue->storedOtherwise = ['performed_via_github_app' => null]; }, 0];
+        yield 'stored while its answer was lost' => [static function (ScriptedIssue $issue): void { $issue->answerToAStoredPost = 502; }, 1];
+        yield 'refused by an issue that cannot be read afterwards' => [static function (ScriptedIssue $issue): void { [$issue->postRefusal, $issue->refusalAfterAPost] = [503, 502]; }, 1];
+    }
+
+    /**
+     * @param Closure(ScriptedIssue): void $fail
+     */
+    #[DataProvider('failedPosts')]
+    public function testAFailedRequestWaitsOnlyWhereTheOwnerMayHaveBeenAsked(Closure $fail, int $waiting): void
+    {
+        $this->riskyHead();
+        $fail($this->issue);
+
+        self::assertSame(Command::INVALID, $this->execute()->getStatusCode());
+        self::assertCount($waiting, $this->waits()->standing());
+    }
+
+    public function testAWaitThatCannotBeRecordedAsksNobodyAndHoldsThePush(): void
+    {
+        $head = $this->riskyHead();
+        $this->ledger->refused = LedgerEventKind::PushApprovalAsked;
+
+        $tester = $this->execute();
+
+        self::assertSame(Command::INVALID, $tester->getStatusCode());
+        self::assertSame(sprintf("push: held, nothing was decided: The wait for the push approval of %s could not be recorded: the ledger is down\n", $head), $tester->getDisplay());
+        self::assertSame([], $this->issue->posted());
+    }
+
+    // Held although the owner approved, because nobody looks at a pushed head's request again and its place would stay taken.
+    public function testAnApprovedPushStaysHeldUntilTheEndOfItsWaitIsRecorded(): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $this->issue->byPerson('approve '.$head);
+        $this->ledger->refused = LedgerEventKind::PushApprovalEnded;
+        $refused = $this->execute()->getStatusCode();
+        $this->ledger->refused = null;
+
+        self::assertSame([Command::INVALID, Command::SUCCESS], [$refused, $this->execute()->getStatusCode()]);
+        self::assertSame([], $this->waits()->standing());
+    }
+
     protected function setUp(): void
     {
+        $this->ledger = self::emptyLedger();
         $this->repository = new TemporaryRepository();
         $this->repository->commitFile('.github/workflows/checks.yml', $this->fixture('contained.yml'));
         $this->repository->commitFile('bin/check', "#!/bin/sh\n");
@@ -386,6 +631,34 @@ final class PushApprovalCommandTest extends TestCase
         return (string) file_get_contents(__DIR__.'/Fixtures/workflows/'.$name);
     }
 
+    private function riskyHead(): string
+    {
+        return $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+    }
+
+    private static function emptyLedger(): KindRefusingLedger
+    {
+        return new KindRefusingLedger(new ReadBackLedger(new InMemoryLedger()));
+    }
+
+    private function waits(): HeldPushWaits
+    {
+        return new HeldPushWaits($this->ledger);
+    }
+
+    private function held(string $commit): HeldPush
+    {
+        return new HeldPush(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER, $commit);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function lines(): array
+    {
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.PayloadFields::of($line)->text('head'), iterator_to_array($this->ledger->readInOrder(), false));
+    }
+
     private function execute(string $head = 'head'): CommandTester
     {
         $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
@@ -395,17 +668,19 @@ final class PushApprovalCommandTest extends TestCase
             new MirrorWorkflows(new MirrorCommits(new HardenedGit())),
             $scan,
             $this->issue->comments(),
-            new PushApproval(),
+            new OwnerPushAnswer(new PushApproval(), new OwnerSendBack(), $this->issue->edits(), 'owner'),
             new PushRequest(),
             new SecretScan(dirname(__DIR__, 3), 'gitleaks'),
+            $this->waits(),
             $this->locks,
-            'owner',
         );
         $application = new Application();
         $application->addCommand(new PushApprovalCommand($gate));
         $tester = new CommandTester($application->find('intakt:forge:push-approval'));
         $this->repository->checkout('main');
         $tester->execute(['repository' => $this->repository->path.'/.git', 'head' => $head, '--project' => ScriptedIssue::PROJECT, '--issue' => ScriptedIssue::NUMBER]);
+        // Back on the head's branch, because the next commit of a test is a revision of the change and not of main.
+        $this->repository->checkout('head');
 
         return $tester;
     }

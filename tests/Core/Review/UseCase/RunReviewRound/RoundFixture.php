@@ -38,6 +38,7 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\HeldPushWaits;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\Panel;
@@ -98,6 +99,7 @@ use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindingsHandler;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\HeadsBeforeTheOwner;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\PushesBeforeTheOwner;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
@@ -751,7 +753,13 @@ final readonly class RoundFixture
 
     public function ownerPlaces(): OwnerPlaces
     {
-        return new OwnerPlaces($this->ledger, new LockFactory(new InMemoryStore()), $this->headsBeforeTheOwner(), new PrioritizedTasks(), new PrioritizedTasks(), 3);
+        return new OwnerPlaces($this->ledger, new LockFactory(new InMemoryStore()), $this->headsBeforeTheOwner(), $this->pushesBeforeTheOwner(), new PrioritizedTasks(), new PrioritizedTasks(), 3);
+    }
+
+    // Of a second project too, because the cap counts the held pushes of the whole install.
+    public function pushesBeforeTheOwner(): PushesBeforeTheOwner
+    {
+        return new PushesBeforeTheOwner(new HeldPushWaits($this->ledger), new StoredParkedQuestions($this->entities->getConnection()), ['alpha' => [], 'beta' => []]);
     }
 
     // Of the project every round of the fixture belongs to, because a head of a project nobody watches never waits.

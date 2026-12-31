@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\UseCase\ApprovePush;
 
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Review\Contract\HeldPush;
+use Intakt\Core\Review\Contract\HeldPushNotRecorded;
+use Intakt\Core\Review\Contract\HeldPushWaits;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\GitHubForge\Contract\GitHubForgeServices;
 use Intakt\Plugin\GitHubForge\Domain\ChangeNotShown;
 use Intakt\Plugin\GitHubForge\Domain\CiScan;
@@ -15,18 +19,16 @@ use Intakt\Plugin\GitHubForge\Domain\CiScanResult;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\HeldChange;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
-use Intakt\Plugin\GitHubForge\Domain\PushApproval;
 use Intakt\Plugin\GitHubForge\Domain\PushRequest;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\Attribute\Lazy;
 use Symfony\Component\Lock\LockFactory;
 
-// A risky CI change stays local until the owner's account approves exactly its head, because the forge runs a pushed workflow before anyone looked.
+// A risky CI change stays local until the owner's account approves exactly its head, because the forge runs a pushed workflow before anyone looked. Its wait is recorded, because it takes one of the owner's few places: docs/design/05-architecture/08-merge.md
 final readonly class PushGate
 {
     public function __construct(
@@ -36,12 +38,11 @@ final readonly class PushGate
         // Built when first used, so a head that needs no approval is decided on an install without GitHub settings.
         #[Lazy]
         private GitHubIssueComments $comments,
-        private PushApproval $approval,
+        private OwnerPushAnswer $answer,
         private PushRequest $request,
         private SecretScan $secrets,
+        private HeldPushWaits $waits,
         private LockFactory $locks,
-        #[Autowire(env: 'GITHUB_OWNER_LOGIN')]
-        private string $owner,
     ) {
     }
 
@@ -52,17 +53,39 @@ final readonly class PushGate
      * @throws ForgeReadFailed
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
+     * @throws HeldPushNotRecorded
      */
     public function decide(string $repository, string $head, TaskIssue $issue): PushOutcome
     {
+        // Read first, so the wait of a commit another run asks about meanwhile is never ended by this older look.
+        $before = $this->waits->of($issue->project, $issue->number);
         // The head is resolved once and the scan reads that commit, so a branch moved meanwhile cannot slip another commit past the approval.
         $change = $this->changes->of($repository, $head);
         $scan = $this->scan->of($this->workflows->of($repository, $change->commit));
         if (!$scan->holdsThePush()) {
+            $this->endWaitOf($before);
+
             return new PushOutcome(PushDecision::Free, $change->commit, $scan);
         }
 
-        return new PushOutcome($this->whileAskingAlone($change, $scan, $issue), $change->commit, $scan);
+        try {
+            return new PushOutcome($this->whileAskingAlone($change, $scan, $issue), $change->commit, $scan);
+        } catch (ChangeNotShown $goesBack) {
+            $this->endWaitOf($before);
+
+            throw $goesBack;
+        }
+    }
+
+    // Whichever commit it names, because the change the owner was asked about is not the one the task now holds.
+    /**
+     * @throws HeldPushNotRecorded
+     */
+    private function endWaitOf(?HeldPush $before): void
+    {
+        if ($before instanceof HeldPush) {
+            $this->waits->end($before);
+        }
     }
 
     /**
@@ -70,6 +93,7 @@ final readonly class PushGate
      * @throws ForgeReadFailed
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
+     * @throws HeldPushNotRecorded
      */
     private function whileAskingAlone(HeldChange $change, CiScanResult $scan, TaskIssue $issue): PushDecision
     {
@@ -97,6 +121,7 @@ final readonly class PushGate
      * @throws ForgeReadFailed
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
+     * @throws HeldPushNotRecorded
      */
     private function askTheOwner(HeldChange $change, CiScanResult $scan, TaskIssue $issue): PushDecision
     {
@@ -104,15 +129,20 @@ final readonly class PushGate
         $request = $this->shownRequest($change, $scan);
         $comments = $this->comments->of($issue);
         $asked = $this->requestIndex($comments, $request);
-        if (null === $asked) {
-            $this->comments->post($issue, $request);
+        $answer = $this->answer->in($comments, $asked, $change->commit);
+        $held = new HeldPush($issue->project, $issue->number, $change->commit);
+        if ($answer instanceof OwnerDecisionKind) {
+            $this->waits->end($held);
 
-            return PushDecision::Asked;
+            return OwnerDecisionKind::Approval === $answer ? PushDecision::Approved : PushDecision::SentBack;
         }
 
-        // Only an approve after the request counts, because the owner approves the diff the issue shows, not a head they never saw.
-        if ($this->approval->isGivenIn(array_slice($comments, $asked + 1), $this->owner, $change->commit)) {
-            return PushDecision::Approved;
+        // Before the post, because a request whose record failed would wait for the owner without being counted.
+        $this->waits->begin($held);
+        if (null === $asked) {
+            $this->post($held, $issue, $request);
+
+            return PushDecision::Asked;
         }
 
         return PushDecision::StillAsked;
@@ -137,5 +167,38 @@ final readonly class PushGate
     private function requestIndex(array $comments, string $request): ?int
     {
         return array_find_key($comments, static fn (IssueComment $comment): bool => $comment->byThisApp && null === $comment->editedAt && $request === $comment->body);
+    }
+
+    /**
+     * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
+     * @throws HeldPushNotRecorded
+     */
+    private function post(HeldPush $held, TaskIssue $issue, string $request): void
+    {
+        try {
+            $this->comments->post($issue, $request);
+        } catch (ForgeWriteFailed|ForgeRateLimited $failure) {
+            $this->endUnlessPosted($held, $issue, $request);
+
+            throw $failure;
+        }
+    }
+
+    // Kept while the forge cannot say, because GitHub can store a request and lose its answer, and the owner then reads it; the next look at the push settles it.
+    /**
+     * @throws HeldPushNotRecorded
+     */
+    private function endUnlessPosted(HeldPush $held, TaskIssue $issue, string $request): void
+    {
+        try {
+            $posted = null !== $this->requestIndex($this->comments->of($issue), $request);
+        } catch (ForgeReadFailed|ForgeRateLimited) {
+            return;
+        }
+
+        if (!$posted) {
+            $this->waits->end($held);
+        }
     }
 }

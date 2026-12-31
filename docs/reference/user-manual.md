@@ -2715,6 +2715,8 @@ At most three pull requests, over all projects, wait for this approval at once. 
 
 An early question and a request a review raised are asked at any time. An early question never counts toward the three; a request a review raised counts once its head has green CI and approving reviews. To allow more or fewer, set `intakt.review.owner_wait_cap` in `config/services.yaml` (at least 1).
 
+A [risky CI change held for your approval](#holding-a-risky-ci-change-for-your-approval) takes one of the three places too, until you approve its push or send it back and Intakt looks at it again. It is asked about at any time, even when all three are taken.
+
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
 The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you. A withdrawal GitHub accepts only after that `error` replaces it with `failure`.
@@ -4813,6 +4815,7 @@ A risky CI change stays local until you approve its push. `php bin/console intak
 - `push: approved by the owner for <sha>`, exit 0: the issue holds your comment `approve <sha>` for exactly this commit, posted after Intakt's request for it, and the change can still be shown in full.
 - `push: held, the owner was asked on issue #<n> to approve <sha>`, exit 1: it posted one comment on the task's issue (`<n>`, in the GitHub repository of the project's `watch` section) that holds what the scan found, the complete diff from where the head left main to the head (every file; an image, a PNG, JPEG or GIF that is not executable, is named by its size at the base and at the head and by its two full blob ids on its `index` line instead of its bytes, which your approval of the full commit id pins), and the line to reply with.
 - `push: held, still waiting for the owner's approve <sha> on issue #<n>`, exit 1: that comment is already there, so nothing is posted again.
+- `push: held, the owner sent <sha> back on issue #<n>`, exit 1: your newest answer there is a comment `changes <full commit id>`, with a note after it if you like. You are not asked about that commit again; an `approve` you write later still counts.
 - `push: held, the change cannot be shown in full and goes back to be split: <reason>`, exit 1: nothing is posted when the comment would be longer than 65536 characters (GitHub's limit), when the diff is not UTF-8 text or holds a NUL byte even with its images named (for example a text file with a byte that is not UTF-8, or any other binary file, such as a script with a NUL byte, which you would otherwise approve unseen), or when the secret scan finds a credential in it. A change is never shown to you as a file list or cut.
 - `push: held, nothing was decided: <reason>`, exit 2: the head names no commit, the repository's `HEAD` names no branch, the head and main do not have exactly one merge base, GitHub could not be read or written, or another run is asking about the same head at that moment.
 

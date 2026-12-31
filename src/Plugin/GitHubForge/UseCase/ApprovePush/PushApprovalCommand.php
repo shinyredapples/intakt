@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\UseCase\ApprovePush;
 
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Review\Contract\HeldPushNotRecorded;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -36,7 +37,7 @@ final readonly class PushApprovalCommand
             $io->writeln($this->printable('push: held, the change cannot be shown in full and goes back to be split: '.$notShown->getMessage()));
 
             return Command::FAILURE;
-        } catch (CommitNotRead|RepositoryAttributesRefused|ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
+        } catch (CommitNotRead|RepositoryAttributesRefused|ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited|HeldPushNotRecorded $failure) {
             $io->writeln($this->printable('push: held, nothing was decided: '.$failure->getMessage()));
 
             return Command::INVALID;
@@ -68,6 +69,7 @@ final readonly class PushApprovalCommand
             PushDecision::Approved => sprintf('push: approved by the owner for %s', $outcome->commit),
             PushDecision::Asked => sprintf('push: held, the owner was asked on issue #%d to approve %s', $issue->number, $outcome->commit),
             PushDecision::StillAsked => sprintf('push: held, still waiting for the owner\'s approve %s on issue #%d', $outcome->commit, $issue->number),
+            PushDecision::SentBack => sprintf('push: held, the owner sent %s back on issue #%d', $outcome->commit, $issue->number),
         });
     }
 }

@@ -10,6 +10,7 @@ enum PushDecision: string
     case Approved = 'approved';
     case Asked = 'asked';
     case StillAsked = 'still asked';
+    case SentBack = 'sent back';
 
     public function letsItPush(): bool
     {

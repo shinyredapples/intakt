@@ -28,6 +28,7 @@ final readonly class OwnerPlaces
         private Ledger $ledger,
         private LockFactory $locks,
         private HeadsBeforeTheOwner $heads,
+        private PushesBeforeTheOwner $pushes,
         private IssueOfChange $issues,
         private WorkSource $work,
         #[Autowire(param: ReviewServices::OWNER_WAIT_CAP)]
@@ -138,12 +139,12 @@ final readonly class OwnerPlaces
         return false;
     }
 
-    // The places reserved for a request on its way and the heads the owner was asked about. The places first, because a request is recorded without the lock: one recorded between the two reads then counts its head twice until the next look, while the other order would miss that head and let one more than the cap wait.
+    // The places reserved for a request on its way, the heads the owner was asked about and the held pushes that wait for the push approval. The places first, because a request is recorded without the lock: one recorded between the two reads then counts its head twice until the next look, while the other order would miss that head and let one more than the cap wait.
     private function taken(OwnerWaitLines $lines): int
     {
         $reserved = count(array_filter($lines->holdingAPlace(), $this->heads->willStillAsk(...)));
 
-        return $reserved + $this->heads->countWaiting();
+        return $reserved + $this->heads->countWaiting() + $this->pushes->countWaiting();
     }
 
     /**
