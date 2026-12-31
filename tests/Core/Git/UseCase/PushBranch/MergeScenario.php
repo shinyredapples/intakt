@@ -91,7 +91,7 @@ final readonly class MergeScenario
         return $this->publishedSigned($branch, $path, $content);
     }
 
-    // For a commit made before its push, as a held change is.
+    // Apart from commitOn(), because a held change is a commit made before its push.
     public function push(string $branch, string $commit): void
     {
         $this->run(['push', '--quiet', $this->remote, $commit.':refs/heads/'.$branch], $this->work->path);

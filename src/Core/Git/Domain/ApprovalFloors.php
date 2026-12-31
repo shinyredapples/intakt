@@ -16,7 +16,7 @@ final readonly class ApprovalFloors
     private array $lists;
 
     /**
-     * @param array<string, list<string>> $entries by the floor's value
+     * @param array<string, list<string>> $entries
      *
      * @throws ProtectedPathRefused
      */

@@ -18,7 +18,7 @@ final readonly class ChangedPaths
     // No renames, so both sides of a move count, and no ignored submodule, because the repository's own settings must not hide one.
     private const array RAW_DIFF = ['diff-tree', '-r', '-z', '--raw', '--no-renames', '--ignore-submodules=none'];
 
-    // One record of "git ls-tree -r -z": mode, type and object, a tab, the path.
+    // One record of "git ls-tree -r -z", matched whole, because a record of another shape must leave the tree unread.
     private const string TREE_RECORD = '/\A([0-7]{6} (?:blob|commit) [0-9a-f]{40,64})\t(.+)\z/s';
 
     // Because merge-base exits with 1 and prints nothing when two commits share no history, which is no failure.
@@ -202,7 +202,7 @@ final readonly class ChangedPaths
 
     // Every file, symlink and submodule of the commit's tree with its mode and object. The whole tree, because a path given to git would be read as a pattern.
     /**
-     * @return array<string, string> by path
+     * @return array<string, string>
      *
      * @throws ChangeNotRead
      * @throws RepositoryAttributesRefused

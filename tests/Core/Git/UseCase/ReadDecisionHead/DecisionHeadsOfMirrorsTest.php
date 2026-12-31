@@ -125,7 +125,7 @@ final class DecisionHeadsOfMirrorsTest extends TestCase
 
         $protected = $this->read('alpha', $head, $this->main)?->protected;
 
-        self::assertSame(['bin/check'], [...$protected?->paths ?? []]);
+        self::assertSame(['bin/check'], [...$protected->paths ?? []]);
         self::assertEquals([new FloorHit(ApprovalFloor::ApprovalSystem, 'gates/rule'), new FloorHit(ApprovalFloor::Permissions, 'run/job')], $protected?->floor?->hits);
     }
 
@@ -136,7 +136,7 @@ final class DecisionHeadsOfMirrorsTest extends TestCase
 
         $protected = $this->read('alpha', $head, $this->main)?->protected;
 
-        self::assertSame([['gates/rule'], null], [[...$protected?->paths ?? []], $protected?->floor]);
+        self::assertSame([['gates/rule'], null], [[...$protected->paths ?? []], $protected?->floor]);
     }
 
     /**
@@ -313,7 +313,7 @@ final class DecisionHeadsOfMirrorsTest extends TestCase
         $content = $this->read('alpha', $this->repository->objectAt('refs/heads/feat/side'), $this->main);
         $this->repository->checkout('feat/side');
 
-        return $content?->protected->floor?->identity ?? self::fail('The head hits a floor.');
+        return $content?->protected->floor->identity ?? self::fail('The head hits a floor.');
     }
 
     /**

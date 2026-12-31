@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Git\Contract;
 
-// The two hard floors of docs/design/05-architecture/08-merge.md. Each value is also the key of its path list in the project file.
+// A closed set, because the design has exactly these two hard floors; each value is also the key of its path list in the project file.
 enum ApprovalFloor: string
 {
     case ApprovalSystem = 'approval_system';

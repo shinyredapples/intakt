@@ -22,6 +22,7 @@ final class ProtectedPathsConfiguration implements ConfigurationInterface
             ->append($this->floors());
         // A floor path is protected also without its own entry in the list, so no floor can be left out of what protects it. Checked here with the rule the check itself applies, so a malformed entry fails at boot instead of protecting nothing.
         $project->validate()->always(static function (array $project): array {
+            /** @var array{protected_paths: list<string>, approval_floors: array<string, list<string>>} $project */
             $entries = array_values(array_unique(array_merge($project['protected_paths'], ...array_values($project['approval_floors']))));
             new ProtectedPaths($entries);
 

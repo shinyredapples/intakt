@@ -172,7 +172,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private const string QUEUED = 'pending: Intakt approves this head; the owner is asked about it once fewer heads wait for an answer.';
     private const string ANSWERED = 'pending: Intakt approves this head; it needs the owner, who has already answered.';
     private const string BOT_WAITS = 'pending: Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
-    // The floor folders beside the one protected path most tests change, which is on no floor.
+    // bin/check on no floor, because most tests change that path and must stay as they were.
     private const array PROTECTED_PATHS = ['bin/check', 'gates', '.github'];
     private const array FLOORS = ['approval_system' => ['gates'], 'permissions' => ['.github']];
 

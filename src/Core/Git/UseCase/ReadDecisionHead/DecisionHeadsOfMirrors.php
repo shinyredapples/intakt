@@ -24,7 +24,7 @@ final readonly class DecisionHeadsOfMirrors implements DecisionHeads
 {
     /**
      * @param array<string, list<string>>                $protectedPaths
-     * @param array<string, array<string, list<string>>> $approvalFloors by project, then by the floor's value
+     * @param array<string, array<string, list<string>>> $approvalFloors
      */
     public function __construct(
         private ListProtectedChanges $changes,
