@@ -2749,13 +2749,18 @@ On a pull request handed to Intakt, one code reviewer's verdict can ask you by i
 - A head gets one such request, however many reviewers agree, and then none at the end. An early question about the same head stays beside it.
 - No review request is made for a head you already approved or sent back, one that already has a request, or one replaced meanwhile. An approval carried from an earlier head does not count, because a class never carries to a later head.
 - Each reviewer classes the whole change again on every head. A rework that keeps the protected change and is classed `neutral` asks nothing new.
-- When a reviewer was not shown the whole protected part, only `loosens` counts, so you are asked. An approval of a change shown cut is refused, and still asks when it says `loosens`.
-- Intakt's own failed reviews raise nothing otherwise. A dependency bot's pull request gets only the request at the end.
+- When a reviewer was not shown the whole protected part, a `neutral` or `tightens` class counts as none, so its verdict asks you.
+- An approval of a change shown cut is refused instead. That refusal asks you only when the class is `loosens`, and raises nothing for any other class or none.
+- Any other failed review that Intakt writes itself raises nothing. A dependency bot's pull request gets only the request at the end.
 - The request itself posts no commit status. Once a review round of the head is judged and approves it, the status is `pending` and waits for you. A status already published for that approval, such as "who has already answered", is corrected on the next watcher pass.
 - Each watcher pass posts a request a stored verdict calls for that no event records, for example after the forge refused it.
 - After an upgrade, a verdict stored without a class counts as having none. The first pass then asks once about each such open protected head, unless you already decided on it or have a request.
 
-Its `owner_asked` event holds the head, the round, the paths, the cause `protected_paths`, the `reviewer` and the `need` (`loosening_class` or `missing_class`).
+Its `owner_asked` event holds the head, the round, the paths, the cause `protected_paths`, the `reviewer` and the `need` (`loosening_class`, `missing_class` or `security_disagreement`).
+
+A security review that does not agree that the change keeps or tightens the rules raises such a request too, about the head it judged. No security review session runs yet, so no install sends one today.
+
+Its comment names no reviewer: it says that the security review does not agree, with that review's reason. Its event has the `need` `security_disagreement` and `reviewer` null, not the class and role of a code reviewer. No stored verdict holds it, so a watcher pass cannot post one that was lost.
 
 ## Job containers
 

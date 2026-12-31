@@ -83,9 +83,9 @@ A question from a rework of a sent-back pull request is stored with that pull re
 
 ## Approving
 
-When something needs you, the dashboard's "Waiting on you" column says what to do. You are asked once, about a version that passed review and CI and merges cleanly; a sent-back one returns once fixed.
+The dashboard's "Waiting on you" column says what needs you. You are asked once, about a version that passed review and CI and merges cleanly; a sent-back one returns once fixed.
 
-A decision only you can make, such as a new outside package or looser rules, is asked once it first shows up. Answer on the version it names or a newer one. Your answer, or taking an approval back, counts for newer versions while that part stays unchanged. Approvals:
+A decision only you can make, such as a new outside package, is asked when first shown. Answer on that version or newer. Your answer, or taking it back, counts for newer versions that keep that part. Looser rules a reviewer finds, or cannot rule out, are asked per version. Approvals:
 
 | What | How |
 |---|---|
@@ -94,7 +94,7 @@ A decision only you can make, such as a new outside package or looser rules, is 
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
 
-An approval names one exact version. After a new push, Intakt asks again, except about an unchanged part it already asked about (planned: after a merge you approved past a limit such as secrets, a fix hitting the same limits in those files asks nothing).
+An approval names one exact version. After a new push, Intakt asks again, except about an unchanged part already asked about, looser rules aside (planned: after a merge you approved past a limit such as secrets, a fix hitting the same limits in those files asks nothing).
 
 For a merge, a clean update from main that leaves the change identical keeps your approval; for a CI change before its push, every new commit (an update from main too) needs a new approval, and allowing the push never approves the merge.
 
