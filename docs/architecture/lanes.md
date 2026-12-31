@@ -137,6 +137,12 @@ On a row-locking database the hold writer does not wait for the admission lock. 
 
 The review lane reads no hold, so it goes on during a drain; only a deploy that found the install idle holds new rounds back, at every round start ([below](#a-deploy-closes-review-admission-at-its-final-idle-check)).
 
+### The owner's full queue in the fill
+
+Built in issues #6323 and #6335. `BuildHolds::waitsForTheOwner()` holds back one task and never the walk. Right before a claim, after the limit on heads in flight, it asks `OwnerCapOnBuilds::commitThatDefers()` about a fresh task ([Builds at the cap](handed-to-intakt.md#builds-at-the-cap)). A deferred task counts as `Claim::Lost`, so the project's next pick can take the slot, and it is asked about again at the next fill.
+
+It logs `A build that needs the owner waits while the owner's places are taken.` each time and sends [one notice](notifier.md#callers) for each commit that showed the need. A rework is never asked about.
+
 ### A deploy owns its drain
 
 Built in issues #4740 and #4741 (parts 1 and 2 of #4716, plan T69). `Budget\Infrastructure\DeployOwnership::whileOwned()` runs its work while it holds an exclusive, non-blocking `flock()` on `intakt-deploy.lock` in `%kernel.share_dir%/deploy` (`config/services.yaml`), a local directory every process of one install shares through `APP_SHARE_DIR`. It makes the directory only then, so a bad path reaches the caller, and never removes the file, since a new file would let two processes lock different files.

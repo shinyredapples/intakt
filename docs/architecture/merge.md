@@ -115,6 +115,8 @@ The fifth asks the owner once about a protected head handed to Intakt, when it n
 
 At most three heads wait for that approval at once; a further ready one is queued by priority, then age ([The owner's places](handed-to-intakt.md#the-owners-places), issue #6090). A held CI change that waits for its push approval takes one of the three places too (issue #6321). The landing step still refuses a protected head after the owner approved it (`LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`).
 
+While no place is free, the fresh build of a task known to need the owner waits too, without a slot ([Builds at the cap](handed-to-intakt.md#builds-at-the-cap), issues #6323 and #6335). The owner gets one notice for it, while a queued head waits in silence. Other tasks take the slot, and the rework of an open pull request is never held back.
+
 A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off`, an edit, an owner's send-back or a newer judgment in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
 
 A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, `keepMergedMain()` adds the main commit, and the step records `landing_merge_prepared` with the change, the head, the merged commit and the turn. Only then does the same job go on to `UseCase\Land\MergedHead`.

@@ -305,7 +305,7 @@ While a slot drains, the dashboard says "draining" on that slot; it usually take
 |---|---|
 | **Hold** | a pause with a reason, which lifts by itself when the reason is gone |
 | **Hand-over** | the task goes to the Maintainer, which decides what happens next; the second time, it splits the task or, when it cannot, passes it to you (planned) |
-| **Owner cap** | a finished pull request waits its turn while a few others, or risky CI changes, wait for you, so you're never flooded |
+| **Owner cap** | finished pull requests, and new builds known to need you, wait while a few others, or risky CI changes, wait for you |
 | **Review cap** (partly built) | at most a few pieces of finished work wait for a reviewer (or are being reviewed) before the Developers pause; work waiting for checks, sent back, merged or closed doesn't count |
 | **In-flight limit** | at most this many open pull requests per project, whatever they wait for, before new tasks of the project wait; the number of build slots by default, 0 for no limit |
 | **Parked** | a job that is waiting for something outside (CI, you) and has given its bench back |

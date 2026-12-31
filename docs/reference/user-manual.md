@@ -777,7 +777,14 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times or whose task could not be filed for an hour. Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is:
+
+- a task handed over to you;
+- a stalled blocker, or a filed advisory blocker ([The blocker label](#the-blocker-label));
+- a [catch-up review](#substitutes) that failed three times or whose task could not be filed for an hour;
+- a new build that needs you while [your three places are taken](#pull-requests-handed-to-intakt).
+
+Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -2722,7 +2729,9 @@ A [risky CI change held for your approval](#holding-a-risky-ci-change-for-your-a
 
 To give such a change up, close its issue: its place is free the next time a pull request asks for one, or a build that needs you checks for one. Taking the label off the open issue does not free it.
 
-While the three places are taken, a new build of a task that Intakt knows needs you waits, and you get one notice. Other tasks still start, and so does the rework of an open pull request.
+While the three places are taken, a new build of a task that Intakt knows needs you waits. You get one notice for each commit that showed the need, however long it waits. Other tasks still start, and the rework of an open pull request is not held back.
+
+The build starts once a place is left. Pull requests already in the queue get a freed place first.
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
@@ -3165,7 +3174,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers, given-up catch-up reviews and unfiled catch-up tasks are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only the kinds listed in [Notices on your phone](#notices-on-your-phone) are.
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 
