@@ -81,11 +81,23 @@ final class GitHubPublishedAnswersTest extends TestCase
         self::assertSame(self::HEAD, $this->github->publishedAnswers()->headAskedAbout(new ChangeId(self::PULL), 'protected_paths:one')?->hash);
     }
 
+    public function testAPostedRequestNamesTheVerdictThatRaisedItAndOneAtTheEndNamesNone(): void
+    {
+        $raisedBy = hash('sha256', 'a verdict');
+        $other = str_repeat('1', 40);
+        $this->github->forge()->publishVerdict('alpha', new ChangeId(self::PULL), $this->answer()->asking(new CommentBodies('A request.', 'Continued.'), $raisedBy));
+        $this->github->forge()->publishVerdict('alpha', new ChangeId(self::PULL), new PublishedVerdict(new CommitId($other), HeadStatus::Pending, 'Waiting for the owner.', null, new ReviewToken('request-at-the-end'), new CommentBodies('A request.')));
+        $answers = $this->github->publishedAnswers();
+
+        self::assertSame([$raisedBy, null, null], array_map(static fn (string $head): ?string => $answers->verdictAskedAbout(new ChangeId(self::PULL), new CommitId($head)), [self::HEAD, $other, str_repeat('2', 40)]));
+    }
+
     public function testWithoutAnAppNoQuestionWasAsked(): void
     {
         $answers = $this->github->publishedAnswers(new GitHubForges(app: new GitHubAppSetting('', new NullLogger())));
 
         self::assertNull($answers->headAskedAbout(new ChangeId(self::PULL), 'protected_paths:one'));
+        self::assertNull($answers->verdictAskedAbout(new ChangeId(self::PULL), new CommitId(self::HEAD)));
     }
 
     protected function setUp(): void

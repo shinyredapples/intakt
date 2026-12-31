@@ -9,6 +9,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\ProtectedAsk;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 
 // What the ledger lines of one pull request say of the decisions its heads show, of the questions asked about them and of the owner's answers. In append order, because a head's approval counts for a decision only from the head its first question named on.
 final readonly class DecisionLines
@@ -51,6 +53,20 @@ final readonly class DecisionLines
         $shown = $this->shownAt($head);
 
         return null === $shown ? null : array_values(array_filter($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':')));
+    }
+
+    public function involvesOwner(string $head): bool
+    {
+        $own = $this->answersOn($head);
+
+        return $own->standing() instanceof OwnerHeadDecision || $own->ask() instanceof ProtectedAsk;
+    }
+
+    public function mayAVerdictAskAt(string $head): bool
+    {
+        return array_any($this->shownAt($head) ?? [], static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::ProtectedPaths->value.':'))
+            && !$this->isByDependencyBot($head)
+            && !$this->involvesOwner($head);
     }
 
     public function isByDependencyBot(string $head): bool

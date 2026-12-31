@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\AnswerForm;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict;
@@ -18,6 +19,7 @@ use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use SensitiveParameter;
@@ -131,6 +133,40 @@ final class VerdictInTextTest extends TestCase
     public function testAFindingAReviewerMarksFixableByTheDeveloperIsRead(): void
     {
         self::assertSame(FixableBy::Developer, $this->reader()->verdictOf($this->fenced(self::PROPOSAL_ONLY))->findings[0]->fixable_by);
+    }
+
+    // An invalid class counts as loosening, which a refused answer would hide as a failed review.
+    #[TestWith(['["loosens"]'])]
+    #[TestWith(['{"class":"loosens"}'])]
+    #[TestWith(['true'])]
+    #[TestWith(['7'])]
+    #[TestWith(['"weakens"'])]
+    public function testAClassOrAReasonOfAnyInvalidKindIsReadAsNoneInBothAnswerForms(string $invalid): void
+    {
+        $answer = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[],"protected":'.$invalid.',"protected_reason":'.('"weakens"' === $invalid ? 'null' : $invalid);
+
+        $plain = $this->reader()->verdictOf($this->fenced($answer.'}'))->toVerdict();
+        $citing = $this->reader()->citingVerdictOf($this->fenced($answer.',"cited":[]}'))->withoutCitations()->toVerdict();
+
+        self::assertSame([null, null, null, null], [$plain->protected, $plain->protected_reason, $citing->protected, $citing->protected_reason]);
+    }
+
+    public function testAnInvalidClassExcusesNoOtherInvalidField(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        $this->reader()->verdictOf($this->fenced('{"verdict":"approve","findings":[],"resolved":[1],"follow_ups":[],"protected":["loosens"],"protected_reason":null}'));
+    }
+
+    public function testAValidClassIsReadWithItsReasonInBothAnswerForms(): void
+    {
+        $answer = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[],"protected":"loosens","protected_reason":"It drops a check."';
+
+        $plain = $this->reader()->verdictOf($this->fenced($answer.'}'))->toVerdict();
+        $citing = $this->reader()->citingVerdictOf($this->fenced($answer.',"cited":[]}'))->withoutCitations()->toVerdict();
+
+        self::assertSame([ProtectedClass::Loosens, 'It drops a check.'], [$plain->protected, $plain->protected_reason]);
+        self::assertSame([ProtectedClass::Loosens, 'It drops a check.'], [$citing->protected, $citing->protected_reason]);
     }
 
     private function read(string $json): Verdict

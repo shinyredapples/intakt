@@ -169,7 +169,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         };
     }
 
-    // A request at the end proves that this head was reviewed; a question about a decision it shows, or a decision without an ask, counts only once a review of this head was published, because both may cover a replacement head while only the head before it has a review.
+    // A request proves that a reviewer judged this head, the whole round for one at the end and at least one reviewer for one a verdict raised, and either waits for the owner; a question about a decision it shows, or a decision without an ask, counts only once a review of this head was published, because both may cover a replacement head while only the head before it has a review.
     private function ownerStateOn(string $project, string $change, string $head): ?ProtectedAskState
     {
         $state = $this->heads->protectedAskStateAt($project, $change, $head);

@@ -110,4 +110,10 @@ final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrite
     {
         return $this->posted[$decision] ?? null;
     }
+
+    // None, because these tests post questions about decisions alone.
+    public function verdictAskedAbout(ChangeId $change, CommitId $head): ?string
+    {
+        return null;
+    }
 }

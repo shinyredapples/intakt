@@ -19,7 +19,7 @@ final readonly class VerdictDocument
     public static function fromTheDesign(): self
     {
         return new self(
-            ['verdict' => 'changes', 'resolved' => ['F1', 'F2'], 'follow_ups' => ['...']],
+            ['verdict' => 'changes', 'resolved' => ['F1', 'F2'], 'follow_ups' => ['...'], 'protected' => null, 'protected_reason' => null],
             [
                 'id' => 'F3', 'severity' => 'P1', 'file' => '...', 'line' => 12, 'symbol' => '...',
                 'text' => '...', 'fixable_by' => 'developer', 'repeat' => false, 'requirement' => '...',

@@ -350,6 +350,29 @@ final class WatchedHeadsTest extends TestCase
     }
 
     /**
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $lines
+     */
+    #[DataProvider('headsAVerdictMayAskAbout')]
+    public function testAVerdictMayAskOnlyAboutAReadProtectedHeadTheOwnerIsNotInvolvedIn(array $lines, bool $may): void
+    {
+        self::assertSame($may, $this->after($lines)->mayAVerdictAskAt(new ListedHead('widget', self::FIX, 'a')));
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, mixed>}>, bool}>
+     */
+    public static function headsAVerdictMayAskAbout(): iterable
+    {
+        yield 'its protected diff has a question' => [[self::shows('a', 'protected_paths:one'), [LedgerEventKind::OwnerAsked, ['decision' => 'protected_paths:one']]], true];
+        yield 'an earlier head was approved' => [[self::shows('b', 'protected_paths:one'), [LedgerEventKind::OwnerAsked, ['head' => 'b', 'decision' => 'protected_paths:one']], self::approved('b', '10:00:00'), self::shows('a', 'protected_paths:one')], true];
+        yield 'never read' => [[], false];
+        yield 'only a dependency change' => [[self::shows('a', 'dependency_change:two')], false];
+        yield 'a dependency bot\'s' => [[[LedgerEventKind::OwnerDecisionsShown, ['decisions' => [['decision' => 'protected_paths:one']], 'author' => 'dependency_bot']]], false];
+        yield 'a request about the head' => [[self::shows('a', 'protected_paths:one'), [LedgerEventKind::OwnerAsked, ['round' => 'r']]], false];
+        yield 'approved itself' => [[self::shows('a', 'protected_paths:one'), self::approved('a', '10:00:00')], false];
+    }
+
+    /**
      * @return array{LedgerEventKind, array<string, mixed>}
      */
     private static function shows(string $head, string ...$decisions): array

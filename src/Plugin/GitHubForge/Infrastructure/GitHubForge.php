@@ -165,10 +165,9 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     private function publishAsTheApp(ChangeId $change, PublishedVerdict $verdict): bool
     {
         $comments = [...$verdict->comments()];
-        // The asks scanned as GitHub shows them, without tags and entities, because a file name in an ask is written with entities inside <code>, and an entity in the middle of a key or a tag right after it hides the key from the scan's rules.
-        $rendered = array_map(static fn (string $ask): string => html_entity_decode(strip_tags($ask), ENT_QUOTES | ENT_HTML5, 'UTF-8'), [...$verdict->ownerAsks]);
+        $asks = array_map($this->scannedFormsOf(...), [...$verdict->ownerAsks]);
         $openFindings = array_filter([$verdict->openFindings], is_string(...));
-        if (array_any([...$comments, ...$rendered, ...$openFindings], $this->secrets->findsSecretIn(...))) {
+        if (array_any([...$comments, ...$asks, ...$openFindings], $this->secrets->findsSecretIn(...))) {
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
@@ -180,6 +179,12 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
 
         // Held from the read of the comments, the statuses and the pull request to the last post, because those reads decide whether anything is posted.
         return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $verdict, $marked));
+    }
+
+    // An ask as it is written and as GitHub shows its file names, because a reason in a code span is shown as written, while a file name is written with entities inside <code>, and an entity in the middle of a key or a tag right after it hides the key from the scan's rules. Only the <code> tags are taken out, because strip_tags() would also drop a key a reason puts in angle brackets, and everything after a lone "<".
+    private function scannedFormsOf(string $ask): string
+    {
+        return $ask."\n".html_entity_decode(str_replace(['<code>', '</code>'], '', $ask), ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
 
     // The comments and the statuses are read before the pull request's state, so the state is the last read before the first post, and a merge during the slower read of the comments still stops the verdict.

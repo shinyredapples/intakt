@@ -289,6 +289,44 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         self::assertSame([], $this->posts);
     }
 
+    // In a code span, which GitHub shows as written, so neither the brackets nor an entity are markup there.
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function secretsInACodeSpan(): iterable
+    {
+        $token = 'shpat_'.str_repeat('a1b2c3d4', 4);
+
+        yield 'in angle brackets' => ['` It prints <'.$token.'> now. `'];
+        yield 'after a lone angle bracket' => ['` It prints a<b and '.$token.' now. `'];
+        yield 'right after an entity written out' => ['` It prints &#97;npm_'.str_repeat('a1B2c3D4e', 4).' now. `'];
+    }
+
+    #[DataProvider('secretsInACodeSpan')]
+    public function testASecretInACodeSpanOfAnOwnerAskPostsNothing(string $quoted): void
+    {
+        $forge = $this->forgeWithoutComments();
+        $verdict = new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'The verdict.', new ReviewToken(self::TOKEN), new CommentBodies("Their reason, quoted:\n> ".$quoted));
+
+        try {
+            $forge->publishVerdict('widgets', new ChangeId(self::PULL), $verdict);
+            self::fail('An ask that shows a secret must not be posted.');
+        } catch (ReviewTextHoldsSecret) {
+        }
+
+        self::assertSame([], $this->posts);
+    }
+
+    public function testAReferenceInACodeSpanOfAnOwnerAskIsPostedAsWritten(): void
+    {
+        $ask = "Their reason, quoted:\n> ``` See `x` and ``y``, @someone, https://example.invalid/x and symfony/ai#12. ```";
+        $verdict = new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'The verdict.', new ReviewToken(self::TOKEN), new CommentBodies($ask));
+
+        self::assertTrue($this->forgeWithoutComments()->publishVerdict('widgets', new ChangeId(self::PULL), $verdict));
+
+        self::assertSame($ask."\n\n".$this->askMarker(1), $this->bodies[1]);
+    }
+
     #[TestWith(['approve '])]
     #[TestWith(['changes '])]
     public function testAVerdictCommentThatIsAnOwnersDecisionPostsNoCommentAndNoStatus(string $command): void

@@ -589,8 +589,9 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     private function recovery(string $mode, ClockInterface $clock, MessageBusInterface $commands): RecoverVerdictPublication
     {
         $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($this->fixture->ledger()));
+        $asks = $this->ownerAsks();
 
-        return new RecoverVerdictPublication($published, $this->fixture->transactions(), $this->fixture->unjudgedRounds(), $this->ownerAsks(), $clock, $commands);
+        return new RecoverVerdictPublication($published, $this->fixture->transactions(), $this->fixture->unjudgedRounds(), $asks, $clock, $commands, ReadinessWorld::owedRequests($this->fixture, $asks));
     }
 
     private function listedAt(string $head): OpenChange
