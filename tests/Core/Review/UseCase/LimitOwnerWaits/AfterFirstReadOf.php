@@ -76,7 +76,7 @@ final class AfterFirstReadOf implements Ledger
     #[Override]
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
-        return $this->inner->readOfKinds(...$kinds);
+        return $this->afterwards($this->inner->readOfKinds(...$kinds), ...$kinds);
     }
 
     #[Override]

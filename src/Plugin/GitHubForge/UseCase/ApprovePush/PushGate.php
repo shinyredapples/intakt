@@ -57,40 +57,40 @@ final readonly class PushGate
      */
     public function decide(string $repository, string $head, TaskIssue $issue): PushOutcome
     {
-        // Read first, so the wait of a commit another run asks about meanwhile is never ended by this older look.
+        // Read before the head is resolved, because a wait another run changes after this look shows that this run's commit may be the older one.
         $before = $this->waits->of($issue->project, $issue->number);
         // The head is resolved once and the scan reads that commit, so a branch moved meanwhile cannot slip another commit past the approval.
         $change = $this->changes->of($repository, $head);
         $scan = $this->scan->of($this->workflows->of($repository, $change->commit));
-        if (!$scan->holdsThePush()) {
-            $this->endWaitOf($before);
 
-            return new PushOutcome(PushDecision::Free, $change->commit, $scan);
+        // One lock per issue and not per commit, because the issue has one wait, which every commit of its change replaces. Not waited for, because the busy run's caller tries again and then finds what the other one decided.
+        $lock = $this->locks->createLock($this->lockKey($issue));
+        if (!$lock->acquire()) {
+            throw new ForgeWriteFailed('Another run is deciding about a push of this issue.');
         }
 
         try {
-            $decision = $this->whileAskingAlone($change, $scan, $issue);
-        } catch (ChangeNotShown $goesBack) {
-            $this->endWaitOf($before);
+            $this->refuseUnlessStillWaiting($before, $issue);
 
-            throw $goesBack;
+            return new PushOutcome($this->decisionOn($change, $scan, $issue), $change->commit, $scan);
+        } finally {
+            $lock->release();
         }
-
-        if (!$decision->leavesItWaiting()) {
-            $this->endWaitOf($before);
-        }
-
-        return new PushOutcome($decision, $change->commit, $scan);
     }
 
-    // Whichever commit it names, because the change the owner was asked about is not the one the task now holds.
-    /**
-     * @throws HeldPushNotRecorded
-     */
-    private function endWaitOf(?HeldPush $before): void
+    // The project name is length-prefixed, because a project name may hold the dots that separate the other parts.
+    private function lockKey(TaskIssue $issue): string
     {
-        if ($before instanceof HeldPush) {
-            $this->waits->end($before);
+        return sprintf('%s%d:%s.%d', GitHubForgeServices::PUSH_REQUEST_LOCK_PREFIX, strlen($issue->project), $issue->project, $issue->number);
+    }
+
+    /**
+     * @throws ForgeWriteFailed
+     */
+    private function refuseUnlessStillWaiting(?HeldPush $before, TaskIssue $issue): void
+    {
+        if ($before?->commit !== $this->waits->of($issue->project, $issue->number)?->commit) {
+            throw new ForgeWriteFailed('Another run decided about a push of this issue in the meantime.');
         }
     }
 
@@ -101,25 +101,21 @@ final readonly class PushGate
      * @throws ForgeRateLimited
      * @throws HeldPushNotRecorded
      */
-    private function whileAskingAlone(HeldChange $change, CiScanResult $scan, TaskIssue $issue): PushDecision
+    private function decisionOn(HeldChange $change, CiScanResult $scan, TaskIssue $issue): PushDecision
     {
-        // Not waited for, because the busy run's caller tries again and then finds the request the other one posted.
-        $lock = $this->locks->createLock($this->lockKey($issue, $change->commit));
-        if (!$lock->acquire()) {
-            throw new ForgeWriteFailed('Another run is asking the owner about this head.');
-        }
-
         try {
-            return $this->askTheOwner($change, $scan, $issue);
-        } finally {
-            $lock->release();
-        }
-    }
+            $decision = $scan->holdsThePush() ? $this->askTheOwner($change, $scan, $issue) : PushDecision::Free;
+        } catch (ChangeNotShown $goesBack) {
+            $this->endTheWaitOf($issue);
 
-    // The project name is length-prefixed, because a project name may hold the dots that separate the other parts.
-    private function lockKey(TaskIssue $issue, string $commit): string
-    {
-        return sprintf('%s%d:%s.%d.%s', GitHubForgeServices::PUSH_REQUEST_LOCK_PREFIX, strlen($issue->project), $issue->project, $issue->number, $commit);
+            throw $goesBack;
+        }
+
+        if (!$decision->leavesItWaiting()) {
+            $this->endTheWaitOf($issue);
+        }
+
+        return $decision;
     }
 
     /**
@@ -136,14 +132,12 @@ final readonly class PushGate
         $comments = $this->comments->of($issue);
         $asked = $this->requestIndex($comments, $request);
         $answer = $this->answer->in($comments, $asked, $change->commit);
-        $held = new HeldPush($issue->project, $issue->number, $change->commit);
         if ($answer instanceof OwnerDecisionKind) {
-            $this->waits->end($held);
-
             return OwnerDecisionKind::Approval === $answer ? PushDecision::Approved : PushDecision::SentBack;
         }
 
         // Before the post, because a request whose record failed would wait for the owner without being counted.
+        $held = new HeldPush($issue->project, $issue->number, $change->commit);
         $this->waits->begin($held);
         if (null === $asked) {
             $this->post($held, $issue, $request);
@@ -205,6 +199,18 @@ final readonly class PushGate
 
         if (!$posted) {
             $this->waits->end($held);
+        }
+    }
+
+    // Whichever commit it names, because the change the owner was asked about is not the one the task now holds.
+    /**
+     * @throws HeldPushNotRecorded
+     */
+    private function endTheWaitOf(TaskIssue $issue): void
+    {
+        $standing = $this->waits->of($issue->project, $issue->number);
+        if ($standing instanceof HeldPush) {
+            $this->waits->end($standing);
         }
     }
 }

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 use Closure;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -62,6 +63,7 @@ use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushOutcome;
 use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\UseCase\LimitOwnerWaits\AfterFirstReadOf;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -376,15 +378,49 @@ final class PushApprovalCommandTest extends TestCase
 
     public function testASecondRunWhileOneAsksTheOwnerHoldsThePushAndPostsNothing(): void
     {
-        $head = $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
-        $busy = $this->locks->createLock(GitHubForgeServices::PUSH_REQUEST_LOCK_PREFIX.'6:widget.7.'.$head);
+        $this->riskyHead();
+        $busy = $this->locks->createLock(GitHubForgeServices::PUSH_REQUEST_LOCK_PREFIX.'6:widget.7');
         $busy->acquire();
 
         $tester = $this->execute();
 
         self::assertSame(Command::INVALID, $tester->getStatusCode());
-        self::assertSame("push: held, nothing was decided: Another run is asking the owner about this head.\n", $tester->getDisplay());
+        self::assertSame("push: held, nothing was decided: Another run is deciding about a push of this issue.\n", $tester->getDisplay());
         self::assertSame([], $this->issue->requests);
+    }
+
+    // The newer run forced between the older one's first look at the wait and its lock, because only that order lets the older one replace a wait it never saw.
+    public function testAnOlderRunThatComesLateLeavesTheNewerRequestWaiting(): void
+    {
+        $older = $this->riskyHead();
+        $newer = $this->repository->commitFile('deploy.sh', "#!/bin/sh\n");
+        $paused = new AfterFirstReadOf($this->ledger, LedgerEventKind::PushApprovalAsked, function () use ($newer): void {
+            $this->execute($newer);
+            $this->repository->checkout('main');
+            // Refused from here on, because a failed request of the older run is what would end the newer wait.
+            $this->issue->postRefusal = 503;
+        });
+
+        $late = $this->execute($older, $paused);
+
+        self::assertSame("push: held, nothing was decided: Another run decided about a push of this issue in the meantime.\n", $late->getDisplay());
+        self::assertSame(['push_approval_asked '.$newer], $this->lines());
+        self::assertCount(1, $this->issue->posted());
+    }
+
+    // The newer run forced into the older one's read of the issue, because the older one records its own wait only after that read.
+    public function testANewerRunDecidesOnlyAfterTheOlderOneAndThenTakesOverItsWait(): void
+    {
+        $older = $this->riskyHead();
+        $newer = $this->repository->commitFile('deploy.sh', "#!/bin/sh\n");
+        $during = 'not tried';
+        $this->issue->whileCommentsAreRead = function () use ($newer, &$during): void { $during = $this->execute($newer)->getDisplay(); };
+
+        $this->execute($older);
+        $this->execute($newer);
+
+        self::assertSame("push: held, nothing was decided: Another run is deciding about a push of this issue.\n", $during);
+        self::assertEquals([$this->held($newer)], $this->waits()->standing());
     }
 
     public function testARequestWaitsForTheOwnerOnceHoweverOftenThePushIsLookedAt(): void
@@ -513,6 +549,32 @@ final class PushApprovalCommandTest extends TestCase
 
         self::assertStringEndsWith(sprintf("push: held, still waiting for the owner's approve %s on issue #7\n", $head), $tester->getDisplay());
         self::assertEquals([$this->held($head)], $this->waits()->standing());
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, string}>
+     */
+    public static function answersBeforeAnEditedApprove(): iterable
+    {
+        yield 'none' => [[], 'still waiting for the owner\'s approve'];
+        yield 'a send-back' => [['changes'], 'the owner sent'];
+        yield 'an approve nobody edited' => [['approve'], 'approved by the owner'];
+    }
+
+    /**
+     * @param list<string> $before
+     */
+    #[DataProvider('answersBeforeAnEditedApprove')]
+    public function testAnApproveEditedInTheSecondOfItsPostingChangesNoAnswer(array $before, string $said): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        foreach ([...$before, 'approve'] as $command) {
+            $this->issue->byPerson($command.' '.$head);
+        }
+        $this->issue->editedUnseen = ['IC_'.(count($this->issue->comments) - 1)];
+
+        self::assertStringContainsString($said, $this->execute()->getDisplay());
     }
 
     public function testARevisedHeldChangeWaitsInPlaceOfTheEarlierCommit(): void
@@ -682,7 +744,7 @@ final class PushApprovalCommandTest extends TestCase
         return new HeldPushWaits($this->ledger);
     }
 
-    private function execute(string $head = 'head'): CommandTester
+    private function execute(string $head = 'head', ?Ledger $ledger = null): CommandTester
     {
         $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
         $scan = new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
@@ -694,7 +756,7 @@ final class PushApprovalCommandTest extends TestCase
             new OwnerPushAnswer(new PushApproval(), new OwnerSendBack(), $this->issue->edits(), 'owner'),
             new PushRequest(),
             new SecretScan(dirname(__DIR__, 3), 'gitleaks'),
-            $this->waits(),
+            new HeldPushWaits($ledger ?? $this->ledger),
             $this->locks,
         );
         $application = new Application();

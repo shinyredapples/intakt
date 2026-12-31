@@ -28,7 +28,7 @@ final readonly class OwnerPushAnswer
     ) {
     }
 
-    // Only an approve after the request at that place counts, because the owner approves the diff the issue shows, not a head they never saw. A send-back counts wherever it stands, because it can only hold the push.
+    // Only an approve after the request at that place counts, because the owner approves the diff the issue shows, not a head they never saw. A send-back counts wherever it stands, because it can only hold the push. The edits of both are read, because an account with write access can turn any comment of the owner into either within the second of its posting.
     /**
      * @param list<IssueComment> $comments
      *
@@ -37,13 +37,24 @@ final readonly class OwnerPushAnswer
      */
     public function in(array $comments, ?int $asked, string $commit): ?OwnerDecisionKind
     {
-        $approved = array_key_last(array_filter($comments, fn (IssueComment $comment): bool => $this->approval->isGivenIn([$comment], $this->owner, $commit))) ?? -1;
-        $sentBack = array_key_last($this->edits->neverEditedOf(array_filter($comments, fn (IssueComment $comment): bool => null !== $this->sendBack->noteIn($comment, $this->owner, $commit)))) ?? -1;
+        $answers = $this->edits->neverEditedOf(array_filter($comments, fn (IssueComment $comment): bool => $this->approves($comment, $commit) || $this->sendsBack($comment, $commit)));
+        $approved = array_key_last(array_filter($answers, fn (IssueComment $comment): bool => $this->approves($comment, $commit))) ?? -1;
+        $sentBack = array_key_last(array_filter($answers, fn (IssueComment $comment): bool => $this->sendsBack($comment, $commit))) ?? -1;
 
         return match (true) {
             $sentBack > $approved => OwnerDecisionKind::Changes,
             null !== $asked && $approved > $asked => OwnerDecisionKind::Approval,
             default => null,
         };
+    }
+
+    private function approves(IssueComment $comment, string $commit): bool
+    {
+        return $this->approval->isGivenIn([$comment], $this->owner, $commit);
+    }
+
+    private function sendsBack(IssueComment $comment, string $commit): bool
+    {
+        return null !== $this->sendBack->noteIn($comment, $this->owner, $commit);
     }
 }
