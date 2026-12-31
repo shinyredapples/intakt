@@ -2435,7 +2435,7 @@ Only removing that question (a later run of the issue whose build job passes) or
 
 A protected head waits on you until your decision on it is read: the watcher pass that reads your approval moves the label and the card on, on the same version, to `status:in-review` and Done, and a send-back moves the card to In review. A newer version listed ends the wait too.
 
-Until Intakt asks, because CI, a running review or a conflict with main still holds the protected head, the label stays `status:in-review` and the card is not in Waiting on you.
+Until Intakt asks, because CI, a running review or a conflict with main still holds the protected head, the label stays `status:in-review` and the card is not in Waiting on you. After [a request a review raised](#a-request-a-review-raises), the same holds until a review round of that head is judged and approves it.
 
 A later review of a version you were asked about moves it back to `status:in-review` only while that review can still give a verdict. Once it failed for good or ran out of time, the version waits on you again, or shows the answer you gave. This holds only while neither the review you were asked about nor the later one has been withdrawn (the version failed to start or CI failed, for example): then the label stays `status:in-review`.
 
@@ -2703,11 +2703,11 @@ Each early question gets its own `owner_asked` event, with the change it asks ab
 
 To take back an approval you gave on an earlier head, dismiss your review there, or delete or edit your `approve` comment. The next look records it as `owner_approvals_voided`, and the newer head waits for you again without a second question. A deleted or edited comment on the head the pull request shows now is noticed only after the next push, or when a head with a dependency change you decide is about to land.
 
-When you sent an earlier head back and a rework keeps the change, you are asked once more, when the rework has green CI, approving reviews and no conflict with main. A dependency bot's pull request is never asked early.
+When you sent an earlier head back and a rework keeps the change, you are asked once more, at the latest when the rework has green CI, approving reviews and no conflict with main. A dependency bot's pull request is never asked early.
 
 A send-back counts over an approval you gave before it, also when the branch moves back to the approved head. A newer approval of that change ends the wait, except on the head you sent back: approve that one itself.
 
-The request below is for what no early question covers. It names the protected paths and the dependency change, or says that Intakt could not read that change.
+The request below, at the end, is for what no early question covers. It names the protected paths and the dependency change, or says that Intakt could not read that change. A head with [a request a review raised](#a-request-a-review-raises) does not get it.
 
 Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
@@ -2719,17 +2719,17 @@ A later review that was withdrawn, for example because the head did not start, e
 
 The project's quorum must be met, and no reviewer may ask for changes. When the quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
 
-A reviewer that gave no verdict, for example because its AI vendor rejected your key, approves nothing. When the quorum is met without it, you are asked and the head waits for you, however long that takes. When it is not met and no reviewer asks for changes, you are not asked, and the status is `error` with "Intakt could not review this head."
+A reviewer that gave no verdict, for example because its AI vendor rejected your key, approves nothing. When the quorum is met without it, you are asked and the head waits for you, however long that takes. When it is not met and no reviewer asks for changes, you are not asked at the end, and the status is `error` with "Intakt could not review this head."
 
 When a review approves the head on a split vote, possible from the second reviewed head on (see [Reading a verdict](#reading-a-verdict)), the reviewer that asked for changes counts as approving, so it does not hold the request and you are asked, even while its P2 findings are still open.
 
-You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
+The request at the end is made once per head. A later review of the same head does not repeat it, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
 
 A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names.
 
-A protected file name that would show a secret is never posted. An early question and its events show a credential this install holds, or text shaped like a key or token, as `[redacted]`.
+A protected file name that would show a secret is never posted. An early question, a request a review raises and every `owner_asked` event show a credential this install holds, or text shaped like a key or token, as `[redacted]`.
 
-Any other secret Intakt notices when it is about to ask you: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.
+Any other secret Intakt notices when it is about to ask you at the end: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.
 
 A pull request that is noted as handed over after the head it was noted at was already judged gets that head's review published then, shortly after the look that noted it; so does one noted as handed over by an earlier version of Intakt, once, on the first look after the upgrade.
 
@@ -2737,9 +2737,25 @@ When several rounds judged the same head, the verdict published is the one of th
 
 The one exception is a pull request whose only judged round of that head was kept under another letter case of its address by an older version of Intakt: when no round of the pull request's one numbering judged that head, that round's verdict is published.
 
-A head Intakt asks changes for, or could not review, gets no request at the end; an early question may have been asked about it before. Intakt reads your approval, but does not merge a protected head yet.
+A head Intakt asks changes for, or could not review, gets no request at the end; an early question, or a request a review raised, may have been asked about it before. Intakt reads your approval, but does not merge a protected head yet.
 
 The `owner_asked` event also records the cause: `protected_paths`, `dependency_change`, or `dependency_bot` for a dependency bot's head without protected paths.
+
+#### A request a review raises
+
+On a pull request handed to Intakt, one code reviewer's verdict can ask you by itself. It does so when the head touches protected paths and the reviewer classes the protected part as `loosens`, or gives no valid class, which counts the same. Intakt asks when that verdict arrives, while CI and other reviews may still run, also when the reviewer asks for changes.
+
+- The comment names the head, the reviewer, what it found, its reason and the protected paths. The reason is redacted. One too long to quote, or refused by the secret scan, is left out.
+- A head gets one such request, however many reviewers agree, and then none at the end. An early question about the same head stays beside it.
+- No review request is made for a head you already approved or sent back, one that already has a request, or one replaced meanwhile. An approval carried from an earlier head does not count, because a class never carries to a later head.
+- Each reviewer classes the whole change again on every head. A rework that keeps the protected change and is classed `neutral` asks nothing new.
+- When a reviewer was not shown the whole protected part, only `loosens` counts, so you are asked. An approval of a change shown cut is refused, and still asks when it says `loosens`.
+- Intakt's own failed reviews raise nothing otherwise. A dependency bot's pull request gets only the request at the end.
+- The request itself posts no commit status. Once a review round of the head is judged and approves it, the status is `pending` and waits for you. A status already published for that approval, such as "who has already answered", is corrected on the next watcher pass.
+- Each watcher pass posts a request a stored verdict calls for that no event records, for example after the forge refused it.
+- After an upgrade, a verdict stored without a class counts as having none. The first pass then asks once about each such open protected head, unless you already decided on it or have a request.
+
+Its `owner_asked` event holds the head, the round, the paths, the cause `protected_paths`, the `reviewer` and the `need` (`loosening_class` or `missing_class`).
 
 ## Job containers
 
@@ -3624,6 +3640,8 @@ The first time a reviewer reviews a change, it is shown the whole diff. On a lat
 It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text). Each finding stands under the change's id and says whether it is `open now` or `closed now`.
 
 When a pull request handed to Intakt touches protected paths, a code reviewer is also shown what the whole change does to them, because it says for every head whether the change loosens the rules those files enforce. A later review still judges its findings on the delta alone. A review whose whole diff is cut (over 100000 bytes) is shown that part whole beside it. When Intakt cannot read the protected paths, the whole diff counts as that part.
+
+On such a pull request, a loosening or missing class [asks you](#a-request-a-review-raises).
 
 When that part and its list of paths are themselves over 100000 bytes, the reviewer is told so instead, and still judges the same diff. If it then cannot say whether the rules get looser, you are asked.
 

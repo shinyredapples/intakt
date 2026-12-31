@@ -48,9 +48,9 @@ Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a
 
 Today Intakt reviews branches of a local git repository, from the dashboard, the command line or your agent. It also watches pull requests on GitHub, reviews each new head once its CI passes or has been pending for 30 minutes (time waiting for a runner included), and lets you steer that review with labels ([Steering Intakt](../guide/steering-intakt.md#labels-on-a-reviewed-pull-request)).
 
-It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. A changed label is put back by the next watcher pass that writes it successfully.
+It labels each reviewed pull request `status:in-review` or `status:waiting-on-you`, for reading only, and places its card to match. A later watcher pass puts a changed label back.
 
-Watcher passes and the **Projects** cards read a large review history in parts, so it does not exhaust memory.
+Watcher passes and the **Projects** cards read a large review history in parts, sparing memory.
 
 `status:waiting-on-you` and the Waiting on you column mean you must act now: a protected change needs only your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version or send it back, or a later build clears the question, the label and the card move on at the next watcher pass.
 
@@ -66,7 +66,7 @@ Once the fix merges, `intakt:build:rework` merges main into the pull request, so
 
 When only you can settle a finding, approve that version with a review or comment `approve <sha>`, also for later reviews. To send it back, request changes or comment `changes <sha>` with a note: it cannot land until you approve; the rework gets the note. For the Maintainer's own, `intakt:maintainer:sent-back` prints it. Edited comments never count.
 
-Protected changes and new outside packages are asked once first shown. Answer on that version or a newer one. Your answer, or taking an approval back, counts for newer versions while that part stays unchanged.
+Except from dependency bots, protected changes and new outside packages are asked when first shown. Answer on that version or newer. Your answer, or taking it back, counts for newer versions while that part stays unchanged. A reviewer who finds looser rules, or leaves that open, has you asked about that version, if unanswered.
 
 Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-labelled-share.md)). You can check one first: Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)).
 

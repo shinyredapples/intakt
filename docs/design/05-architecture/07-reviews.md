@@ -39,7 +39,17 @@
   The retry's own proof decides; a second unread or uncited approval in the round is `blocked` with `unread-approval`. The review's one retry is shared with the other failed-review retries, so an unread approval on a retry is not asked again (#4790).
 
   The review page and `intakt:review` name which proof a counted approval carried: "read the checkout" (a confirmed read of a file of the head, in a job or through the review server) or "cited the change" (a cited changed line); an approval no check counted names none (#3402).
-- The verdict is a typed object (enums, nested lists) that the Platform's structured output fills and the Validator checks; anything else is a failed review (below), which never approves. The `codex` provider cannot hold an answer to a schema, and `claude_code` holds it only when its CLI returns a structured output (otherwise its answer is the result text), so for them alone exactly one plain top-level `json` block in the answer (three backticks and `json` at the start of a line, closed by a line of three backticks, not inside another fence) is read as the verdict before it is mapped and validated, and an answer that is bare JSON (surrounding whitespace aside) is still read as it is; any other answer (no `json` fence opening and not bare JSON, more than one opening anywhere, or one block in another form) is still a failed review. An approval from these providers still counts only when the review had the review-server access and also reports a confirmed read through it; otherwise it is turned into a blocked verdict. On a head that touches protected paths it also classifies the protected part (`protected`, with a reason; a missing or invalid class counts as loosening; the class counts only for the head it was given on and never carries to a later head; the schema file and the verdict class gain these fields with the review task), which the merge rules read (see [Merge](08-merge.md)). Its JSON shape, which a schema file mirrors as a test oracle (the classification fields join the schema file with the review task):
+- The verdict is a typed object (enums, nested lists) that the Platform's structured output fills and the Validator checks; anything else is a failed review (below), which never approves.
+
+  The `codex` provider cannot hold an answer to a schema, and `claude_code` holds it only when its CLI returns a structured output (otherwise its answer is the result text). So for them alone exactly one plain top-level `json` block in the answer is read as the verdict before it is mapped and validated.
+
+  That block opens with three backticks and `json` at the start of a line, closes with a line of three backticks and sits inside no other fence. An answer that is bare JSON (surrounding whitespace aside) is still read as it is. Any other answer (no `json` fence opening and not bare JSON, more than one opening anywhere, or one block in another form) is still a failed review.
+
+  An approval from these providers still counts only when the review had the review-server access and also reports a confirmed read through it; otherwise it is turned into a blocked verdict.
+
+  On a head that touches protected paths it also classifies the protected part (`protected`, with a reason; a missing or invalid class counts as loosening). The class counts only for the head it was given on and never carries to a later head. The merge rules read it (see [Merge](08-merge.md)).
+
+  Its JSON shape, which a schema file mirrors as a test oracle:
   ```json
   {"verdict": "approve" | "changes" | "blocked",
    "findings": [{"id": "F3", "severity": "P1" | "P2" | "P3", "file": "...", "line": 12, "symbol": "...",
