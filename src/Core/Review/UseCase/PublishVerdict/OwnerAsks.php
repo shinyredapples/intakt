@@ -291,6 +291,16 @@ final readonly class OwnerAsks
         };
     }
 
+    private function requestFor(ListedHead $listed, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
+    {
+        $head = new CommitId($listed->head);
+        if (OutcomeCause::DependencyBot === $cause) {
+            return $this->text->ofDependencyBot($head);
+        }
+
+        return $this->text->of($head, $changes, $this->shownAt($listed));
+    }
+
     // Null for a head whose decisions were never read, because that differs from one that shows none.
     /**
      * @return ?list<ShownDecision>
@@ -300,16 +310,6 @@ final readonly class OwnerAsks
         $read = $this->heads->ownerDecisionsReadAt($listed);
 
         return null === $read ? null : array_map(ShownDecision::recorded(...), $read);
-    }
-
-    private function requestFor(ListedHead $listed, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
-    {
-        $head = new CommitId($listed->head);
-        if (OutcomeCause::DependencyBot === $cause) {
-            return $this->text->ofDependencyBot($head);
-        }
-
-        return $this->text->of($head, $changes, $this->shownAt($listed));
     }
 
     private function askAbout(ReviewRound $round): ?ProtectedAsk

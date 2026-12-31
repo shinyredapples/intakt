@@ -23,44 +23,32 @@ use PHPUnit\Framework\TestCase;
 final class ReviewBriefTest extends TestCase
 {
     /**
-     * @return iterable<string, array{ProtectedPart, int, ProtectedClass, ?ProtectedClass}>
+     * @return iterable<string, array{ReviewBrief, ProtectedClass, ?ProtectedClass}>
      */
-    public static function classesBesideADiff(): iterable
+    public static function classesOfAProtectedPart(): iterable
     {
         $unreadable = new ProtectedPart(ProtectedChanges::unreadable('no mirror'));
         $paths = new ProtectedPart(ProtectedChanges::touching(new Paths('rules/style.txt')));
         $shown = new ProtectedPart(ProtectedChanges::unreadable('no mirror'), "diff --git a/a b/a\n");
-        $ceiling = PromptCut::CEILING_BYTES;
+        $since = new ScopedReReview(str_repeat('a', 40), self::classed(ProtectedClass::Neutral));
+        $cut = PromptCut::CEILING_BYTES + 1;
 
-        yield 'unreadable paths, a whole diff at the ceiling' => [$unreadable, $ceiling, ProtectedClass::Neutral, ProtectedClass::Neutral];
-        yield 'unreadable paths, neutral on a cut diff' => [$unreadable, $ceiling + 1, ProtectedClass::Neutral, null];
-        yield 'unreadable paths, tightens on a cut diff' => [$unreadable, $ceiling + 1, ProtectedClass::Tightens, null];
-        yield 'unreadable paths, loosens on a cut diff' => [$unreadable, $ceiling + 1, ProtectedClass::Loosens, ProtectedClass::Loosens];
-        yield 'the paths alone beside a cut diff' => [$paths, $ceiling + 1, ProtectedClass::Neutral, null];
-        yield 'a part of its own beside a cut diff' => [$shown, $ceiling + 1, ProtectedClass::Neutral, ProtectedClass::Neutral];
+        yield 'unreadable paths, a whole diff at the ceiling' => [self::brief($unreadable, PromptCut::CEILING_BYTES), ProtectedClass::Neutral, ProtectedClass::Neutral];
+        yield 'unreadable paths, neutral on a cut diff' => [self::brief($unreadable, $cut), ProtectedClass::Neutral, null];
+        yield 'unreadable paths, tightens on a cut diff' => [self::brief($unreadable, $cut), ProtectedClass::Tightens, null];
+        yield 'unreadable paths, loosens on a cut diff' => [self::brief($unreadable, $cut), ProtectedClass::Loosens, ProtectedClass::Loosens];
+        yield 'unreadable paths beside a delta' => [self::brief($unreadable, 1, $since), ProtectedClass::Neutral, null];
+        yield 'the paths alone beside a cut diff' => [self::brief($paths, $cut), ProtectedClass::Neutral, null];
+        yield 'a diff of its own beside a cut diff' => [self::brief($shown, $cut), ProtectedClass::Neutral, ProtectedClass::Neutral];
     }
 
-    #[DataProvider('classesBesideADiff')]
-    public function testAReassuringClassCountsOnlyWhenTheReviewerSawTheProtectedChanges(ProtectedPart $part, int $bytes, ProtectedClass $given, ?ProtectedClass $counted): void
+    #[DataProvider('classesOfAProtectedPart')]
+    public function testAReassuringClassCountsOnlyWhenTheReviewerSawTheProtectedChanges(ReviewBrief $brief, ProtectedClass $given, ?ProtectedClass $counted): void
     {
-        self::assertSame($counted, $this->countedClassOf($given, $part, str_repeat('x', $bytes)));
+        self::assertSame($counted, $brief->countingOnlyAClassOfWhatItShows(self::classed($given), new PromptCut(new Fence()))->protected);
     }
 
-    public function testAReassuringClassOfADeltaWithoutTheUnreadablePartDoesNotCount(): void
-    {
-        $since = new ScopedReReview(str_repeat('a', 40), $this->classed(ProtectedClass::Neutral));
-
-        self::assertNull($this->countedClassOf(ProtectedClass::Neutral, new ProtectedPart(ProtectedChanges::unreadable('no mirror')), 'x', $since));
-    }
-
-    private function countedClassOf(ProtectedClass $class, ProtectedPart $part, string $diff, ?ScopedReReview $since = null): ?ProtectedClass
-    {
-        $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Task.', $diff), [], 1, since: $since, protected: $part);
-
-        return $brief->countingOnlyAClassOfWhatItShows($this->classed($class), new PromptCut(new Fence()))->protected;
-    }
-
-    private function classed(ProtectedClass $class): Verdict
+    private static function classed(ProtectedClass $class): Verdict
     {
         return new Verdict(
             Decision::Approve,
@@ -69,6 +57,17 @@ final class ReviewBriefTest extends TestCase
             [],
             protected: $class,
             protected_reason: 'Why.',
+        );
+    }
+
+    private static function brief(ProtectedPart $part, int $bytes, ?ScopedReReview $since = null): ReviewBrief
+    {
+        return new ReviewBrief(
+            new ChangeUnderReview('alpha', 'Task.', str_repeat('x', $bytes)),
+            [],
+            1,
+            since: $since,
+            protected: $part,
         );
     }
 }
