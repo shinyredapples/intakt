@@ -3623,7 +3623,9 @@ The first time a reviewer reviews a change, it is shown the whole diff. On a lat
 
 It is also shown its own earlier verdict on that head (decision and findings, marked as untrusted text). Each finding stands under the change's id and says whether it is `open now` or `closed now`.
 
-When the change touches protected paths, a code reviewer is also shown what the whole change does to them, because it says for every head whether the change loosens the rules those files enforce. It judges its findings on the delta alone. When that part is too long for one prompt (over 100000 bytes), the reviewer is shown the whole diff instead of the delta.
+When a pull request handed to Intakt touches protected paths, a code reviewer is also shown what the whole change does to them, because it says for every head whether the change loosens the rules those files enforce. It judges its findings on the delta alone.
+
+When that part and its list of paths are too long for one prompt (over 100000 bytes), the reviewer is shown the whole diff instead of the delta. It keeps the delta when the list alone is too long, or when Intakt cannot read the protected paths. If it then cannot say whether the rules get looser, you are asked.
 
 The reviewer is shown the whole diff, without the earlier verdict, when Intakt cannot tell the change's id and state of every finding in it. That happens, for example, with a round that never completed.
 
