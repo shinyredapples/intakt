@@ -55,7 +55,7 @@ final readonly class OwnerPlaces
         $priority = $this->priorityOf($head) ?? $before->priority ?? TaskPriority::Normal;
         $others = $this->prioritiesBesides($head, $lines);
         $this->freeThePlacesOfEndedTasks($head);
-        $lock =$this->locks->createLock(self::LOCK);
+        $lock = $this->locks->createLock(self::LOCK);
         if (!$lock->acquire()) {
             throw OwnerPlaceNotDecided::whileAnotherHeadIsDecided();
         }
