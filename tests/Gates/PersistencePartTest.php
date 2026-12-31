@@ -22,6 +22,7 @@ final class PersistencePartTest extends SandboxTestCase
           cat listed
           exit 0
         fi
+        [ "$3" = --log-junit ] && [ -f junit ] && cat junit > "$4"
         printf '%s\n' "$@" >> ran
         exit "$(cat code)"
         BASH;
@@ -40,8 +41,8 @@ final class PersistencePartTest extends SandboxTestCase
 
             self::assertTrue($result->succeeded(), $result->output.$result->errors);
             $arguments = $this->ranIn($sandbox);
-            self::assertSame(['--group', 'persistence'], array_slice($arguments, 0, 2));
-            $ran = [...$ran, ...array_slice($arguments, 2)];
+            self::assertSame(['--group', 'persistence', '--log-junit'], array_slice($arguments, 0, 3));
+            $ran = [...$ran, ...array_slice($arguments, 4)];
         }
 
         sort($files);
@@ -57,8 +58,8 @@ final class PersistencePartTest extends SandboxTestCase
         $this->runPart($first, '1/2');
         $this->runPart($second, '2/2');
 
-        self::assertSame(['/tests/ATest.php', '/tests/CTest.php'], array_slice($this->ranIn($first), 2));
-        self::assertSame(['/tests/BTest.php'], array_slice($this->ranIn($second), 2));
+        self::assertSame(['/tests/ATest.php', '/tests/CTest.php'], array_slice($this->ranIn($first), 4));
+        self::assertSame(['/tests/BTest.php'], array_slice($this->ranIn($second), 4));
     }
 
     public function testAFileListedTwiceRunsInOnePartOnly(): void
@@ -70,8 +71,8 @@ final class PersistencePartTest extends SandboxTestCase
         $this->runPart($first, '1/2');
         $this->runPart($second, '2/2');
 
-        self::assertSame(['/tests/ATest.php'], array_slice($this->ranIn($first), 2));
-        self::assertSame(['/tests/BTest.php'], array_slice($this->ranIn($second), 2));
+        self::assertSame(['/tests/ATest.php'], array_slice($this->ranIn($first), 4));
+        self::assertSame(['/tests/BTest.php'], array_slice($this->ranIn($second), 4));
     }
 
     public function testAFailingTestRunFailsThePart(): void
@@ -80,6 +81,30 @@ final class PersistencePartTest extends SandboxTestCase
         $sandbox->write('code', '3');
 
         self::assertSame(3, $this->runPart($sandbox, '1/1')->exitCode);
+    }
+
+    public function testAPartNamesItsSlowestFilesAlsoWhenATestFails(): void
+    {
+        $sandbox = $this->sandboxListing(['/tests/ATest.php']);
+        $sandbox->write('code', '1');
+        $sandbox->write('vendor/autoload.php', sprintf("<?php\n\nrequire '%s';\n", dirname(__DIR__, 2).'/vendor/autoload.php'));
+        $root = (string) realpath($sandbox->root);
+        $sandbox->write('junit', sprintf('<testsuites><testcase file="%1$s/tests/ATest.php" time="1.5"/><testcase file="%1$s/tests/BTest.php" time="4"/><testcase file="%1$s/tests/ATest.php" time="1"/></testsuites>', $root));
+
+        $result = $this->runPart($sandbox, '1/1');
+
+        self::assertSame(1, $result->exitCode);
+        self::assertStringContainsString("slowest test files of part 1 of 1, in seconds:\n    4.0 tests/BTest.php\n    2.5 tests/ATest.php\n", $result->output);
+    }
+
+    public function testTimesThatCannotBeReadLeaveTheResultOfThePart(): void
+    {
+        $sandbox = $this->sandboxListing(['/tests/ATest.php']);
+
+        $result = $this->runPart($sandbox, '1/1');
+
+        self::assertSame(0, $result->exitCode);
+        self::assertStringContainsString('the times could not be read', $result->output);
     }
 
     public function testAFailedListingRunsNothingAndFails(): void

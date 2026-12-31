@@ -28,8 +28,10 @@ final class CiMainJobTest extends SandboxTestCase
 
     // Every part of an engine has its job here: a part without one would leave its tests out unnoticed.
     private const array ENGINE_JOBS = [
-        ['engine' => 'mysql', 'part' => '1/1'],
-        ['engine' => 'mariadb', 'part' => '1/1'],
+        ['engine' => 'mysql', 'part' => '1/2'],
+        ['engine' => 'mysql', 'part' => '2/2'],
+        ['engine' => 'mariadb', 'part' => '1/2'],
+        ['engine' => 'mariadb', 'part' => '2/2'],
         ['engine' => 'postgresql', 'part' => '1/2'],
         ['engine' => 'postgresql', 'part' => '2/2'],
     ];
