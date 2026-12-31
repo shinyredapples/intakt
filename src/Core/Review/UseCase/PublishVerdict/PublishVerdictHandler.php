@@ -151,7 +151,7 @@ final readonly class PublishVerdictHandler
     private function publish(ReviewRound $round, LoopPublication $publication, ?OwnerAsk $ask): void
     {
         $verdict = $publication->verdict;
-        $published = $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $verdict);
+        $published = $this->ownerAsks->whilePlaceIsHeld($round, $ask, fn (): bool => $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $verdict));
 
         if (!$published) {
             return;

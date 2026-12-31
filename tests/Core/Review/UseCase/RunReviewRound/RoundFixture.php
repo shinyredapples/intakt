@@ -97,7 +97,10 @@ use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHa
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\LandingExclusions;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindingsHandler;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\HeadsBeforeTheOwner;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
@@ -131,12 +134,14 @@ use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\CiOfAskedHeads;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\ReplacedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Core\Watcher\Infrastructure\StoredOwedReads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -743,6 +748,20 @@ final readonly class RoundFixture
     public function ledger(): Ledger
     {
         return $this->ledger;
+    }
+
+    public function ownerPlaces(): OwnerPlaces
+    {
+        return new OwnerPlaces($this->ledger, new LockFactory(new InMemoryStore()), $this->headsBeforeTheOwner(), new PrioritizedTasks(), new PrioritizedTasks(), 3);
+    }
+
+    // Of the project every round of the fixture belongs to, because a head of a project nobody watches never waits.
+    public function headsBeforeTheOwner(?Ledger $ledger = null): HeadsBeforeTheOwner
+    {
+        $ledger ??= $this->ledger;
+        $later = new LaterRounds($this->transactions(), $this->unjudgedRounds(), $this->verdictsForTheLoop());
+
+        return new HeadsBeforeTheOwner(new ListedHeads($this->entities), new WatchedHeads($ledger), new CiOfAskedHeads($ledger), new StoredOwedReads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), $this->transactions(), $later, $this->verdictsForTheLoop(), $ledger, ['alpha' => []]);
     }
 
     // The owner_asked line of a protected head as OwnerAsks appends it, without a subject, so every test reads the one ledger format the publisher writes.

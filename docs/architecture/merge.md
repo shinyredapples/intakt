@@ -111,7 +111,9 @@ The third part acts on a send-back of a task's head: `intakt:build:rework` accep
 
 The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issues #6025 and #6071), from the send-back the watcher recorded. No session starts from it yet.
 
-The fifth asks the owner once about a protected head handed to Intakt, when it needs nothing but that approval ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts), issues #6087 and #6093). The head holds no build slot while it waits, and an approval the owner withdraws makes it wait again without a second request. The landing step still refuses the head after the owner approved it (`LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`).
+The fifth asks the owner once about a protected head handed to Intakt, when it needs nothing but that approval ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts), issues #6087 and #6093). The head holds no build slot while it waits, and an approval the owner withdraws makes it wait again without a second request.
+
+At most three heads wait for that approval at once; a further ready one is queued by priority, then age ([The owner's places](handed-to-intakt.md#the-owners-places), issue #6090). The landing step still refuses a protected head after the owner approved it (`LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`).
 
 A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off`, an edit, an owner's send-back or a newer judgment in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
 

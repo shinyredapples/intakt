@@ -2713,6 +2713,10 @@ The request below, at the end, is for what no early question covers. It names th
 
 Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
+At most three pull requests, over all projects, wait for this approval at once. A further one that is ready is queued: no comment, no `status:waiting-on-you` label, and the status "Intakt approves this head; the owner is asked about it once fewer heads wait for an answer." When you approve one or send it back, the queued one with the highest task priority is asked about at its next look, the oldest first among equals.
+
+An early question and a request a review raised are asked at any time. An early question never counts toward the three; a request a review raised counts once its head has green CI and approving reviews. To allow more or fewer, set `intakt.review.owner_wait_cap` in `config/services.yaml` (at least 1).
+
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
 The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you. A withdrawal GitHub accepts only after that `error` replaces it with `failure`.

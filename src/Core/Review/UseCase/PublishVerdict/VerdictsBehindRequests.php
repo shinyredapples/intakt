@@ -32,6 +32,15 @@ final readonly class VerdictsBehindRequests
         return hash('sha256', json_encode([$verdict->roundId, $verdict->need->value, $verdict->role], JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     */
+    public function isPostedAbout(ListedHead $listed): bool
+    {
+        return $this->answers->requestPostedAbout(new ChangeId($listed->change), new CommitId($listed->head)) instanceof PostedOwnerRequest;
+    }
+
     // The head's one request: the posted one, or the arrived verdict's while none is posted. Without a verdict for a posted request that names none of the head, because its comment never mentions the arrived one; also for a key no verdict has, because someone with write access can edit the comment. Without the reason, because the part that quotes it is on the forge already.
     /**
      * @throws ForgeRateLimited
