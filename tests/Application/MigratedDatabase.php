@@ -35,7 +35,9 @@ final class MigratedDatabase
         if (!is_file($folder->path.self::FILE)) {
             self::migrate($kernel, $container);
             $folder->removeAtTheEnd();
-            new Filesystem()->copy($file, $folder->path.self::FILE);
+            // Under another name first, because a copy that broke off would otherwise pass for the finished file in every later test.
+            new Filesystem()->copy($file, $folder->path.self::FILE.'.part');
+            new Filesystem()->rename($folder->path.self::FILE.'.part', $folder->path.self::FILE);
 
             return;
         }

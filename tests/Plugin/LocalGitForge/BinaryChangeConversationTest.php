@@ -9,7 +9,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
-use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -19,8 +19,6 @@ use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
 use Symfony\AI\Platform\Message\Message;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\Message\UserMessage;
-use Symfony\Bundle\FrameworkBundle\Console\Application;
-use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Uid\UuidV7;
 
 // Through the stored conversation, because the reviewer's conversation holds the change's diff and is stored as JSON before the model is called, which is where a PNG's bytes failed a review with NotEncodableValueException.
@@ -62,13 +60,7 @@ final class BinaryChangeConversationTest extends KernelTestCase
 
     private function migratedStore(): MessageStoreInterface
     {
-        $application = new Application(self::bootKernel());
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        EmptyDatabase::in(self::getContainer());
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        $console->assertCommandIsSuccessful($console->getDisplay());
-
+        MigratedDatabase::in(self::bootKernel());
         $store = self::getContainer()->get(MessageStoreInterface::class);
         self::assertInstanceOf(MessageStoreInterface::class, $store);
 

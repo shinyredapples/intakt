@@ -36,10 +36,8 @@ use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\Message\MessageInterface;
 use Symfony\AI\Platform\Message\UserMessage;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
-use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
-use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\HttpKernel\KernelInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
@@ -180,7 +178,7 @@ final class WorkerModeTest extends TestCase
     {
         $_SERVER['FRANKENPHP_RESET_KERNEL'] = $resetKernel;
         $kernel = $this->bootedKernel(new Kernel('test', true));
-        $this->emptyDatabase($kernel);
+        MigratedDatabase::in($kernel);
         $this->recordAnEvent($kernel);
         $browser = $this->browserOn($kernel);
         $this->requestThatLoadsTheEvents($browser, $kernel);
@@ -192,7 +190,7 @@ final class WorkerModeTest extends TestCase
     public function testWithoutTheDoctrineResetTheNextRequestSeesTheEntitiesOfTheOneBefore(): void
     {
         $kernel = $this->bootedKernel(new WorkerKernel('test', true, 'doctrine'));
-        $this->emptyDatabase($kernel);
+        MigratedDatabase::in($kernel);
         $this->recordAnEvent($kernel);
         $this->requestThatLoadsTheEvents($this->browserOn($kernel), $kernel);
 
@@ -210,7 +208,7 @@ final class WorkerModeTest extends TestCase
     public function testAReviewerConversationDoesNotSeeTheMessagesOfTheConversationBefore(): void
     {
         $kernel = $this->bootedKernel(new Kernel('test', true));
-        $this->emptyDatabase($kernel);
+        MigratedDatabase::in($kernel);
         $first = new UuidV7();
         $second = new UuidV7();
 
@@ -228,7 +226,7 @@ final class WorkerModeTest extends TestCase
     public function testWithoutTheTokenStorageResetAReviewerRunLeavesTheUserForTheNextRequest(): void
     {
         $kernel = $this->bootedKernel(new WorkerKernel('test', true, ...self::TOKEN_STORAGES));
-        $this->emptyDatabase($kernel);
+        MigratedDatabase::in($kernel);
         $this->browserOn($kernel)->request('POST', '/mcp/owner', server: ['HTTP_AUTHORIZATION' => 'Bearer '.self::OWNER_TOKEN, 'HTTP_HOST' => 'localhost']);
 
         $this->runReviewer($kernel, new UuidV7(), 'Review this change.');
@@ -375,20 +373,6 @@ final class WorkerModeTest extends TestCase
     private function container(KernelInterface $kernel): TestContainer
     {
         return $kernel->getContainer()->get('test.service_container');
-    }
-
-    private function emptyDatabase(KernelInterface $kernel): void
-    {
-        EmptyDatabase::in($this->container($kernel));
-        $application = new Application($kernel);
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        $console->assertCommandIsSuccessful($console->getDisplay());
-
-        $connection = $this->container($kernel)->get('doctrine.dbal.default_connection');
-        // MySQL and MariaDB commit implicitly at every DDL statement, which leaves the migrations' transactions counted as open; the next flush would then ask for a savepoint that does not exist.
-        $connection->close();
     }
 
     private function recordAnEvent(KernelInterface $kernel): void
