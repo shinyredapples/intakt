@@ -6,6 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\PostedOwnerRequest;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Override;
@@ -46,7 +47,7 @@ final readonly class GitHubPublishedAnswers implements PublishedAnswers
     }
 
     #[Override]
-    public function verdictAskedAbout(ChangeId $change, CommitId $head): ?string
+    public function requestPostedAbout(ChangeId $change, CommitId $head): ?PostedOwnerRequest
     {
         if (!$this->app->whenConfigured(static fn (): bool => true)) {
             return null;
@@ -55,6 +56,6 @@ final readonly class GitHubPublishedAnswers implements PublishedAnswers
         $marker = new OwnerAskMarker($head, 1);
         $posted = $this->comments->ownCommentWith(PullRequestAddress::of($change), $marker->marks(...));
 
-        return null === $posted ? null : $marker->raisedByIn($posted);
+        return null === $posted ? null : new PostedOwnerRequest($marker->raisedByIn($posted));
     }
 }

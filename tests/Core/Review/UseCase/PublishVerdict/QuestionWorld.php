@@ -17,6 +17,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadBases;
+use Intakt\Plugin\Forge\Contract\PostedOwnerRequest;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewComment;
@@ -112,7 +113,7 @@ final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrite
     }
 
     // None, because these tests post questions about decisions alone.
-    public function verdictAskedAbout(ChangeId $change, CommitId $head): ?string
+    public function requestPostedAbout(ChangeId $change, CommitId $head): ?PostedOwnerRequest
     {
         return null;
     }

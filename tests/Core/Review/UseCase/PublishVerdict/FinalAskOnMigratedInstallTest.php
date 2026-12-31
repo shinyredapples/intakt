@@ -26,6 +26,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\AskAboutVerdict;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\PublicationHolds;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
@@ -1056,6 +1057,174 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([self::WAITS], $this->statuses());
     }
 
+    // The review comment posted first, while CI still runs, so only the request's own answer is lost.
+    public function testARequestAtTheEndWhoseRecordWasLostIsNeverRecordedAsRaisedByALaterVerdict(): void
+    {
+        $this->openPullOf('bin/check');
+        // A commit the mirror lacks, so no question about the diff takes the place of the request at the end.
+        $this->pull->mainInHead = str_repeat('9', 40);
+        $this->pull->ciConclusion = null;
+        $this->reviewed(self::neutral());
+        $this->passAt('+0 minutes');
+        $this->pull->ciConclusion = 'success';
+        $this->pull->answersComments = false;
+        $this->failsToDeliver(fn () => $this->passAt('+10 minutes'));
+        $this->pull->answersComments = true;
+        $lost = $this->shown();
+        [, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], self::loosening());
+
+        self::assertSame([[1, []], [1, ['owner_asked protected_paths']]], [$lost, $this->shown()]);
+        self::assertSame([], $this->verdictRequests());
+        self::assertStringNotContainsString('loosening', $this->lastAsk());
+        $this->passAt('+11 minutes');
+        self::assertSame([self::DEFERRED, self::WAITS], $this->statuses());
+    }
+
+    // By a second review of the head, because the approval that says the owner has already answered comes from the first.
+    public function testARequestRaisedAfterTheStatusSaysAnsweredMakesTheStatusWaitAtTheNextPassAndStaysOne(): void
+    {
+        $later = $this->laterReviewOfAHeadPublishedAsAnswered();
+        $answered = $this->statuses();
+
+        $this->arrives($later, self::loosening());
+        $this->passAt('+31 minutes');
+        $corrected = $this->statuses();
+        $this->passAt('+7 days');
+
+        self::assertSame([[self::ANSWERED], [self::ANSWERED, self::WAITS]], [$answered, $corrected]);
+        self::assertSame([[self::ANSWERED, self::WAITS], 2, 1], [$this->statuses(), $this->shown()[0], count($this->verdictRequests())]);
+    }
+
+    public function testAStatusTheForgeRefusedToCorrectAfterARequestIsCorrectedByALaterPass(): void
+    {
+        $this->arrives($this->laterReviewOfAHeadPublishedAsAnswered(), self::loosening());
+        $this->pull->takesStatuses = false;
+        $this->failsToDeliver(fn () => $this->passAt('+31 minutes'));
+        $this->pull->takesStatuses = true;
+        $refused = $this->statuses();
+
+        $this->passAt('+50 minutes');
+
+        self::assertSame([[self::ANSWERED], [self::ANSWERED, self::WAITS]], [$refused, $this->statuses()]);
+    }
+
+    // Built from two halves, because a token written out in a test is one the secret scan refuses.
+    public function testAKeyShapedProtectedPathIsRedactedInTheRequestAVerdictRaisesAndInItsLine(): void
+    {
+        $token = 'ghp_'.str_repeat('a1B2c3', 6);
+        $this->openPullOf('bin/check/'.$token);
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+
+        $this->arrives($reviewers[0], self::loosening());
+
+        self::assertCount(1, $this->verdictRequests());
+        self::assertStringContainsString("Protected paths:\n- <code>bin/check/&#91;redacted&#93;</code>", $this->lastAsk());
+        self::assertStringContainsString('It drops a check.', $this->lastAsk());
+        $lines = array_map(static fn (RecordedEvent $line): string => $line->event->payload, iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked), false));
+        self::assertStringNotContainsString($token, implode("\n", [...$lines, ...$this->pull->conversation->comments]));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function reasonsOfARequestInTwoParts(): iterable
+    {
+        yield 'a reason as long as one may be' => [str_pad('', 2000, 'It is so. '), true];
+        yield 'a short reason' => ['It drops a check.', true];
+        yield 'a reason the secret scan refuses' => ['It prints shpat_'.str_repeat('a1b2c3d4', 4).' now.', false];
+    }
+
+    // The second part refused on the first try, because the retry no longer quotes the reason and must still end the first part at the same path.
+    #[DataProvider('reasonsOfARequestInTwoParts')]
+    public function testARequestInTwoPartsWhoseSecondWasRefusedNamesEveryPathOnceAfterTheRetry(string $reason, bool $quoted): void
+    {
+        $paths = $this->openPullOfPathsForTwoParts();
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [, $reviewers] = $this->started();
+        $this->pull->takesFurtherParts = false;
+        $this->arrivesAndFails($reviewers[0], new VerdictPerRole(otherwise: self::judged(ProtectedClass::Loosens, $reason)));
+        $this->pull->takesFurtherParts = true;
+        $first = $this->requestParts();
+
+        $this->passAt('+10 minutes');
+
+        $parts = $this->requestParts();
+        preg_match_all('#<code>(bin/check/[^<]+)</code>#', implode("\n", $parts), $named);
+        self::assertSame([1, 2, $quoted], [count($first), count($parts), str_contains($parts[0], 'Their reason, quoted:')]);
+        // The differences alone, because a failure would otherwise print every path.
+        self::assertSame([count($paths), []], [count($named[1]), array_values(array_diff($paths, $named[1]))]);
+        self::assertCount(1, $this->verdictRequests());
+    }
+
+    /**
+     * @return iterable<string, array{?ProtectedClass, list<string>}>
+     */
+    public static function classesOfARefusedApproval(): iterable
+    {
+        yield 'loosens' => [ProtectedClass::Loosens, ['loosening_class']];
+        yield 'neutral' => [ProtectedClass::Neutral, []];
+        yield 'tightens' => [ProtectedClass::Tightens, []];
+        yield 'none' => [null, []];
+    }
+
+    // Refused as the reviewer does it on a cut change, because the vendor hands the refusal on in place of the approval.
+    /**
+     * @param list<string> $needs
+     */
+    #[DataProvider('classesOfARefusedApproval')]
+    public function testARefusedApprovalOfACutChangeIsAskedAboutOnceAndOnlyWhenItsClassLoosens(?ProtectedClass $class, array $needs): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        [$roundId, $reviewers] = $this->started();
+        $refusing = new VerdictPerRole(otherwise: self::judged($class)->refusedAsCut());
+
+        $this->arrives($reviewers[0], $refusing);
+        $this->arrives($reviewers[1], $refusing);
+        $this->judge(self::neutral());
+        $this->passAt('+10 minutes');
+
+        self::assertSame(array_map(fn (string $need): array => [$need, 'role-1', $this->head, $roundId], $needs), $this->verdictRequests());
+        self::assertSame(['error: Intakt could not review this head.'], array_values(array_unique($this->statuses())));
+    }
+
+    /**
+     * @return iterable<string, array{int, ProtectedClass, list<string>}>
+     */
+    public static function classesBesideTheProtectedPart(): iterable
+    {
+        yield 'neutral beside the note that it is too long' => [PromptCut::CEILING_BYTES, ProtectedClass::Neutral, ['missing_class']];
+        yield 'tightens beside the note that it is too long' => [PromptCut::CEILING_BYTES, ProtectedClass::Tightens, ['missing_class']];
+        yield 'loosens beside the note that it is too long' => [PromptCut::CEILING_BYTES, ProtectedClass::Loosens, ['loosening_class']];
+        yield 'neutral beside a part that was shown' => [100, ProtectedClass::Neutral, []];
+    }
+
+    /**
+     * @param list<string> $needs
+     */
+    #[DataProvider('classesBesideTheProtectedPart')]
+    public function testAReassuringClassOfAPartTheReviewerWasNotShownAsksTheOwner(int $bytes, ProtectedClass $class, array $needs): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        // Beside a long file that nobody protects, so the diff is cut and the protected part shown apart from it in every case.
+        $diff = "diff --git a/bin/check b/bin/check\n+".str_repeat('x', $bytes)."\ndiff --git a/src/long.txt b/src/long.txt\n+".str_repeat('x', PromptCut::CEILING_BYTES)."\n";
+        $sent = count($this->fixture->bus->messages);
+        $this->fixture->startWithDiffAtHead(RecordedHandedOverPull::ADDRESS, $this->head, $diff);
+
+        $reviewer = array_slice($this->fixture->bus->messages, $sent)[0] ?? self::fail('The round sends its first reviewer.');
+        $this->arrives($reviewer, self::judgedAs($class));
+
+        self::assertSame($needs, array_column($this->verdictRequests(), 0));
+    }
+
     // Dispatched by the test, because no stored verdict holds the security review's disagreement.
     public function testALostRecordOfASecurityReviewsRequestIsRecordedAsItsDisagreement(): void
     {
@@ -1378,6 +1547,46 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->head = $this->scenario->commitOn('intakt/task', $path, $content);
         $this->scenario->fetchIntoTheMirror('intakt/task');
         $this->pull->pushed($this->head);
+    }
+
+    // Answered on an earlier head, because only a carried approval lets a verdict still raise a request.
+    private function laterReviewOfAHeadPublishedAsAnswered(): ReviewWithReviewer
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head]);
+        $this->passAt('+10 minutes');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        $this->reviewed(self::neutral());
+        $this->passAt('+30 minutes');
+
+        return $this->started()[1][0] ?? self::fail('The second review sends its reviewers.');
+    }
+
+    // Many short paths, because a part that ends a few hundred bytes later then holds another path.
+    /**
+     * @return list<string>
+     */
+    private function openPullOfPathsForTwoParts(): array
+    {
+        $paths = array_map(static fn (int $number): string => sprintf('bin/check/%s%03d', str_repeat('a', 180), $number), range(1, 330));
+        foreach ($paths as $path) {
+            new Filesystem()->dumpFile($this->scenario->work->path.'/'.$path, "changed\n");
+        }
+        $this->openPullOf($paths[0]);
+
+        return $paths;
+    }
+
+    // Apart from the questions about decisions, whose marker names the decision.
+    /**
+     * @return list<string>
+     */
+    private function requestParts(): array
+    {
+        return array_values(array_filter($this->pull->conversation->comments, static fn (string $comment): bool => str_contains($comment, '<!-- intakt-owner-ask: ')));
     }
 
     private function requestAfterTheReason(string $reason): string

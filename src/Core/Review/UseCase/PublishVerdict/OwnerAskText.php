@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\AskAboutVerdict;
@@ -39,6 +40,8 @@ final readonly class OwnerAskText
     private const int LONGEST_FENCE = 80;
     // Bytes per part of the ask, below GitHub's 65536 characters per comment with room for the marker, because a part past the limit is refused and a byte is never fewer characters.
     private const int PART_BYTES = 60000;
+    // More than the lines before a verdict's list take, the longest reason included, so their length never moves the end of the first part.
+    private const int VERDICT_TEXT_BYTES = 5000;
     // Each written as an entity, because GitHub renders markdown inside <code>, and a newline, a comment opener, emphasis or an issue link in a file name would forge a line of the ask or hide the rest of it.
     private const string MARKUP = '/[&<>"\'`\\\\*_#\[\]~|!()]/';
 
@@ -62,7 +65,17 @@ final readonly class OwnerAskText
      */
     public function ofVerdict(AskAboutVerdict $verdict, ProtectedChanges $changes, ?array $shown): CommentBodies
     {
-        return $this->listing($verdict->head, [...$this->introOf($verdict->head, $changes, $shown), '', ...$this->concernOf($verdict)], $this->entriesOf($changes, $shown));
+        $text = implode("\n", [...$this->introOf($verdict->head, $changes, $shown), '', ...$this->concernOf($verdict)]);
+        // Counted as if the text always had its full room, because a retry leaves the reason out, and a first part that then held more paths would leave some of them in no comment.
+        $groups = $this->grouped($verdict->head, $this->entriesOf($this->redacted($changes), $shown), max(strlen($text), self::VERDICT_TEXT_BYTES));
+
+        return $this->inParts($verdict->head, $text, $groups);
+    }
+
+    // As the question about the same paths lists them, because the forge's scan would otherwise refuse a request over a key-shaped name on every pass.
+    public function redacted(ProtectedChanges $changes): ProtectedChanges
+    {
+        return $changes->paths->isEmpty() ? $changes : ProtectedChanges::touching(new Paths(...array_map($this->redactor->redact(...), [...$changes->paths])));
     }
 
     // Without what the head shows, because a dependency bot's one approval is asked for whatever that is.
@@ -171,26 +184,49 @@ final readonly class OwnerAskText
      */
     private function listing(CommitId $head, array $lines, array $entries): CommentBodies
     {
-        if ([] === $entries) {
-            return new CommentBodies(implode("\n", $lines));
-        }
+        $text = implode("\n", $lines);
 
-        $parts = [];
-        $part = implode("\n", $lines);
-        $listed = 0;
-        foreach ($entries as $line) {
-            // A part ends only after an entry, so no part is posted that lists none.
-            if ($listed > 0 && strlen($part) + 1 + strlen($line) > self::PART_BYTES) {
-                $parts[] = $part;
-                $part = sprintf(self::CONTINUED, $head->hash)."\n";
-                $listed = 0;
+        return $this->inParts($head, $text, $this->grouped($head, $entries, strlen($text)));
+    }
+
+    // The entries of each part, with the bytes the first part holds before them. A part ends only after an entry, so no part is posted that lists none.
+    /**
+     * @param list<string> $entries
+     *
+     * @return non-empty-list<list<string>>
+     */
+    private function grouped(CommitId $head, array $entries, int $before): array
+    {
+        $groups = [];
+        $group = [];
+        $bytes = $before;
+        foreach ($entries as $entry) {
+            if ([] !== $group && $bytes + 1 + strlen($entry) > self::PART_BYTES) {
+                $groups[] = $group;
+                $group = [];
+                $bytes = strlen($this->continuationOf($head));
             }
 
-            $part .= "\n".$line;
-            ++$listed;
+            $group[] = $entry;
+            $bytes += 1 + strlen($entry);
         }
 
-        return new CommentBodies(...[...$parts, $part]);
+        return [...$groups, $group];
+    }
+
+    private function continuationOf(CommitId $head): string
+    {
+        return sprintf(self::CONTINUED, $head->hash)."\n";
+    }
+
+    /**
+     * @param non-empty-list<list<string>> $groups
+     */
+    private function inParts(CommitId $head, string $text, array $groups): CommentBodies
+    {
+        $first = implode("\n", [$text, ...array_shift($groups)]);
+
+        return new CommentBodies($first, ...array_map(fn (array $group): string => implode("\n", [$this->continuationOf($head), ...$group]), $groups));
     }
 
     private function spelled(string $name): string

@@ -117,7 +117,7 @@ final readonly class PublishVerdictHandler
             return;
         }
 
-        if (true === $ask?->step->isLookedAtAgain() && HeadStatus::Pending === $round->publishedStatus()) {
+        if ($ask instanceof OwnerAsk && OwnerAskStep::Asking !== $ask->step && HeadStatus::Pending === $round->publishedStatus() && $round->isLookedAtAgain()) {
             $this->correctStatusOf($round, $ask);
 
             return;
@@ -126,13 +126,25 @@ final readonly class PublishVerdictHandler
         $this->publish($round, new LoopPublication($ask->verdict ?? $publication->verdict, $publication->ownerFindings), $ask);
     }
 
-    // The status alone, and only when the forge shows another one, because the review comment is already there and the look comes every few minutes, while an early answer or its withdrawal changes what the status says. Not recorded, because the round stays published as pending.
+    // The status alone, and only when the forge shows another one, because the review comment is already there and the look comes every few minutes, while an early answer, its withdrawal or a verdict's request changes what the status says. Not recorded, because the round stays published as pending.
     private function correctStatusOf(ReviewRound $round, OwnerAsk $ask): void
     {
         $verdict = $ask->verdict;
         $status = new PublishedVerdict($verdict->head, $verdict->status, $verdict->description, null, $verdict->token);
         $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $status->withoutRepeatingItsStatus());
-        $this->rounds->lookAgainSoon($round);
+        $this->arrangeTheNextLook($round, $ask->step);
+    }
+
+    // After the status was written, because the looks end with the request's words on it, and a refused write must be tried again.
+    private function arrangeTheNextLook(ReviewRound $round, OwnerAskStep $step): void
+    {
+        if ($step->isLookedAtAgain()) {
+            $this->rounds->lookAgainSoon($round);
+
+            return;
+        }
+
+        $this->rounds->lookNoMore($round);
     }
 
     // Recorded only after a write the forge took, so a round whose publication was refused, skipped or is still queued keeps what the forge showed before (a stale mark alone leaves it too); never for an error status (a replay, a head Intakt could not review), because it is still published but carries no verdict for the people on the pull request to act on.
@@ -154,8 +166,8 @@ final readonly class PublishVerdictHandler
             $this->recordPublication($round, $verdict->status, $publication->ownerFindings);
         }
 
-        if (true === $ask?->step->isLookedAtAgain()) {
-            $this->rounds->lookAgainSoon($round);
+        if ($ask instanceof OwnerAsk) {
+            $this->arrangeTheNextLook($round, $ask->step);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.

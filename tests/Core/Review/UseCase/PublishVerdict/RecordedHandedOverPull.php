@@ -29,6 +29,11 @@ final class RecordedHandedOverPull
     // False for a comment GitHub stores while its answer never arrives, because a worker that stops there leaves a request no ledger line records.
     public bool $answersComments = true;
 
+    // False while GitHub takes only the first comment of a longer request, because a worker that stops there leaves a list half posted.
+    public bool $takesFurtherParts = true;
+
+    public bool $takesStatuses = true;
+
     // Set by the test, because GitHub names the newest commit of main the head holds as the merge base of its comparison.
     public string $mainInHead = '';
 
@@ -71,7 +76,8 @@ final class RecordedHandedOverPull
             self::REPOSITORY.'/actions/runs' === $path => $this->json(['workflow_runs' => str_contains((string) $address->getQuery(), $this->head) ? [$this->run()] : []]),
             self::REPOSITORY.'/commits/'.$this->head.'/check-suites' === $path => $this->json(['check_suites' => []]),
             self::REPOSITORY.'/commits/'.$this->head.'/status' === $path => $this->json(['sha' => $this->head, 'statuses' => array_map(static fn (array $status): array => [...$status, 'context' => 'intakt/review'], array_slice($this->statuses, -1))]),
-            self::REPOSITORY.'/statuses/'.$this->head === $path => $this->stored($body),
+            self::REPOSITORY.'/statuses/'.$this->head === $path => $this->takesStatuses ? $this->stored($body) : $this->unavailable(),
+            !$this->takesFurtherParts && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path && str_contains($body, ', continued') => $this->unavailable(),
             !$this->takesComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->unavailable(),
             !$this->answersComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->storedWithoutAnAnswer($method, $path, $body),
             $this->conversation->answers($path) => $this->conversation->answer($method, $path, $body),

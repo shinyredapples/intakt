@@ -30,6 +30,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -270,6 +271,15 @@ final readonly class ReviewRounds
     public function lookAgainSoon(ReviewRound $round): void
     {
         $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->armPublicationRetry($this->clock->now()));
+    }
+
+    // At the next watcher pass and not after the pause of the look before, because a verdict's request recorded since makes the published words untrue. Only for a round published as waiting, because any other one still has its own publication to come.
+    public function lookAtOnce(ListedHead $listed): void
+    {
+        $round = $this->latestJudgedAt($listed->project, $listed->change, $listed->head);
+        if (HeadStatus::Pending === $round?->publishedStatus()) {
+            $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->bringPublicationRetryForward($this->clock->now()));
+        }
     }
 
     // Stored and not worked out at each watcher pass, because whether the head needs the owner costs a read of its changes.
