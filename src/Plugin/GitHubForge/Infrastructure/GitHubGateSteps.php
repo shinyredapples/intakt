@@ -33,7 +33,7 @@ final readonly class GitHubGateSteps
         $gateSteps = array_values(array_filter($steps, static fn (array $step): bool => self::NAME === $step['name']));
         $passed = static fn (array $step): bool => 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null);
 
-        if ([] === $gateSteps || !array_all($gateSteps, $passed) || array_any($jobs, $this->mayHideAGateStep(...))) {
+        if ([] === $gateSteps || !array_all($gateSteps, $passed) || $this->lacksAPart($jobs) || array_any($jobs, $this->mayHideAGateStep(...))) {
             return null;
         }
 
@@ -74,7 +74,20 @@ final readonly class GitHubGateSteps
         return is_string($conclusion) && '' !== $conclusion ? $conclusion : throw new ForgeReadFailed(sprintf('GitHub listed the completed entry %d without its conclusion.', $this->ci->idOf($entry)));
     }
 
-    // An unfinished job may not have reached its gate step yet, GitHub lists no steps for one cancelled before it started, and a gate job that failed while it was set up lists only that step, so what each would have shown is unknown.
+    // Only once a part of the split is listed, because an earlier run has the first job alone.
+    /**
+     * @param list<array<mixed>> $jobs
+     *
+     * @throws ForgeReadFailed
+     */
+    private function lacksAPart(array $jobs): bool
+    {
+        $listed = array_intersect(self::JOBS, array_map($this->ci->nameOf(...), $jobs));
+
+        return !in_array(array_values($listed), [[], [GitHubCiJobs::CHECK_JOB], self::JOBS], true);
+    }
+
+    // An unfinished job may not have reached its gate step yet, GitHub lists no steps for one cancelled before it started, a gate job that failed while it was set up lists only that step, and a skipped one ran nothing, so what each would have shown is unknown.
     /**
      * @param array<mixed> $job
      *
@@ -83,13 +96,13 @@ final readonly class GitHubGateSteps
     private function mayHideAGateStep(array $job): bool
     {
         $conclusion = $this->conclusionOf($job);
-        if (in_array($conclusion, [null, 'skipped'], true)) {
-            return null === $conclusion;
-        }
-
         $steps = array_column($this->stepsOf($job), 'name');
 
-        return [] === $steps || (in_array($this->ci->nameOf($job), self::JOBS, true) && !in_array(self::NAME, $steps, true));
+        return match (true) {
+            null === $conclusion => true,
+            in_array($this->ci->nameOf($job), self::JOBS, true) => !in_array(self::NAME, $steps, true),
+            default => [] === $steps && 'skipped' !== $conclusion,
+        };
     }
 
     /**

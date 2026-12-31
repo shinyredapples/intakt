@@ -399,7 +399,7 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         $this->serveJobsOfRun(901, [
             [...$this->job(9902, 901, 'success'), 'steps' => [[...$this->gateStep('success'), 'started_at' => '2026-12-11T09:31:00Z']]],
             $this->job(9901, 901, 'success'),
-            [...$this->job(9903, 901, 'skipped'), 'steps' => []],
+            [...$this->job(9903, 901, 'skipped'), 'name' => 'nightly-failed', 'steps' => []],
         ]);
 
         self::assertEquals(self::gateStepStart(), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
@@ -431,10 +431,35 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
         yield 'failed while the first part was set up' => [['conclusion' => 'failure', 'steps' => [$setUp]]];
         yield 'failed while another part was set up' => [['name' => 'static', 'conclusion' => 'failure', 'steps' => [$setUp]]];
         yield 'cancelled while the last part was set up' => [['name' => 'gate-tests', 'conclusion' => 'cancelled', 'steps' => [$setUp]]];
+        yield 'another part was skipped' => [['name' => 'gate-tests', 'conclusion' => 'skipped', 'steps' => []]];
+        yield 'passed, with the third part not listed' => [['name' => 'static']];
         yield 'cancelled before it started' => [['conclusion' => 'cancelled', 'steps' => []]];
         yield 'waiting for a runner' => [['status' => 'queued', 'conclusion' => null, 'steps' => []]];
         yield 'running, with the gate step not listed yet' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'success']]]];
         yield 'running its gates' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [$step(null)]]];
+    }
+
+    #[DataProvider('placesOfASkippedPart')]
+    public function testThreePartsPassOnlyWhenNoneOfThemWasSkipped(?int $skipped): void
+    {
+        $jobs = [];
+        foreach (GitHubGateSteps::JOBS as $place => $name) {
+            $jobs[] = [...$this->job(9901 + $place, 901, 'success'), 'name' => $name, ...($place === $skipped ? ['conclusion' => 'skipped', 'steps' => []] : [])];
+        }
+        $this->serveJobsOfRun(901, $jobs);
+
+        self::assertEquals(null === $skipped ? self::gateStepStart() : null, $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    /**
+     * @return iterable<string, array{?int}>
+     */
+    public static function placesOfASkippedPart(): iterable
+    {
+        yield 'none' => [null];
+        yield 'the first' => [0];
+        yield 'the second' => [1];
+        yield 'the third' => [2];
     }
 
     public function testAFailedJobThatRunsNoGatesTakesNothingFromThePass(): void
