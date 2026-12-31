@@ -36,7 +36,6 @@ use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
-use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Uid\Uuid;
 
@@ -67,7 +66,7 @@ final class LedgerRounds
     private ?RoundEndingLookup $lookup = null;
 
     // Kept beside the tokens counted from them, because a round's cost must come from the rows its tokens come from.
-    /** @var list<RecordedEvent|UsageStarted> */
+    /** @var list<RecordedEvent> */
     private array $usage = [];
 
     // Places in the order rows were added, because LedgerClosedChanges compares a close with a round's start by place.
@@ -211,21 +210,10 @@ final class LedgerRounds
     public function callsOf(array $rounds): array
     {
         $tokens = new LedgerTokens();
-        $rows = [];
 
-        foreach ($this->usage as $row) {
-            $read = $row instanceof UsageStarted ? $row : $this->payloads->readUsageStart($row);
-
-            if ($read instanceof UsageStarted) {
-                $tokens->add($read);
-            }
-
-            if (null !== $read) {
-                $rows[] = $read;
-            }
+        foreach ($this->payloads->usageIn($this->usage)->starts as $start) {
+            $tokens->add($start);
         }
-
-        $this->usage = $rows;
 
         return $tokens->callsOf($rounds);
     }
@@ -435,7 +423,7 @@ final class LedgerRounds
         $usage = $this->payloads->usageIn($this->usage);
         $ids = array_map(static fn (ReviewedRound $round): string => $round->round, $rounds);
 
-        return null === $tokens ? $this->costs->costsIn($usage, ...$ids) : $tokens->priced($usage, $this->costs, ...$ids);
+        return $tokens?->priced($usage, $this->costs, ...$ids) ?? $this->costs->costsIn($usage, ...$ids);
     }
 
     /**

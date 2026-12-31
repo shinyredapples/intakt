@@ -55,7 +55,7 @@ final class RoundSpendingTest extends KernelTestCase
         [$tokens, $cost] = $this->spending()->of(['asked'])['asked'];
 
         // As read, because a sum taken page by page may differ from the whole sum in the last bits of a float.
-        self::assertSame($this->whole->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), 'asked')->of('asked')->reading(), $cost->reading());
+        self::assertSame($this->whole->costsIn($this->wholeUsage(), 'asked')->of('asked')->reading(), $cost->reading());
         self::assertEquals([$this->wholeTokensOf('asked'), 300_000], [$tokens, $tokens->prompt]);
     }
 
@@ -100,7 +100,7 @@ final class RoundSpendingTest extends KernelTestCase
 
         [, $cost] = $this->spending()->of(['asked'])['asked'];
 
-        self::assertSame($this->whole->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), 'asked')->of('asked')->reading(), $cost->reading());
+        self::assertSame($this->whole->costsIn($this->wholeUsage(), 'asked')->of('asked')->reading(), $cost->reading());
     }
 
     // Because the calls cut off before their ending gather over an install's life, and pricing them all at once after the last page outgrew the memory a page is read in.
@@ -116,7 +116,7 @@ final class RoundSpendingTest extends KernelTestCase
         $costs = new RowCountingRoundCosts($this->whole);
         [$tokens, $cost] = new RoundSpending($this->ledger, $costs, $this->payloads())->of(['asked'])['asked'];
 
-        self::assertSame($this->whole->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), 'asked')->of('asked')->reading(), $cost->reading());
+        self::assertSame($this->whole->costsIn($this->wholeUsage(), 'asked')->of('asked')->reading(), $cost->reading());
         self::assertEquals($this->wholeTokensOf('asked'), $tokens);
         self::assertLessThanOrEqual(500, $costs->mostRows);
     }
@@ -160,6 +160,11 @@ final class RoundSpendingTest extends KernelTestCase
     private function spending(): RoundSpending
     {
         return new RoundSpending($this->ledger, $this->whole, $this->payloads());
+    }
+
+    private function wholeUsage(): RoundUsage
+    {
+        return $this->payloads()->usageIn(iterator_to_array($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), false));
     }
 
     private function wholeTokensOf(string $round): TokenFigures

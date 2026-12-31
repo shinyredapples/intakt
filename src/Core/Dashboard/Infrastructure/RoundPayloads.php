@@ -136,7 +136,7 @@ final readonly class RoundPayloads
     }
 
     /**
-     * @param list<RecordedEvent|UsageStarted> $rows
+     * @param list<RecordedEvent> $rows
      */
     public function usageIn(array $rows): RoundUsage
     {

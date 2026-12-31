@@ -339,7 +339,8 @@ final class RoundLedgerReadingTest extends KernelTestCase
     public function testRoundsArePricedFromTheGivenUsageRowsWithoutAnotherRead(): void
     {
         $this->recordCall('c1', self::ROUND, 'settled');
-        $given = $this->ledger->readOfKind(LedgerEventKind::UsageRecorded);
+        $rows = $this->ledger->readOfKind(LedgerEventKind::UsageRecorded);
+        $given = RoundUsage::from(iterator_to_array($rows, false), new LedgerPayloads(StoredSerializerFactory::create()));
         $this->recordCall('c2', self::ROUND, 'settled');
         $counting = new ReadCountingLedger($this->ledger);
 

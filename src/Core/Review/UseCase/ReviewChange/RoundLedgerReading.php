@@ -15,7 +15,6 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadDefaults;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
-use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
@@ -178,12 +177,8 @@ final readonly class RoundLedgerReading implements RoundCosts
         return $this->costsIn($this->usageRows->of(...$roundIds), ...$roundIds);
     }
 
-    public function costsIn(RoundUsage|RecordedEvents $usage, string ...$roundIds): RoundCostList
+    public function costsIn(RoundUsage $usage, string ...$roundIds): RoundCostList
     {
-        if ($usage instanceof RecordedEvents) {
-            $usage = RoundUsage::from(iterator_to_array($usage, false), $this->payloads);
-        }
-
         $started = $this->startedByRound($roundIds, $usage->starts);
         $models = $this->roundsByCall($started);
         $costs = array_fill_keys($roundIds, Cost::none());
