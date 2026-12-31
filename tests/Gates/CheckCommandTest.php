@@ -34,6 +34,14 @@ final class CheckCommandTest extends SandboxTestCase
         self::assertStringContainsString('unknown argument', $run->output());
     }
 
+    public function testAnUnknownTestPassIsAUsageError(): void
+    {
+        $run = $this->emptySandbox()->check('--only=tests', '--tests=mysql');
+
+        self::assertSame(2, $run->exitCode());
+        self::assertStringContainsString('--tests names no test pass', $run->output());
+    }
+
     public function testAnUnknownGateNameIsAUsageError(): void
     {
         self::assertSame(2, $this->emptySandbox()->check('--only=magic')->exitCode());

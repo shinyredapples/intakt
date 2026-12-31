@@ -20,14 +20,13 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
 {
     // Every event that runs the gates on a branch's own head: the nightly or a manual run may be the first to meet a new advisory, because a push can reuse a pull request's pass.
     public const array BRANCH_EVENTS = ['push', 'schedule', 'workflow_dispatch'];
-    // The step of .github/workflows/ci.yml that runs `bin/check`, because a summary printed by any other step or job is no gate's verdict.
-    private const string GATE_STEP = 'Run the gates';
     // The workflow that holds the gate step, because a pull request's head can add a workflow of its own with a step of the same name.
     public const string GATE_WORKFLOW = '.github/workflows/ci.yml';
     private const string FAILED = 'failure';
 
     public function __construct(
         private GitHubCiJobs $ci,
+        private GitHubGateSteps $steps,
         private GitHubJobLogs $logs,
         private CheckSummary $summary,
         private LogStamps $stamps,
@@ -69,7 +68,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
     public function gatePassStartedAt(string $project, ChangeId $change, CommitId $head): ?DateTimeImmutable
     {
         $repository = $this->repositories->addressOf($project);
-        $starts = array_merge(...array_map(fn (array $run): array => $this->passStartsIn($repository, $run), $this->ci->newest($this->gateRunsOfChange($repository, $change, $head))));
+        $starts = array_filter(array_map(fn (array $run): ?DateTimeImmutable => $this->steps->passStartIn($repository, $run), $this->ci->newest($this->gateRunsOfChange($repository, $change, $head))));
 
         return [] === $starts ? null : max($starts);
     }
@@ -153,7 +152,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
      */
     private function failedGateStepOf(array $job): ?GateStepWindow
     {
-        $gateStep = array_find($this->stepsOf($job), static fn (array $step): bool => self::GATE_STEP === $step['name'] && 'failure' === ($step['conclusion'] ?? null));
+        $gateStep = array_find($this->steps->stepsOf($job), static fn (array $step): bool => GitHubGateSteps::NAME === $step['name'] && 'failure' === ($step['conclusion'] ?? null));
         if (!is_array($gateStep)) {
             return null;
         }
@@ -166,51 +165,6 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
             : throw new ForgeReadFailed(sprintf('GitHub listed the failed gate step of job %d without its start or completion.', $this->ci->idOf($job)));
     }
 
-    /**
-     * @param array<mixed> $job
-     *
-     * @return list<array<mixed>>
-     *
-     * @throws ForgeReadFailed
-     */
-    private function stepsOf(array $job): array
-    {
-        $steps = $job['steps'] ?? null;
-        if (!is_array($steps) || !array_is_list($steps) || !array_all($steps, static fn (mixed $step): bool => is_array($step) && is_string($step['name'] ?? null))) {
-            throw new ForgeReadFailed(sprintf('GitHub listed the job %d without its steps.', $this->ci->idOf($job)));
-        }
-
-        return array_values(array_filter($steps, is_array(...)));
-    }
-
-    // A later step's failure takes nothing from the pass, and every job's steps are checked first so the job order cannot hide a malformed one.
-    /**
-     * @param array<mixed> $run
-     *
-     * @return list<DateTimeImmutable>
-     *
-     * @throws ForgeReadFailed
-     */
-    private function passStartsIn(RepositoryAddress $repository, array $run): array
-    {
-        $steps = array_merge(...array_map($this->stepsOf(...), $this->ci->jobsOfListedAttempt($repository, $run)));
-        $passes = array_filter($steps, static fn (array $step): bool => self::GATE_STEP === $step['name'] && 'completed' === ($step['status'] ?? null) && 'success' === ($step['conclusion'] ?? null));
-
-        return array_values(array_map($this->startSecondOf(...), $passes));
-    }
-
-    /**
-     * @param array<mixed> $step
-     *
-     * @throws ForgeReadFailed
-     */
-    private function startSecondOf(array $step): DateTimeImmutable
-    {
-        $started = $step['started_at'] ?? null;
-
-        return is_string($started) ? $this->stamps->momentOf($started)->second() : throw new ForgeReadFailed('GitHub listed a passed gate step without its start.');
-    }
-
     // Empty for a run that passed or still runs, because only a finished failure needs a cause; null for a failure that is no failed gate step of the CI workflow alone, because only that step's summary names a gate.
     /**
      * @param array<mixed> $run
@@ -221,7 +175,7 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
      */
     private function gatesThatAloneFailed(RepositoryAddress $repository, array $run): ?array
     {
-        $conclusion = $this->conclusionOf($run);
+        $conclusion = $this->steps->conclusionOf($run);
         if (in_array($conclusion, [null, ...GitHubCiJobs::NO_FAILURE], true)) {
             return [];
         }
@@ -241,23 +195,6 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
         return [] === $gates ? null : $gates;
     }
 
-    // Null while unfinished, because a step, job or run that still goes has no conclusion yet.
-    /**
-     * @param array<mixed> $entry
-     *
-     * @throws ForgeReadFailed
-     */
-    private function conclusionOf(array $entry): ?string
-    {
-        if ('completed' !== ($entry['status'] ?? null)) {
-            return null;
-        }
-
-        $conclusion = $entry['conclusion'] ?? null;
-
-        return is_string($conclusion) && '' !== $conclusion ? $conclusion : throw new ForgeReadFailed(sprintf('GitHub listed the completed entry %d without its conclusion.', $this->ci->idOf($entry)));
-    }
-
     // A failure in any other step, even after a vouched summary, takes the proof away, because that step's own failure would stay unanswered.
     /**
      * @param array<mixed> $job
@@ -268,14 +205,14 @@ final readonly class GitHubCiGateEvidence implements CiGateEvidence
      */
     private function gatesOfJob(RepositoryAddress $repository, array $job): ?array
     {
-        $conclusion = $this->conclusionOf($job);
+        $conclusion = $this->steps->conclusionOf($job);
         if (in_array($conclusion, GitHubCiJobs::NO_FAILURE, true)) {
             return [];
         }
 
         // Exactly one step that did not pass, and it the failed gate step, because the gate's summary answers for that one step only: a second gate step, a cancel or a step completed without its conclusion is a result of its own.
-        $notPassed = array_values(array_filter($this->stepsOf($job), static fn (array $step): bool => !in_array($step['conclusion'] ?? null, GitHubCiJobs::NO_FAILURE, true)));
-        $onlyTheGateFailed = 1 === count($notPassed) && self::GATE_STEP === $notPassed[0]['name'] && self::FAILED === ($notPassed[0]['conclusion'] ?? null);
+        $notPassed = array_values(array_filter($this->steps->stepsOf($job), static fn (array $step): bool => !in_array($step['conclusion'] ?? null, GitHubCiJobs::NO_FAILURE, true)));
+        $onlyTheGateFailed = 1 === count($notPassed) && GitHubGateSteps::NAME === $notPassed[0]['name'] && self::FAILED === ($notPassed[0]['conclusion'] ?? null);
         $gateStep = self::FAILED === $conclusion && $onlyTheGateFailed ? $this->failedGateStepOf($job) : null;
         $gates = $gateStep instanceof GateStepWindow ? $this->summary->failedGatesIn($this->logs->linesOf($repository, $this->ci->idOf($job)), $gateStep) : [];
 

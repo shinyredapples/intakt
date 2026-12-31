@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints yes when a run of ci.yml for a pull request into main passed with <sha> as that pull request's head and tested the
-# tree <tree>, else no. A pull request run tests GitHub's merge of the head into the base, not the head itself, so the check
-# job of a pull request into main uploads an artifact named main-tested-tree-<the merge's tree>; a pull request into another
+# tree <tree>, else no. A pull request run tests GitHub's merge of the head into the base, not the head itself, so the
+# tested-tree job of a pull request into main uploads an artifact named main-tested-tree-<the merge's tree>; a pull request into another
 # branch records nothing, because its path filters compared the head with that branch and may have skipped an application
 # change that main lacks. Only that tree counts, not how it came about: it is the head's tree when the head already
 # contained main, as a fast-forward land does, or when the merge added nothing the head lacked. A run whose merge added

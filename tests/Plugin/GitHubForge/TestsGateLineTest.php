@@ -6,7 +6,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Gates\GateResult;
-use Intakt\Gates\TestsGate;
+use Intakt\Gates\TestPasses;
 use Intakt\Plugin\Forge\Contract\CheckTestReport;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\GatesTestPass;
@@ -46,15 +46,25 @@ final class TestsGateLineTest extends TestCase
         self::assertSame(GatesTestPass::Ran, $this->reportIn([GateResult::passed('tests')->withSlowest(['tests/ATest.php' => 1.5])->toJson()])?->gatesPass);
     }
 
-    // The note comes from the gate itself, so a changed wording fails here instead of turning every report into an unknown one.
-    public function testTheNoteTheGateWritesSaysTheGatesPassWasSkipped(): void
+    /**
+     * @return iterable<string, array{string, GatesTestPass}>
+     */
+    public static function notesOfTheGate(): iterable
     {
-        $note = new ReflectionClassConstant(TestsGate::class, 'SKIPPED_GATES_PASS')->getValue();
+        yield 'skipped' => ['SKIPPED_GATES_PASS', GatesTestPass::Skipped];
+        yield 'left to another job' => ['GATES_PASS_LEFT', GatesTestPass::InAnotherJob];
+    }
+
+    // The note comes from the gate itself, so a changed wording fails here instead of turning every report into an unknown one.
+    #[DataProvider('notesOfTheGate')]
+    public function testTheNoteTheGateWritesSaysWhereTheGatesPassWent(string $constant, GatesTestPass $pass): void
+    {
+        $note = new ReflectionClassConstant(TestPasses::class, $constant)->getValue();
         self::assertIsString($note);
 
         $report = $this->reportIn([GateResult::passed('tests')->withSlowest(['tests/ATest.php' => 1.5])->noted($note)->toJson()]);
 
-        self::assertEquals(new CheckTestReport([new SlowTestFile('tests/ATest.php', 1.5)], GatesTestPass::Skipped), $report);
+        self::assertEquals(new CheckTestReport([new SlowTestFile('tests/ATest.php', 1.5)], $pass), $report);
     }
 
     public function testAFailedGateStillNamesItsSlowestFiles(): void

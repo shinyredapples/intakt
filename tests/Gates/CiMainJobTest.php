@@ -6,12 +6,13 @@ namespace Intakt\Tests\Gates;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * @phpstan-type Step array{name?: string, id?: string, if?: string, run?: string, env?: array<string, string|int>, uses?: string, with?: array<string, string|int>}
- * @phpstan-type Job array{if?: string, needs?: string|list<string>, 'timeout-minutes'?: int, permissions?: array<string, string>, strategy?: array<string, mixed>, services?: array<string, mixed>, steps?: list<Step>}
+ * @phpstan-type Step array{name?: string, id?: string, if?: string, run?: string, env?: array<string, string|int>, uses?: string, with?: array<string, string|int|bool>}
+ * @phpstan-type Job array{name?: string, if?: string, needs?: string|list<string>, 'timeout-minutes'?: int, permissions?: array<string, string>, strategy?: array<string, mixed>, services?: array<string, mixed>, steps?: list<Step>}
  * @phpstan-type WorkflowFile array{permissions: array<string, string>, jobs: array<string, Job>}
  */
 #[CoversNothing]
@@ -189,20 +190,42 @@ final class CiMainJobTest extends SandboxTestCase
         }
     }
 
-    public function testAPullRequestRunIntoMainRecordsTheTreeOfTheMergeItTestedAfterTheGates(): void
+    // Every part has its job here: a part without one would leave its gates out unnoticed. The SQLite tests pin the part that runs this test.
+    public function testTheGatesRunInThreePartsThatAllEnd(): void
     {
-        $steps = $this->job('check')['steps'] ?? [];
-        $names = array_map(static fn (array $step): string => $step['name'] ?? '', $steps);
-        $record = $this->step('check', 'tested-tree');
+        $job = $this->job('check');
+
+        self::assertSame('${{ matrix.part }}', $job['name'] ?? null);
+        self::assertSame(['fail-fast' => false, 'matrix' => ['part' => ['check', 'static', 'gate-tests']]], $job['strategy'] ?? null);
+    }
+
+    public function testAPullRequestRunIntoMainRecordsTheTreeOfTheMergeItTestedOnlyWhenEveryPartPassed(): void
+    {
+        $job = $this->job('tested-tree');
+        $steps = $job['steps'] ?? [];
+        $record = $this->step('tested-tree', 'tested-tree');
         $upload = $steps[count($steps) - 1];
 
-        self::assertGreaterThan(array_search('Run the gates', $names, true), array_search('Record the tested tree', $names, true));
-        self::assertSame(self::INTO_MAIN, $record['if'] ?? null);
+        self::assertSame('check', $job['needs'] ?? null);
+        self::assertSame("\${{ !cancelled() && needs.check.result == 'success' && ".self::INTO_MAIN.' }}', $job['if'] ?? null);
+        self::assertSame(['persist-credentials' => false], $steps[0]['with'] ?? null);
         self::assertStringContainsString('git rev-parse "$GITHUB_SHA^{tree}"', $record['run'] ?? '');
-        self::assertSame(self::INTO_MAIN, $upload['if'] ?? null);
+        self::assertSame("steps.tested-tree.outputs.tree != ''", $upload['if'] ?? null);
         self::assertMatchesRegularExpression('/^actions\/upload-artifact@[0-9a-f]{40}$/', $upload['uses'] ?? '');
         self::assertSame('main-tested-tree-${{ steps.tested-tree.outputs.tree }}', $upload['with']['name'] ?? null);
         self::assertTrue($upload['with']['overwrite'] ?? null);
+    }
+
+    #[TestWith(['main', "tree=01234\n"])]
+    #[TestWith(['MAIN', ''])]
+    public function testOnlyTheExactNameOfMainRecordsATestedTree(string $base, string $written): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('output', '');
+
+        new Process(['bash', '-e', '-c', 'git() { echo 01234; }; '.($this->step('tested-tree', 'tested-tree')['run'] ?? 'exit 9')], $sandbox->root, ['GITHUB_BASE_REF' => $base, 'GITHUB_SHA' => 'abcdef', 'GITHUB_OUTPUT' => $sandbox->root.'/output', 'RUNNER_TEMP' => $sandbox->root])->mustRun();
+
+        self::assertStringEqualsFile($sandbox->root.'/output', $written);
     }
 
     /**

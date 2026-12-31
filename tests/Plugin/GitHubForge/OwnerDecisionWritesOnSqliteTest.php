@@ -27,16 +27,14 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\OwnerOnlyWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
-use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
-use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
-use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -119,7 +117,7 @@ final class OwnerDecisionWritesOnSqliteTest extends KernelTestCase
         }
 
         self::bootKernel();
-        $this->migrateAnEmptyDatabase();
+        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted before the migrations.'));
         $this->recordGitHub();
     }
 
@@ -182,18 +180,6 @@ final class OwnerDecisionWritesOnSqliteTest extends KernelTestCase
         $count = self::getContainer()->get('doctrine.dbal.default_connection')->fetchOne("SELECT COUNT(*) FROM ledger_event WHERE kind LIKE 'owner_%'");
 
         return is_numeric($count) ? (int) $count : self::fail('The ledger could not be counted.');
-    }
-
-    private function migrateAnEmptyDatabase(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        $application = new Application(self::$kernel ?? self::fail('The kernel is booted before the migrations.'));
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        $console->assertCommandIsSuccessful($console->getDisplay());
-        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
-        self::getContainer()->get('doctrine.dbal.default_connection')->close();
     }
 
     private function recordGitHub(): void

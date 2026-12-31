@@ -10,7 +10,7 @@ Set the repository variable `CI_RUNS_ON` (Settings, Secrets and variables, Actio
 ["self-hosted","linux","x64","intakt-ci"]
 ```
 
-These jobs then run on a runner with all of those labels: `main`, `check`, `journeys`, `changes`, `persistence-engine` and `image` from `ci.yml`, `journeys` from `journeys.yml`, `image` from `release-image.yml` and `publish` from `ci-image.yml` (both push to `ghcr.io`, see [The published CI image](#the-published-ci-image)), and `publish` from `highlights.yml`.
+These jobs then run on a runner with all of those labels: `main`, `check`, `tested-tree`, `journeys`, `changes`, `persistence-engine` and `image` from `ci.yml`, `journeys` from `journeys.yml`, `image` from `release-image.yml` and `publish` from `ci-image.yml` (both push to `ghcr.io`, see [The published CI image](#the-published-ci-image)), and `publish` from `highlights.yml`.
 
 These jobs always run on GitHub's `ubuntu-24.04`. The `ref` job of `ci.yml` does, so that a broken runner of yours does not fail it, and so does its `persistence` job, which only reads the engine jobs' results.
 
@@ -79,11 +79,11 @@ Both `journeys` jobs get the same seccomp profile as `check` (`.github/ci/seccom
 
 ## What Intakt reads from a run
 
-Intakt names the gates that failed on a commit from the log of the `check` job's `Run the gates` step: the last line `bin/check` prints, `{"result":"fail","failed":[...]}`, lists them when the runner's `Process completed with exit code 1.` follows it ([Forge contract](../architecture/forge-contract.md#failed-gates-of-an-exact-head)). Only lines stamped from the step's `started_at` up to its `completed_at` count, and in that last second only those before the next step's `##[group]Run` header.
+Intakt names the gates that failed on a commit from the log of the `Run the gates` step of each failed job (`check`, `static` or `gate-tests`): the last line `bin/check` prints, `{"result":"fail","failed":[...]}`, lists them when the runner's `Process completed with exit code 1.` follows it ([Forge contract](../architecture/forge-contract.md#failed-gates-of-an-exact-head)). Only lines stamped from the step's `started_at` up to its `completed_at` count, and in that last second only those before the next step's `##[group]Run` header.
 
 A later step that fails after that second does not hide the gates; one that fails within it names no gate, because a kill after a printed header looks the same.
 
-Whether a pull request's head passed the gates is read from the step alone, not its log: a `Run the gates` step that completed with conclusion `success` in a run of `.github/workflows/ci.yml`. Keep that workflow's path and the step's name, because a step of that name in another workflow counts as no pass.
+Whether a pull request's head passed the gates is read from the step alone, not its log: every `Run the gates` step of a run of `.github/workflows/ci.yml` completed with conclusion `success`, and none of `check`, `static` and `gate-tests` ended without that step. Keep that workflow's path and the step's name, because a step of that name in another workflow counts as no pass.
 
 A runner or wrapper that renames the step, changes or drops that line or prints its own output after it leaves the failed job without a named gate, and a vouched summary in another shape fails the read.
 

@@ -26,6 +26,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubGateSteps;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\LogMoment;
@@ -49,6 +50,7 @@ use Uri\Rfc3986\Uri;
 
 // The read as the SQLite test install wires it, with GitHub scripted in the shape of the advisory case (#4870 the issue, #4871 and #4872 its pull requests), so exact-head attribution is proven through the container.
 #[CoversClass(GitHubCiGateEvidence::class)]
+#[CoversClass(GitHubGateSteps::class)]
 #[CoversClass(GitHubCiJobs::class)]
 #[CoversClass(CheckSummary::class)]
 #[CoversClass(FailedCiGate::class)]
@@ -389,6 +391,95 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
 
         self::assertEquals(self::gateStepStart(), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
         self::assertSame([self::CANDIDATE_RUNS, 'jobs/901'], $this->requests);
+    }
+
+    // A re-run of one part lists the others with their first times, so the latest start would make an old pass look new.
+    public function testAPassSpreadOverSeveralJobsStartedWithTheEarliestOfThem(): void
+    {
+        $this->serveJobsOfRun(901, [
+            [...$this->job(9902, 901, 'success'), 'steps' => [[...$this->gateStep('success'), 'started_at' => '2026-12-11T09:31:00Z']]],
+            [...$this->job(9901, 901, 'success'), 'name' => 'static'],
+            [...$this->job(9904, 901, 'success'), 'name' => 'gate-tests', 'steps' => [[...$this->gateStep('success'), 'started_at' => '2026-12-11T09:32:00Z']]],
+            [...$this->job(9903, 901, 'skipped'), 'name' => 'nightly-failed', 'steps' => []],
+        ]);
+
+        self::assertEquals(self::gateStepStart(), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    /**
+     * @param array<string, mixed> $other
+     */
+    #[DataProvider('jobsThatDidNotPassTheirGates')]
+    public function testAPassedGateStepIsNoPassWhileAnotherJobsGatesAreNotKnownToHavePassed(array $other): void
+    {
+        $jobs = [];
+        foreach (GitHubGateSteps::JOBS as $place => $name) {
+            $jobs[] = [...$this->job(9901 + $place, 901, 'success'), 'name' => $name, ...($name === ($other['name'] ?? 'gate-tests') ? $other : [])];
+        }
+        $this->serveJobsOfRun(901, $jobs);
+
+        self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function jobsThatDidNotPassTheirGates(): iterable
+    {
+        $step = static fn (?string $conclusion): array => ['name' => 'Run the gates', 'number' => 12, 'status' => null === $conclusion ? 'in_progress' : 'completed', 'conclusion' => $conclusion, 'started_at' => self::GATE_STEP_START, 'completed_at' => null];
+
+        $setUp = ['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'failure'];
+
+        yield 'failed' => [['conclusion' => 'failure', 'steps' => [$step('failure')]]];
+        yield 'stopped before the gates' => [['conclusion' => 'failure', 'steps' => [$step('skipped')]]];
+        yield 'cancelled during the gates' => [['conclusion' => 'cancelled', 'steps' => [$step('cancelled')]]];
+        yield 'failed while the first part was set up' => [['name' => 'check', 'conclusion' => 'failure', 'steps' => [$setUp]]];
+        yield 'failed while another part was set up' => [['name' => 'static', 'conclusion' => 'failure', 'steps' => [$setUp]]];
+        yield 'cancelled while the last part was set up' => [['name' => 'gate-tests', 'conclusion' => 'cancelled', 'steps' => [$setUp]]];
+        yield 'cancelled before it started' => [['conclusion' => 'cancelled', 'steps' => []]];
+        yield 'waiting for a runner' => [['status' => 'queued', 'conclusion' => null, 'steps' => []]];
+        yield 'running, with the gate step not listed yet' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'success']]]];
+        yield 'running its gates' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [$step(null)]]];
+    }
+
+    public function testTwoPassedPartsAreNoPassWhenTheThirdIsNotListed(): void
+    {
+        $this->serveJobsOfRun(901, [$this->job(9901, 901, 'success'), [...$this->job(9902, 901, 'success'), 'name' => 'static']]);
+
+        self::assertNull($this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    #[DataProvider('placesOfASkippedPart')]
+    public function testThreePartsPassOnlyWhenNoneOfThemWasSkipped(?int $skipped): void
+    {
+        $jobs = [];
+        foreach (GitHubGateSteps::JOBS as $place => $name) {
+            $jobs[] = [...$this->job(9901 + $place, 901, 'success'), 'name' => $name, ...($place === $skipped ? ['conclusion' => 'skipped', 'steps' => []] : [])];
+        }
+        $this->serveJobsOfRun(901, $jobs);
+
+        self::assertEquals(null === $skipped ? self::gateStepStart() : null, $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
+    }
+
+    /**
+     * @return iterable<string, array{?int}>
+     */
+    public static function placesOfASkippedPart(): iterable
+    {
+        yield 'none' => [null];
+        yield 'the first' => [0];
+        yield 'the second' => [1];
+        yield 'the third' => [2];
+    }
+
+    public function testAFailedJobThatRunsNoGatesTakesNothingFromThePass(): void
+    {
+        $this->serveJobsOfRun(901, [
+            $this->job(9901, 901, 'success'),
+            [...$this->job(9902, 901, 'failure'), 'name' => 'journeys', 'steps' => [['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'failure']]],
+        ]);
+
+        self::assertEquals(self::gateStepStart(), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
     }
 
     public function testPassesOnTwoEventsAnswerTheLaterStart(): void
@@ -924,6 +1015,17 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     private function gateStep(string $conclusion): array
     {
         return ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => $conclusion, 'started_at' => self::GATE_STEP_START, 'completed_at' => self::GATE_STEP_END];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $jobs
+     */
+    private function serveJobsOfRun(int $run, array $jobs): void
+    {
+        $this->answers = [
+            'runs/'.self::SHARED_HEAD => $this->listing('workflow_runs', [$this->candidateRun($run, 'success')]),
+            'jobs/'.$run => $this->listing('jobs', $jobs),
+        ];
     }
 
     /**

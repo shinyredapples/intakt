@@ -116,7 +116,7 @@ final readonly class CheckCommand
         }
 
         return array_values(array_filter(
-            $this->gates($options->testMerge),
+            $this->gates($options->testMerge, $options->tests),
             static fn (Gate $gate): bool => ([] === $options->only || in_array($gate->name(), $options->only, true)) && !in_array($gate->name(), $options->skip, true),
         ));
     }
@@ -170,7 +170,7 @@ final readonly class CheckCommand
     /**
      * @return list<Gate>
      */
-    private function gates(?string $testMerge): array
+    private function gates(?string $testMerge, ?TestsPass $tests = null): array
     {
         return [
             new EnvironmentGate(PhpRuntime::current()),
@@ -180,7 +180,7 @@ final readonly class CheckCommand
             new ArchitectureGate(),
             new CommentsGate(),
             new ComposerAuditGate(),
-            new TestsGate(),
+            new TestsGate(only: $tests),
             new WorkingTreeSecretsGate(),
             new HistorySecretsGate(),
             new CommitSubjectsGate($testMerge),

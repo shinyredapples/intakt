@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\TestPasses;
 use Intakt\Gates\TestsGate;
+use Intakt\Gates\TestsPass;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 #[CoversClass(TestsGate::class)]
+#[CoversClass(TestPasses::class)]
+#[CoversClass(TestsPass::class)]
 final class TestsGateTest extends SandboxTestCase
 {
     private const string FAILING_GATE_TEST = <<<'FIXTURE'
@@ -138,6 +142,36 @@ final class TestsGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('tests'), $run->output());
         self::assertStringContainsString('git', $run->findingsOf('tests'));
+    }
+
+    // The gate test of the change fails, so each run's verdict shows which pass it ran.
+    public function testEachPassRunsAloneWhenItIsAskedFor(): void
+    {
+        $sandbox = $this->branchOffABaseWithAFailingGateTest();
+        $sandbox->write('bin/instance', "<?php\n");
+        $sandbox->commitAll('fix: change the instance script');
+
+        $sqlite = $sandbox->check('--only=tests', '--base=main', '--tests=sqlite');
+        $gates = $sandbox->check('--only=tests', '--base=main', '--tests=gates');
+
+        self::assertTrue($sqlite->passed('tests'), $sqlite->output());
+        self::assertSame(['tests/SampleTest.php'], $sqlite->slowestFilesOf('tests'));
+        self::assertStringContainsString('gates pass left to a run with --tests=gates', $sqlite->noteOf('tests'));
+        self::assertTrue($gates->failed('tests'), $gates->output());
+        self::assertSame(['tests/Gates/GateTest.php'], $gates->slowestFilesOf('tests'));
+    }
+
+    public function testTheGatesPassAskedForAloneSaysSoWhenTheChangeSkipsIt(): void
+    {
+        $sandbox = $this->branchOffABaseWithAFailingGateTest();
+        $sandbox->write('src/Report.php', "<?php\n\ndeclare(strict_types=1);\n");
+        $sandbox->commitAll('feat: add a report');
+
+        $run = $sandbox->check('--only=tests', '--base=main', '--tests=gates');
+
+        self::assertTrue($run->passed('tests'), $run->output());
+        self::assertStringContainsString('gates pass skipped', $run->noteOf('tests'));
+        self::assertStringNotContainsString('"slowest"', $run->output());
     }
 
     private function branchOffABaseWithAFailingGateTest(string ...$scripts): Sandbox

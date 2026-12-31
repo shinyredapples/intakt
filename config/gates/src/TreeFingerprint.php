@@ -359,7 +359,7 @@ final readonly class TreeFingerprint
         ksort($environment);
 
         return [
-            serialize([$this->options->mode->name, $this->options->only, $this->options->skip, $this->options->base, $this->options->testMerge]),
+            serialize([$this->options->mode->name, $this->options->only, $this->options->skip, $this->options->base, $this->options->testMerge, $this->options->tests?->value]),
             serialize([PHP_VERSION, $extensions, ini_get_all(null, false)]),
             serialize($environment),
         ];

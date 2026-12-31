@@ -62,6 +62,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiStartNudges;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubGateSteps;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOpenBlockers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
@@ -105,6 +106,7 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(GitHubOpenBlockers::class)]
 #[CoversClass(TaskOfChange::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
+#[UsesClass(GitHubGateSteps::class)]
 #[UsesClass(GitHubBlockerMarks::class)]
 #[UsesClass(GitHubProjectBranches::class)]
 #[UsesClass(GitHubForgeBranches::class)]

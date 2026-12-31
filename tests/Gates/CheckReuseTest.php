@@ -121,6 +121,15 @@ final class CheckReuseTest extends CheckReuseTestCase
         self::assertStringContainsString('--journeys runs alone, without --fast, --reuse,', $run->output());
     }
 
+    public function testAPassOfOneTestPassStandsForNoOther(): void
+    {
+        $sandbox = $this->committedSandbox("clean\n");
+        $fingerprint = static fn (string ...$arguments): ?string => new TreeFingerprint($sandbox->root, $sandbox->root, Options::fromArguments(array_values($arguments)), [])->taken();
+
+        self::assertNotNull($fingerprint());
+        self::assertCount(3, array_unique([$fingerprint(), $fingerprint('--tests=sqlite'), $fingerprint('--tests=gates')]));
+    }
+
     public function testReuseIsOnlyAskedForByItsOwnArgument(): void
     {
         self::assertSame([false, true], [Options::fromArguments(['--fast'])->reuse, Options::fromArguments(['--fast', '--reuse'])->reuse]);

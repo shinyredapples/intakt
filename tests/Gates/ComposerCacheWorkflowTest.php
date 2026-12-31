@@ -6,6 +6,7 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\ProcessResult;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Yaml\Yaml;
 
 // No locked package carries a checksum, so an archive a pull request plants in Composer's cache would be installed unchecked by a later main run.
@@ -49,7 +50,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         $save = $this->step("Save Composer's cache");
 
         self::assertSame('actions/cache/save', strstr($save['uses'] ?? '', '@', true));
-        self::assertSame("steps.gates.outputs.save == 'true' && steps.composer-cache.outputs.cache-hit != 'true'", $save['if'] ?? null);
+        self::assertSame("matrix.part == 'check' && steps.gates.outputs.save == 'true' && steps.composer-cache.outputs.cache-hit != 'true'", $save['if'] ?? null);
         self::assertSame('${{ steps.composer-cache.outputs.cache-primary-key }}', $save['with']['key'] ?? null);
         self::assertSame([], array_values(array_filter($this->steps(), static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache@'))), 'The check job must not use actions/cache, which saves on every event.');
     }
@@ -68,7 +69,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, 'pull_request', 'refs/pull/1/merge');
+        $result = $this->runGates($sandbox, 'pull_request');
 
         self::assertTrue($result->succeeded(), $result->errors);
         $arguments = $this->dockerArguments($sandbox);
@@ -82,7 +83,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, 'push', 'refs/heads/main');
+        $result = $this->runGates($sandbox, 'push');
 
         self::assertTrue($result->succeeded(), $result->errors);
         $arguments = $this->dockerArguments($sandbox);
@@ -95,7 +96,7 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
 
-        $result = $this->runGates($sandbox, 'schedule', 'refs/heads/main');
+        $result = $this->runGates($sandbox, 'schedule');
 
         self::assertSame('${{ needs.ref.outputs.main }}', $this->step('Run the gates')['env']['MAIN'] ?? null);
         self::assertTrue($result->succeeded(), $result->errors);
@@ -105,11 +106,39 @@ final class ComposerCacheWorkflowTest extends SandboxTestCase
         self::assertStringEqualsFile($sandbox->root.'/out', "save=true\n");
     }
 
-    private function runGates(Sandbox $sandbox, string $event, string $ref): ProcessResult
+    /**
+     * @param list<string> $options
+     */
+    #[TestWith(['check', ['--only=tests', '--tests=sqlite']])]
+    #[TestWith(['static', ['--skip=tests']])]
+    #[TestWith(['gate-tests', ['--only=tests', '--tests=gates']])]
+    public function testEachPartRunsItsShareOfTheGates(string $part, array $options): void
+    {
+        $sandbox = $this->emptySandbox();
+
+        $result = $this->runGates($sandbox, 'pull_request', $part);
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        $arguments = $this->dockerArguments($sandbox);
+        self::assertSame(['bin/check', '--base=origin/main', '--test-merge=merge:head', ...$options], array_slice($arguments, (int) array_search('bin/check', $arguments, true)));
+        self::assertSame('${{ matrix.part }}', $this->step('Run the gates')['env']['PART'] ?? null);
+    }
+
+    public function testAPartWithNoGatesNamedFailsBeforeAnythingRuns(): void
+    {
+        $sandbox = $this->emptySandbox();
+
+        $result = $this->runGates($sandbox, 'pull_request', 'other');
+
+        self::assertFalse($result->succeeded());
+        self::assertFileDoesNotExist($sandbox->root.'/calls');
+    }
+
+    private function runGates(Sandbox $sandbox, string $event, string $part = 'check'): ProcessResult
     {
         $sandbox->write('bin/docker', self::FAKE_DOCKER);
         $sandbox->write('run-the-gates.sh', $this->step('Run the gates')['run'] ?? '');
-        $environment = ['EVENT' => $event, 'GITHUB_REF' => $ref, 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls'];
+        $environment = ['EVENT' => $event, 'GITHUB_REF' => 'pull_request' === $event ? 'refs/pull/1/merge' : 'refs/heads/main', 'BASE_REF' => 'main', 'MERGE_SHA' => 'merge', 'HEAD_SHA' => 'head', 'DISPOSABLE_RUNNER' => 'true', 'RUNNER_ENVIRONMENT' => 'self-hosted', 'RUNNER_TEMP' => $sandbox->root.'/temp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:0123abcd', 'CALLS' => $sandbox->root.'/calls', 'PART' => $part];
         $environment['MAIN'] = 'schedule' === $event ? 'true' : '';
         $environment['GITHUB_OUTPUT'] = $sandbox->root.'/out';
 
