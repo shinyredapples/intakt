@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptAssembly;
+use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ProtectedPart;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Symfony\AI\Platform\Message\UserMessage;
@@ -21,13 +22,16 @@ final readonly class ProtectedPartMessages
 
     public const string UNREADABLE_BESIDE_THE_DELTA = 'Intakt could not read which protected paths the whole change touches, so the whole diff follows as its protected part, for the class you give in "protected" and for nothing else. The delta stays the only diff you judge: report no finding on this part and cite no line of it.';
 
+    public const string TOO_LONG = 'The protected part of the whole change is too long to show you here, so you cannot class all of it. Set "protected" to "loosens" when what you do see already weakens the rules those files enforce. Otherwise leave "protected" and "protected_reason" null, also although the change touches protected paths: the owner then decides.';
+
     public function __construct(
         private Fence $fence,
         private PromptAssembly $assembly,
+        private PromptCut $cut,
     ) {
     }
 
-    // Fenced, because file names and the diff are the author's text; never cut, because a reviewer without file tools could not class what it is not shown. None for a change without protected paths.
+    // Fenced, because file names and the diff are the author's text. Whole or not at all, because a class of a cut part would speak for what the reviewer never saw, while a class it leaves out sends the head to the owner. None for a change without protected paths.
     /**
      * @return list<UserMessage>
      */
@@ -37,15 +41,22 @@ final readonly class ProtectedPartMessages
             return [];
         }
 
-        if (null !== $part->changes->unreadable) {
-            return [null === $part->diff ? $this->assembly->notice(self::UNREADABLE) : $this->assembly->user(self::UNREADABLE_BESIDE_THE_DELTA, $this->fence->wrap(UntrustedSource::ProtectedPart, $part->diff))];
+        $text = $part->untrustedText();
+        if ($this->cut->cuts($text)) {
+            return [$this->assembly->notice(self::TOO_LONG)];
         }
 
-        // As JSON, because git allows a line break in a file name, which would read as another path; invalid bytes replaced, because a prompt takes only text.
-        $paths = json_encode([...$part->changes->paths], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $isUnreadable = null !== $part->changes->unreadable;
+        if ($isUnreadable && null === $part->diff) {
+            return [$this->assembly->notice(self::UNREADABLE)];
+        }
 
-        return [null === $part->diff
-            ? $this->assembly->user(self::PATHS, $this->fence->wrap(UntrustedSource::ProtectedPart, $paths))
-            : $this->assembly->user(self::PART_BESIDE_THE_DELTA, $this->fence->wrap(UntrustedSource::ProtectedPart, $paths."\n\n".$part->diff))];
+        $intro = match (true) {
+            $isUnreadable => self::UNREADABLE_BESIDE_THE_DELTA,
+            null === $part->diff => self::PATHS,
+            default => self::PART_BESIDE_THE_DELTA,
+        };
+
+        return [$this->assembly->user($intro, $this->fence->wrap(UntrustedSource::ProtectedPart, $text))];
     }
 }

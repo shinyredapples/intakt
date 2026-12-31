@@ -30,6 +30,7 @@ use Intakt\Core\Review\Infrastructure\ReReviewMessages;
 use Intakt\Core\Review\Infrastructure\ReviewerMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Platform\Message\MessageBag;
@@ -141,6 +142,37 @@ final class ReviewerPromptReReviewTest extends TestCase
         self::assertSame(ProtectedPartMessages::UNREADABLE, $whole[2]);
         self::assertStringStartsWith(ProtectedPartMessages::UNREADABLE_BESIDE_THE_DELTA."\n\n<<<UNTRUSTED protected part", (string) $scoped[3]);
         self::assertStringNotContainsString('mirrors', implode("\n", [...$whole, ...$scoped]));
+    }
+
+    /**
+     * @return iterable<string, array{ProtectedPart}>
+     */
+    public static function partsOneByteOverTheCeiling(): iterable
+    {
+        $long = ProtectedChanges::touching(new Paths(str_repeat('y', PromptCut::CEILING_BYTES - 3)));
+
+        yield 'a list of paths beside the whole diff' => [new ProtectedPart($long)];
+        yield 'a list of paths with an empty part' => [new ProtectedPart($long, '')];
+        yield 'a list of paths with a small part' => [new ProtectedPart($long, "diff --git a/y b/y\n")];
+        yield 'a part of unreadable paths' => [new ProtectedPart(ProtectedChanges::unreadable('no mirror'), str_repeat('y', PromptCut::CEILING_BYTES + 1))];
+    }
+
+    #[DataProvider('partsOneByteOverTheCeiling')]
+    public function testAProtectedPartTooLongForOnePromptTextIsNamedAndNotShown(ProtectedPart $part): void
+    {
+        [, $texts] = $this->promptWith($this->since(new Verdict(Decision::Approve, [], [], [])), $part);
+
+        self::assertSame(ProtectedPartMessages::TOO_LONG, $texts[3]);
+        self::assertStringNotContainsString('yyyy', implode("\n", $texts));
+    }
+
+    public function testAListOfProtectedPathsAtTheCeilingIsShownWhole(): void
+    {
+        $path = str_repeat('y', PromptCut::CEILING_BYTES - 4);
+
+        [, $texts] = $this->promptWith(null, new ProtectedPart(ProtectedChanges::touching(new Paths($path))));
+
+        self::assertStringContainsString("\n[\"".$path."\"]\n", (string) $texts[2]);
     }
 
     public function testAChangeWithoutProtectedPathsCarriesNoProtectedPart(): void

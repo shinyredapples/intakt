@@ -179,7 +179,7 @@ final readonly class ReviewerPrompt
             $reReview->diffMessageOf($brief->since, $conversation->lane, $this->diffOf($brief)),
             ...$this->cutDiffRuleFor($brief),
             ...$reReview->earlierVerdictOf($brief),
-            ...new ProtectedPartMessages($this->fence, $this->assembly)->of($brief->protected),
+            ...new ProtectedPartMessages($this->fence, $this->assembly, $this->cut)->of($brief->protected),
         ];
 
         // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings, and none for a catch-up review, because the notes can hold what the substitute found on this very change.

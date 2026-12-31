@@ -12,11 +12,13 @@ use Intakt\Core\Review\Contract\ScopedReReview;
 use Intakt\Core\Review\Domain\ReReviewScope;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\ProtectedPartOfDiff;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
 
 // From the list the owner's request goes by (OwnerAsks), because a protected path the reviewer is not told of would get no class and the owner would be asked for nothing.
 final readonly class ProtectedParts
 {
     public function __construct(
+        private HandedOverChanges $handed,
         private ProtectedHeads $heads,
         private PromptCut $cut,
         private ProtectedPartOfDiff $partOf = new ProtectedPartOfDiff(),
@@ -35,20 +37,25 @@ final readonly class ProtectedParts
             return $scope->withProtectedPart(new ProtectedPart($changes));
         }
 
-        // The whole diff when the paths could not be read, because the whole change then counts as protected.
-        $diff = null === $changes->unreadable ? $this->partOf->of($round->diff(), $changes->paths) : $round->diff();
+        // The whole diff, because the whole change then counts as protected. Beside the delta also when it is too long to show, because the whole diff in its place would be cut too and cost the reviewer its delta.
+        if (null !== $changes->unreadable) {
+            return $scope->withProtectedPart(new ProtectedPart($changes, $round->diff()));
+        }
 
-        // Shown the whole diff instead of a part too long for one prompt text, because its class would rest on a cut part while the rules for a cut diff already refuse such an approval.
-        return $this->cut->cuts($diff)
-            ? ReReviewScope::whole($round->diff())->withProtectedPart(new ProtectedPart($changes))
-            : $scope->withProtectedPart(new ProtectedPart($changes, $diff));
+        $paths = new ProtectedPart($changes);
+        $part = new ProtectedPart($changes, $this->partOf->of($round->diff(), $changes->paths));
+
+        // Shown the whole diff instead of a part too long for one prompt text, because a review job gets a cut diff as a file too. Not when the paths alone are too long, because the whole diff names no path the change took back.
+        return $this->cut->cuts($part->untrustedText()) && !$this->cut->cuts($paths->untrustedText())
+            ? ReReviewScope::whole($round->diff())->withProtectedPart($paths)
+            : $scope->withProtectedPart($part);
     }
 
-    // Null for a round without a commit, because no list of protected paths can be read for it and the owner is never asked about it.
+    // Null unless the change is handed to Intakt, because no other change's class raises a request (QueueTheVerdictRequest), so its reviewers are spared the part. Null for a round without a commit too, because no list of protected paths can be read for it.
     private function protectedChangesOf(ReviewRound $round): ?ProtectedChanges
     {
         $head = $round->headHash();
 
-        return null === $head ? null : $this->heads->of($round->project(), $head);
+        return null === $head || !$this->handed->isHandedToIntakt($round->project(), $round->change()) ? null : $this->heads->of($round->project(), $head);
     }
 }

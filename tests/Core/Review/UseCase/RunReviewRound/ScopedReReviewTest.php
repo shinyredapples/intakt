@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use DateTimeImmutable;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
@@ -27,11 +28,15 @@ use Intakt\Core\Review\Infrastructure\UntouchedAfterApproval;
 use Intakt\Core\Review\UseCase\RunReviewRound\ProtectedParts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -60,6 +65,8 @@ final class ScopedReReviewTest extends KernelTestCase
     private string $base;
 
     private string $firstHead;
+
+    private bool $isHandedOver = true;
 
     public function testTheFirstReviewOfAChangeIsShownTheWholeDiff(): void
     {
@@ -223,14 +230,14 @@ final class ScopedReReviewTest extends KernelTestCase
         self::assertSame($this->repository->diff($this->base, $secondHead), $brief->protected?->diff);
     }
 
-    // Exactly at the ceiling and one byte over it, because only a part the prompt would cut falls back.
+    // Exactly at the ceiling with its list of paths and one byte over it, because only a part too long for one prompt text falls back.
     #[TestWith([0, true])]
     #[TestWith([1, false])]
     public function testAProtectedPartTooLongForAPromptIsShownInTheWholeDiffInstead(int $over, bool $isScoped): void
     {
         $this->protectedAs(ProtectedChanges::touching(new Paths('rules/long.txt')));
         // As long as the part around the file's text, because the helper leaves out the last line break, which stands for the one letter here.
-        $around = strlen($this->repository->diff($this->firstHead, $this->repository->commitFile('rules/long.txt', "x\n")));
+        $around = strlen("[\"rules/long.txt\"]\n\n".$this->repository->diff($this->firstHead, $this->repository->commitFile('rules/long.txt', "x\n")));
         $longHead = $this->repository->commitFile('rules/long.txt', str_repeat('x', PromptCut::CEILING_BYTES - $around + $over)."\n");
         $this->reviewedAt($longHead);
         $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
@@ -240,6 +247,57 @@ final class ScopedReReviewTest extends KernelTestCase
         self::assertSame([$isScoped, $isScoped], [$brief->since instanceof ScopedReReview, null !== $brief->protected?->diff]);
         self::assertSame($isScoped, $brief->change->diff !== $this->repository->diff($this->base, $secondHead));
         self::assertSame(['rules/long.txt'], [...$brief->protected->changes->paths ?? []]);
+    }
+
+    // Counted with the list of paths, because the prompt holds both in one text.
+    public function testAProtectedPartThatOnlyItsPathsMakeTooLongFallsBackToo(): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('rules/long.txt', 'rules/'.str_repeat('y', 200))));
+        $this->repository->commitFile('rules/long.txt', str_repeat('x', PromptCut::CEILING_BYTES - 300)."\n");
+        $this->reviewedAt($this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second')));
+
+        $brief = $this->reviewedAt($this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second', 'third')))->briefs[self::ROLES[0]];
+
+        self::assertNull($brief->since);
+        self::assertNull($brief->protected?->diff);
+    }
+
+    /**
+     * @return iterable<string, array{ProtectedChanges}>
+     */
+    public static function changesTheWholeDiffWouldNotHelpToClass(): iterable
+    {
+        yield 'the paths could not be read' => [ProtectedChanges::unreadable('no mirror')];
+        // Touched and reverted before the head, so the list is long while the whole diff shows none of them.
+        yield 'the list of paths alone is too long' => [ProtectedChanges::touching(new Paths('rules/'.str_repeat('y', PromptCut::CEILING_BYTES)))];
+    }
+
+    #[DataProvider('changesTheWholeDiffWouldNotHelpToClass')]
+    public function testAReReviewKeepsItsDeltaWhenTheWholeDiffWouldNotHelpToClassTheChange(ProtectedChanges $changes): void
+    {
+        $this->protectedAs($changes);
+        $longHead = $this->repository->commitFile('src/long.txt', str_repeat('x', PromptCut::CEILING_BYTES + 1)."\n");
+        $this->reviewedAt($longHead);
+        $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
+
+        $brief = $this->reviewedAt($secondHead)->briefs[self::ROLES[0]];
+
+        self::assertSame($longHead, $brief->since?->reviewedHead);
+        self::assertStringContainsString("+second\n", $brief->change->diff);
+        self::assertStringNotContainsString('src/long.txt', $brief->change->diff);
+        self::assertInstanceOf(ProtectedPart::class, $brief->protected);
+    }
+
+    // Not even asked for, because only a pull request handed to Intakt raises a request by its class.
+    public function testAChangeNobodyHandedToIntaktShowsNoProtectedPart(): void
+    {
+        $this->protectedAs(ProtectedChanges::unreadable('no mirror'));
+        $this->isHandedOver = false;
+        $first = $this->reviewedAt($this->firstHead);
+        $second = $this->reviewedAt($this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second')));
+
+        self::assertInstanceOf(ScopedReReview::class, $second->briefs[self::ROLES[0]]->since);
+        self::assertSame([null, null], [$first->briefs[self::ROLES[0]]->protected, $second->briefs[self::ROLES[0]]->protected]);
     }
 
     protected function setUp(): void
@@ -281,6 +339,9 @@ final class ScopedReReviewTest extends KernelTestCase
         $queued = count($this->fixture->bus->messages);
         $subject = new ReviewSubject('alpha', $this->repository->path, RoundFixture::TASK, $this->repository->diff($this->base, $head));
         $this->fixture->startSubjectOnCommits($subject, new CommitRange(new CommitId($this->base), new CommitId($head)));
+        if ($this->isHandedOver) {
+            new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', new OpenChange(new ChangeId(RoundFixture::CHANGE), new CommitId($head), new DateTimeImmutable('2026-12-20T09:00:00+00:00')));
+        }
 
         foreach (array_slice($this->fixture->bus->messages, $queued) as $message) {
             $this->fixture->deliver($message, $vendor);
