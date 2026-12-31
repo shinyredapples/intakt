@@ -980,6 +980,14 @@ final class DecideRoundTest extends KernelTestCase
         $this->assertDroppedForItsQuote($this->unchanged('A', $severity));
     }
 
+    #[DataProvider('blockingSeverities')]
+    public function testABlockingFindingWhoseQuoteIsInNoFileOfTheHeadIsDropped(Severity $severity): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "return 0;\n"]);
+
+        $this->assertDroppedForItsQuote($this->unchanged('A', $severity));
+    }
+
     /**
      * @return iterable<string, array{Severity}>
      */
