@@ -131,7 +131,7 @@ final readonly class ListProtectedChanges
      */
     private function floorDecisionOf(array $hits, array $entries): FloorDecision
     {
-        $states = array_map(static fn (FloorHit $hit): array => [$hit->floor->value, $hit->path, $entries[$hit->path] ?? ''], $hits);
+        $states = array_map(static fn (FloorHit $hit): array => [array_column($hit->floors, 'value'), $hit->path, $entries[$hit->path] ?? ''], $hits);
 
         // Serialized, because a path may hold any byte and each name's end is marked.
         return new FloorDecision(hash('sha256', serialize($states)), $hits);

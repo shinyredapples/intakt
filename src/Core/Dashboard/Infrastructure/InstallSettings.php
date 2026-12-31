@@ -145,7 +145,7 @@ final readonly class InstallSettings
             $this->perProject(BuildRouting::DEFAULT_TIER->value, array_map(static fn (array $build): string => $build['tier'], $this->routing), 'build', 'tier'),
             $this->perProject(self::NO_PATHS, array_map(fn (array $build): string => $this->listed($build['sensitive_paths']), $this->routing), 'build', 'sensitive_paths'),
             $this->perProject($this->listed(array_column(Setback::cases(), 'value')), array_map(fn (array $build): string => $this->listed($build['escalate_on'], 'Never'), $this->routing), 'build', 'escalate_on'),
-            $this->perProject(self::NO_PATHS, array_map($this->listed(...), $this->protectedPaths), 'protected_paths'),
+            $this->protectedFiles(),
             $this->perProject($this->characters(ReviewSizeLimit::DEFAULT_CHARACTERS), array_map($this->characters(...), $this->sizeLimits), 'review_size_limit'),
             $this->perProject('Off', array_map(static fn (array $cleanup): string => $cleanup['clean_other_branches'] ? 'On' : 'Off', $this->branchCleanups), 'clean_other_branches'),
             $this->perProject(self::NO_PATHS, array_map(fn (array $cleanup): string => $this->listed($cleanup['keep_branches']), $this->branchCleanups), 'keep_branches'),
@@ -280,6 +280,19 @@ final readonly class InstallSettings
         }
 
         return new ProjectDefault(new SettingInForce($default, SettingOrigin::Default), $overrides);
+    }
+
+    // Set by either key, since the files on a hard floor are protected without an entry of their own.
+    private function protectedFiles(): ProjectDefault
+    {
+        $overrides = [];
+        foreach ($this->protectedPaths as $project => $paths) {
+            if ($this->fileSets('projects', (string) $project, 'protected_paths') || $this->fileSets('projects', (string) $project, 'approval_floors')) {
+                $overrides[] = new ProjectOverride($this->shown((string) $project), $this->listed($paths));
+            }
+        }
+
+        return new ProjectDefault(new SettingInForce(self::NO_PATHS, SettingOrigin::Default), $overrides);
     }
 
     private function characters(int $count): string

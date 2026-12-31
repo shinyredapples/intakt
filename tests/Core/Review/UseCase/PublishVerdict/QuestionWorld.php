@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
 use Closure;
 use Intakt\Core\Git\Contract\DecisionHeads;
+use Intakt\Core\Git\Contract\FloorDecision;
 use Intakt\Core\Git\Contract\HeadDecisionContent;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedDiff;
@@ -41,6 +42,8 @@ final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrite
 
     public string $path = 'bin/check';
 
+    public ?FloorDecision $floor = null;
+
     public string $subject = 'acme/tool';
 
     public string $reason = 'is not from a trusted vendor';
@@ -63,7 +66,7 @@ final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrite
     {
         ++$this->contentReads;
 
-        return $this->isReadable ? new HeadDecisionContent(new ProtectedDiff(new Paths($this->path), 'diff'), DependencyDecision::of([new DependencyFinding($this->subject, $this->reason)], [], 'change')) : null;
+        return $this->isReadable ? new HeadDecisionContent(new ProtectedDiff(new Paths($this->path), 'diff', $this->floor), DependencyDecision::of([new DependencyFinding($this->subject, $this->reason)], [], 'change')) : null;
     }
 
     public function isCreatedByIntakt(ChangeId $change): bool

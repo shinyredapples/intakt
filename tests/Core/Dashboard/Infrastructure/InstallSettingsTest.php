@@ -167,6 +167,8 @@ final class InstallSettingsTest extends TestCase
         yield 'branches kept' => [['keep-branches' => ['release']], 'keepBranches', 'release'];
         yield 'build tier' => [['build' => ['tier' => 'strong']], 'buildTier', 'strong'];
         yield 'protected files' => [['protected_paths' => ['bin/check', '.github']], 'protectedFiles', 'bin/check, .github'];
+        yield 'files on a hard floor alone' => [['approval_floors' => ['approval_system' => ['bin/check'], 'permissions' => ['.github']]], 'protectedFiles', 'bin/check, .github'];
+        yield 'files on a hard floor beside others' => [['protected_paths' => ['AGENTS.md'], 'approval_floors' => ['approval_system' => ['bin/check']]], 'protectedFiles', 'AGENTS.md, bin/check'];
         yield 'no protected files' => [['protected_paths' => []], 'protectedFiles', 'None listed'];
         yield 'largest review size limit' => [['review_size_limit' => PHP_INT_MAX], 'reviewSizeLimit', '9,223,372,036,854,775,807 characters'];
         yield 'tiers' => [['tiers' => self::TIERS], 'tiers', 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
@@ -537,8 +539,13 @@ final class InstallSettingsTest extends TestCase
                 $sections[$section][$under] = $project[$section];
             }
             // Under its own key, as the trees get it; tiers only when mapped, since the tree needs all.
-            foreach (array_intersect_key(['build' => $name, 'protected_paths' => $name, 'mode' => $name, 'tiers' => $key], $project) as $section => $under) {
+            foreach (array_intersect_key(['build' => $name, 'mode' => $name, 'tiers' => $key], $project) as $section => $under) {
                 $sections[$section][$under] = [$section => $project[$section]];
+            }
+            // Both keys in one tree, since a floor's files join the protected ones there.
+            $protection = array_intersect_key($project, array_flip(['protected_paths', 'approval_floors']));
+            if ([] !== $protection) {
+                $sections['protected_paths'][$name] = $protection;
             }
             $sections['cleanup'][$name] = array_intersect_key($project, array_flip(['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches']));
         }

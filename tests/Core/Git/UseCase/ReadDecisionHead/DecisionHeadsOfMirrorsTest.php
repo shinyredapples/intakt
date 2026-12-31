@@ -126,7 +126,7 @@ final class DecisionHeadsOfMirrorsTest extends TestCase
         $protected = $this->read('alpha', $head, $this->main)?->protected;
 
         self::assertSame(['bin/check'], [...$protected->paths ?? []]);
-        self::assertEquals([new FloorHit(ApprovalFloor::ApprovalSystem, 'gates/rule'), new FloorHit(ApprovalFloor::Permissions, 'run/job')], $protected?->floor?->hits);
+        self::assertEquals([new FloorHit('gates/rule', [ApprovalFloor::ApprovalSystem]), new FloorHit('run/job', [ApprovalFloor::Permissions])], $protected?->floor?->hits);
     }
 
     public function testAProjectWithoutFloorsShowsNoFloorDecision(): void

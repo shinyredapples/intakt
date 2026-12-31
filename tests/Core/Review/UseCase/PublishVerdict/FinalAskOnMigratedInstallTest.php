@@ -1181,7 +1181,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         $this->passAt('+0 minutes');
 
-        self::assertStringContainsString("Floor paths:\n- approval system floor: <code>gates/rule</code>\n- secrets and permissions floor: <code>.github/workflows/ci.yml</code>", $this->lastAsk());
+        self::assertStringContainsString("Floor paths:\n- secrets and permissions floor: <code>.github/workflows/ci.yml</code>\n- approval system floor: <code>gates/rule</code>", $this->lastAsk());
     }
 
     /**
@@ -2388,7 +2388,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $container->set('github.client', $github);
         $container->set(RecordedIssues::class, $container->get('intakt.test.issue_reads'));
         $container->set(PushedHeadSizing::class, new WithinTheSizeLimit());
-        $container->set(ProtectedHeadsOfMirrors::class, new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => self::PROTECTED_PATHS]));
+        $container->set(ProtectedHeadsOfMirrors::class, new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => self::PROTECTED_PATHS], ['alpha' => self::FLOORS]));
         $changed = new ChangedPaths(new HardenedGit());
         $container->set(DecisionHeadsOfMirrors::class, new DecisionHeadsOfMirrors(new ListProtectedChanges($changed), new DecideDependencyChange($changed, new RevisionFiles(new HardenedGit()), $container->get(Language::class)), $this->scenario->mirrors(), ['alpha' => self::PROTECTED_PATHS], ['alpha' => self::FLOORS]));
         $reads = $container->get(GitHubWatchReads::class);

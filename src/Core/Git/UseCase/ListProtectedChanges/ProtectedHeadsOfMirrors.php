@@ -8,6 +8,7 @@ use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
+use Intakt\Core\Git\Domain\ApprovalFloors;
 use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\Domain\ProjectNameRefused;
 use Intakt\Core\Git\Domain\ProtectedPathRefused;
@@ -18,13 +19,16 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final readonly class ProtectedHeadsOfMirrors implements ProtectedHeads
 {
     /**
-     * @param array<string, list<string>> $protectedPaths
+     * @param array<string, list<string>>                $protectedPaths
+     * @param array<string, array<string, list<string>>> $approvalFloors
      */
     public function __construct(
         private ListProtectedChanges $changes,
         private Mirrors $mirrors,
         #[Autowire(param: GitServices::PROTECTED_PATHS)]
         private array $protectedPaths,
+        #[Autowire(param: GitServices::APPROVAL_FLOORS)]
+        private array $approvalFloors = [],
     ) {
     }
 
@@ -32,7 +36,9 @@ final readonly class ProtectedHeadsOfMirrors implements ProtectedHeads
     public function of(string $project, string $head): ProtectedChanges
     {
         try {
-            return $this->checked($project, $head);
+            $changes = $this->checked($project, $head);
+
+            return $changes->onFloors(...new ApprovalFloors($this->approvalFloors[$project] ?? [])->hitBy([...$changes->paths]));
         } catch (ProjectNameRefused|CommitNameRefused|ProtectedPathRefused $refused) {
             return ProtectedChanges::unreadable($refused->getMessage());
         }

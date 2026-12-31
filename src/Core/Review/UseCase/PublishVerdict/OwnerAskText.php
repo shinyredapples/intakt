@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
+use Closure;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Git\Contract\ApprovalFloor;
 use Intakt\Core\Git\Contract\FloorHit;
@@ -60,7 +61,7 @@ final readonly class OwnerAskText
      */
     public function of(CommitId $head, ProtectedChanges $changes, ?array $shown): CommentBodies
     {
-        return $this->listing($head, $this->introOf($head, $changes, $shown), $this->entriesOf($changes, $shown));
+        return $this->listing($head, $this->introOf($head, $changes, $shown), $this->entriesOf($changes, $shown, static fn (string $path): string => $path));
     }
 
     // The whole request as at the end, because it is then the only one of the head, with the verdict that raised it where that is known.
@@ -72,12 +73,12 @@ final readonly class OwnerAskText
         $concern = $request->verdict instanceof AskAboutVerdict ? ['', ...$this->concernOf($request->verdict)] : [];
         $text = implode("\n", [...$this->introOf($request->head, $changes, $shown), ...$concern]);
         // Counted as if the text always had its full room, because a retry leaves the reason out or no longer finds the verdict, and a first part that then held more paths would leave some of them in no comment.
-        $groups = $this->grouped($request->head, $this->entriesOf($this->redacted($changes), $shown), max(strlen($text), self::VERDICT_TEXT_BYTES));
+        $groups = $this->grouped($request->head, $this->entriesOf($changes, $shown, $this->redactor->redact(...)), max(strlen($text), self::VERDICT_TEXT_BYTES));
 
         return $this->inParts($request->head, $text, $groups);
     }
 
-    // As the question about the same paths lists them, because the forge's scan would otherwise refuse a request over a key-shaped name on every pass.
+    // For the ledger, spelled as a verdict's request and the question about the same paths list them.
     public function redacted(ProtectedChanges $changes): ProtectedChanges
     {
         return $changes->paths->isEmpty() ? $changes : ProtectedChanges::touching(new Paths(...array_map($this->redactor->redact(...), [...$changes->paths])));
@@ -92,12 +93,11 @@ final readonly class OwnerAskText
     // Apart from the request at the end, because a question names one decision and carries to later heads.
     public function question(CommitId $head, ShownDecision $decision): CommentBodies
     {
-        [$intro, $listed] = match (true) {
-            OutcomeCause::DependencyChange === $decision->cause => [self::DEPENDENCY, self::FOUND],
-            [] !== $decision->floors => [self::FLOOR, self::FLOORS_LISTED],
-            default => [self::PROTECTED, self::LISTED],
+        [$intro, $listed, $entries] = match (true) {
+            OutcomeCause::DependencyChange === $decision->cause => [self::DEPENDENCY, self::FOUND, array_map($this->findingLineOf(...), $decision->findings)],
+            [] !== $decision->floors => [self::FLOOR, self::FLOORS_LISTED, array_map(fn (FloorHit $hit): string => $this->pathLineOf($hit->path, $hit), $decision->floors)],
+            default => [self::PROTECTED, self::LISTED, array_map(fn (string $path): string => $this->pathLineOf($path, null), [...$decision->paths])],
         };
-        $entries = self::DEPENDENCY === $intro ? array_map($this->findingLineOf(...), $decision->findings) : $this->pathLines($decision->paths, $decision->floors);
 
         return $this->listing($head, [sprintf(self::HEADING, $head->hash), '', $intro, '', self::EARLY], $this->under($listed, $entries));
     }
@@ -136,17 +136,19 @@ final readonly class OwnerAskText
         return array_find($shown ?? [], static fn (ShownDecision $decision): bool => OutcomeCause::DependencyChange === $decision->cause);
     }
 
+    // Each path's floors looked up before its name is redacted, because two names can read alike afterwards.
     /**
-     * @param ?list<ShownDecision> $shown
+     * @param ?list<ShownDecision>    $shown
+     * @param Closure(string): string $redact
      *
      * @return list<string>
      */
-    private function entriesOf(ProtectedChanges $changes, ?array $shown): array
+    private function entriesOf(ProtectedChanges $changes, ?array $shown, Closure $redact): array
     {
-        $floors = array_merge([], ...array_map(static fn (ShownDecision $decision): array => $decision->floors, $shown ?? []));
+        $hits = array_column($changes->floors, null, 'path');
 
         return [
-            ...$this->under(self::LISTED, $this->pathLines($changes->paths, $floors)),
+            ...$this->under(self::LISTED, array_map(fn (string $path): string => $this->pathLineOf($redact($path), $hits[$path] ?? null), [...$changes->paths])),
             ...$this->under(self::FOUND, array_map($this->findingLineOf(...), $this->dependenciesIn($shown)->findings ?? [])),
         ];
     }
@@ -171,27 +173,15 @@ final readonly class OwnerAskText
         return '- '.$this->spelled($finding->subject).': '.$this->escaped($finding->reason);
     }
 
-    // Each path with the floors it hit in plain words, because a bare path does not say what the owner decides.
-    /**
-     * @param list<FloorHit> $floors
-     *
-     * @return list<string>
-     */
-    private function pathLines(Paths $paths, array $floors): array
+    // With the floors it is on in plain words, because a bare path does not say what the owner decides.
+    private function pathLineOf(string $path, ?FloorHit $hit): string
     {
-        return array_map(function (string $path) use ($floors): string {
-            // Compared as redacted, because the floors are read from the ledger, which holds no key-shaped name.
-            $redacted = $this->redactor->redact($path);
-            $hit = array_map(
-                static fn (FloorHit $hit): string => match ($hit->floor) {
-                    ApprovalFloor::ApprovalSystem => 'approval system floor',
-                    ApprovalFloor::Permissions => 'secrets and permissions floor',
-                },
-                array_filter($floors, static fn (FloorHit $hit): bool => $redacted === $hit->path),
-            );
+        $floors = array_map(static fn (ApprovalFloor $floor): string => match ($floor) {
+            ApprovalFloor::ApprovalSystem => 'approval system floor',
+            ApprovalFloor::Permissions => 'secrets and permissions floor',
+        }, $hit->floors ?? []);
 
-            return '- '.([] === $hit ? '' : implode(' and ', $hit).': ').$this->spelled($path);
-        }, [...$paths]);
+        return '- '.([] === $floors ? '' : implode(' and ', $floors).': ').$this->spelled($path);
     }
 
     // In one piece with the first entry, so no part ends on a heading.

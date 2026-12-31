@@ -30,7 +30,7 @@ final readonly class ApprovalFloors
         $this->lists = $lists;
     }
 
-    // In the order of the floors and then of the paths given, because the same hits must read alike whatever the order of the owner's lists.
+    // In the order of the paths given and each with its floors in one order, because the same hits must read alike whatever the order of the owner's lists.
     /**
      * @param list<string> $paths
      *
@@ -39,9 +39,10 @@ final readonly class ApprovalFloors
     public function hitBy(array $paths): array
     {
         $hits = [];
-        foreach (ApprovalFloor::cases() as $floor) {
-            foreach (array_filter($paths, $this->lists[$floor->value]->lists(...)) as $path) {
-                $hits[] = new FloorHit($floor, $path);
+        foreach ($paths as $path) {
+            $floors = array_values(array_filter(ApprovalFloor::cases(), fn (ApprovalFloor $floor): bool => $this->lists[$floor->value]->lists($path)));
+            if ([] !== $floors) {
+                $hits[] = new FloorHit($path, $floors);
             }
         }
 

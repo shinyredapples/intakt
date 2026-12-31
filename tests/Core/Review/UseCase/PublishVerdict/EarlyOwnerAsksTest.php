@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
 use DateTimeImmutable;
+use Intakt\Core\Git\Contract\ApprovalFloor;
+use Intakt\Core\Git\Contract\FloorDecision;
+use Intakt\Core\Git\Contract\FloorHit;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -113,6 +116,19 @@ final class EarlyOwnerAsksTest extends TestCase
         self::assertStringNotContainsString($token, implode("\n", [...$lines, ...$texts]));
         self::assertStringContainsString('<code>bin/[redacted]</code>', $texts[0]);
         self::assertStringContainsString('<code>acme/[redacted]</code>: has the type "[redacted]"', $texts[1]);
+    }
+
+    // Asked again from the ledger, because only the line of the first pass still tells the two names apart.
+    public function testTwoFloorPathsThatRedactAlikeEachKeepTheirOwnFloorsInTheQuestion(): void
+    {
+        [$first, $second] = ['ghp_'.str_repeat('a1B2c3', 6), 'ghp_'.str_repeat('d4E5f6', 6)];
+        $this->world->floor = new FloorDecision('floors', [new FloorHit('keys/'.$first, [ApprovalFloor::ApprovalSystem]), new FloorHit('keys/'.$second, [ApprovalFloor::ApprovalSystem, ApprovalFloor::Permissions])]);
+        $this->refusedPassesAt(self::HEAD_A);
+
+        $this->passAt(self::HEAD_A);
+
+        self::assertSame([1, $this->world->texts[0]], [$this->world->contentReads, $this->world->texts[1]]);
+        self::assertStringEndsWith("Floor paths:\n- approval system floor: <code>keys/&#91;redacted&#93;</code>\n- approval system floor and secrets and permissions floor: <code>keys/&#91;redacted&#93;</code>", $this->world->texts[1]);
     }
 
     public function testAnAuthorTheForgeDoesNotNameRepeatsNoReadingOfTheHead(): void

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git\UseCase\ListProtectedChanges;
 
+use Intakt\Core\Git\Contract\ApprovalFloor;
 use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\FloorHit;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\Domain\ApprovalFloors;
 use Intakt\Core\Git\Domain\ChangedPath;
 use Intakt\Core\Git\Domain\ChangeNotRead;
 use Intakt\Core\Git\Domain\Mirrors;
@@ -27,6 +30,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(ProtectedHeadsOfMirrors::class)]
 #[CoversClass(ListProtectedChanges::class)]
+#[UsesClass(ApprovalFloors::class)]
+#[UsesClass(FloorHit::class)]
 #[UsesClass(BranchMerge::class)]
 #[UsesClass(ChangedPaths::class)]
 #[UsesClass(ChangedPath::class)]
@@ -52,6 +57,17 @@ final class ProtectedHeadsOfMirrorsTest extends TestCase
         $changes = $this->heads(['alpha' => ['bin/check'], 'beta' => []])->of('alpha', $head);
 
         self::assertSame(['bin/check'], [...$changes->paths]);
+    }
+
+    public function testAHeadNamesEveryFloorOfEachPathThatIsOnOne(): void
+    {
+        $this->repository->commitFile('bin/check', 'two');
+        $head = $this->repository->commitFile('gates/rule', 'one');
+
+        $changes = $this->heads(['alpha' => ['bin/check', 'gates']], ['alpha' => ['permissions' => ['gates/rule'], 'approval_system' => ['gates']]])->of('alpha', $head);
+
+        self::assertSame(['bin/check', 'gates/rule'], [...$changes->paths]);
+        self::assertEquals([new FloorHit('gates/rule', [ApprovalFloor::ApprovalSystem, ApprovalFloor::Permissions])], $changes->floors);
     }
 
     public function testAHeadOfAProjectWithoutAListTouchesNoProtectedPath(): void
@@ -158,13 +174,14 @@ final class ProtectedHeadsOfMirrorsTest extends TestCase
     }
 
     /**
-     * @param array<string, list<string>> $protectedPaths
+     * @param array<string, list<string>>                $protectedPaths
+     * @param array<string, array<string, list<string>>> $floors
      */
-    private function heads(array $protectedPaths): ProtectedHeadsOfMirrors
+    private function heads(array $protectedPaths, array $floors = []): ProtectedHeadsOfMirrors
     {
         $this->repository->checkout('main');
         symlink($this->repository->path.'/.git', $this->mirrors.'/alpha.git');
 
-        return new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), new Mirrors($this->mirrors), $protectedPaths);
+        return new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), new Mirrors($this->mirrors), $protectedPaths, $floors);
     }
 }

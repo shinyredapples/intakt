@@ -41,7 +41,7 @@ final readonly class ShownDecision
         $decisions = [];
         $floor = $content->protected->floor;
         if ($floor instanceof FloorDecision) {
-            $paths = new Paths(...array_unique(array_map(static fn (FloorHit $hit): string => $hit->path, $floor->hits)));
+            $paths = new Paths(...array_column($floor->hits, 'path'));
             // Still a protected decision by its cause, because a verdict may ask about a head that shows one.
             $decisions[] = new self(OutcomeCause::ProtectedPaths, self::named(OutcomeCause::ProtectedPaths, 'floors:'.$floor->identity), $paths, [], $floor->hits);
         }
@@ -65,7 +65,7 @@ final readonly class ShownDecision
             $entry->text('decision') ?? '',
             new Paths(...array_map(static fn (PayloadFields $path): string => $path->text('path') ?? '', $entry->each('paths'))),
             array_map(static fn (PayloadFields $finding): DependencyFinding => new DependencyFinding($finding->text('subject') ?? '', $finding->text('reason') ?? ''), $entry->each('findings')),
-            array_map(static fn (PayloadFields $hit): FloorHit => new FloorHit(ApprovalFloor::from($hit->text('floor') ?? ''), $hit->text('path') ?? ''), $entry->each('floors')),
+            array_map(static fn (PayloadFields $hit): FloorHit => new FloorHit($hit->text('path') ?? '', array_map(static fn (PayloadFields $on): ApprovalFloor => ApprovalFloor::from($on->text('floor') ?? ''), $hit->each('floors'))), $entry->each('floors')),
         );
     }
 
@@ -78,16 +78,16 @@ final readonly class ShownDecision
         return clone($this, [
             'paths' => new Paths(...array_map($redact, iterator_to_array($this->paths, false))),
             'findings' => array_map(static fn (DependencyFinding $finding): DependencyFinding => new DependencyFinding($redact($finding->subject), $redact($finding->reason)), $this->findings),
-            'floors' => array_map(static fn (FloorHit $hit): FloorHit => new FloorHit($hit->floor, $redact($hit->path)), $this->floors),
+            'floors' => array_map(static fn (FloorHit $hit): FloorHit => new FloorHit($redact($hit->path), $hit->floors), $this->floors),
         ]);
     }
 
     /**
-     * @return array{decision: string, cause: string, paths: list<array{path: string}>, findings: list<array{subject: string, reason: string}>, floors?: non-empty-list<array{floor: string, path: string}>}
+     * @return array{decision: string, cause: string, paths: list<array{path: string}>, findings: list<array{subject: string, reason: string}>, floors?: non-empty-list<array{path: string, floors: list<array{floor: string}>}>}
      */
     public function fields(): array
     {
-        $floors = array_map(static fn (FloorHit $hit): array => ['floor' => $hit->floor->value, 'path' => $hit->path], $this->floors);
+        $floors = array_map(static fn (FloorHit $hit): array => ['path' => $hit->path, 'floors' => array_map(static fn (ApprovalFloor $floor): array => ['floor' => $floor->value], $hit->floors)], $this->floors);
 
         return [
             'decision' => $this->identity,

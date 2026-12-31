@@ -70,7 +70,7 @@
     {{ _self.default('sensitive', 'Files that need the strong tier', settings.sensitivePaths, "A build that touches these path patterns starts on the strong tier. Set `build.sensitive_paths` in a project's section.") }}
     {{ _self.default('escalate', 'Setbacks that raise the tier', settings.escalateOn, "After one of these setbacks, the next build runs on the strong tier. Set `build.escalate_on` in a project's section; an empty list turns it off.") }}
     <div class="srow" id="s-protected">
-        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'protected', words: 'Protected files'}, with_context = false) }}</span><p class="d">A change to them always waits for you; <code>.gitmodules</code> and submodules always count. List them under <code>protected_paths</code> in a project's section.</p>{{ _self.overrides(settings.protectedFiles) }}</div>
+        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'protected', words: 'Protected files'}, with_context = false) }}</span><p class="d">A change to them always waits for you; <code>.gitmodules</code> and submodules always count. List them under <code>protected_paths</code> in a project's section; the files under <code>approval_floors</code> count too.</p>{{ _self.overrides(settings.protectedFiles) }}</div>
         {{ _self.value(settings.protectedFiles.default.value, settings.protectedFiles.default.origin.words) }}
     </div>
     {{ _self.default('size-limit', 'Review size limit', settings.reviewSizeLimit, "Read and checked at start; reviews do not use it yet. Set `review_size_limit` in a project's section.") }}
