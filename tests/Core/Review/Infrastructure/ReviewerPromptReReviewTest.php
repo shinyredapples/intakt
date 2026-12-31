@@ -132,6 +132,14 @@ final class ReviewerPromptReReviewTest extends TestCase
         self::assertStringContainsString("\n[\"rules/style.txt\",\"rules/a\\nb.txt\"]\n", (string) $texts[2]);
     }
 
+    public function testAProtectedPartBesideACutWholeDiffSpeaksOfNoDelta(): void
+    {
+        [, $texts] = $this->promptWith(null, new ProtectedPart(ProtectedChanges::touching(new Paths('rules/style.txt')), "diff --git a/rules/style.txt b/rules/style.txt\n"));
+
+        self::assertStringStartsWith(ProtectedPartMessages::PART_BESIDE_THE_CUT_DIFF."\n\n<<<UNTRUSTED protected part", (string) $texts[2]);
+        self::assertStringNotContainsString('delta', (string) $texts[2]);
+    }
+
     public function testAChangeWhoseProtectedPathsCannotBeReadIsClassedAsAWhole(): void
     {
         $unreadable = ProtectedChanges::unreadable('mirrors/alpha.git is no repository');

@@ -8,6 +8,8 @@ use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptAssembly;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ProtectedPart;
+use Intakt\Core\Review\Contract\ReviewBrief;
+use Intakt\Core\Review\Contract\ScopedReReview;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Symfony\AI\Platform\Message\UserMessage;
 
@@ -19,6 +21,8 @@ final readonly class ProtectedPartMessages
     public const string UNREADABLE = 'Intakt could not read which protected paths the whole change touches, so the whole change counts as its protected part: the class you give in "protected" is of the whole change at the head under review.';
 
     public const string PART_BESIDE_THE_DELTA = 'The protected part of the whole change, for the class you give in "protected" and for nothing else: a JSON list of the protected paths the whole change touches, then what the whole diff does to them, also where the delta leaves them alone. A listed path without a diff was changed by a commit of the change, but the whole diff no longer shows it. The delta stays the only diff you judge: report no finding on this part and cite no line of it.';
+
+    public const string PART_BESIDE_THE_CUT_DIFF = 'The diff above was cut, so here is the protected part of the whole change, uncut, for the class you give in "protected" and for nothing else: a JSON list of the protected paths the whole change touches, then what the whole diff does to them. A listed path without a diff was changed by a commit of the change, but the whole diff no longer shows it. The diff above stays cut: what you were told about a cut text still holds.';
 
     public const string UNREADABLE_BESIDE_THE_DELTA = 'Intakt could not read which protected paths the whole change touches, so the whole diff follows as its protected part, for the class you give in "protected" and for nothing else. The delta stays the only diff you judge: report no finding on this part and cite no line of it.';
 
@@ -35,8 +39,9 @@ final readonly class ProtectedPartMessages
     /**
      * @return list<UserMessage>
      */
-    public function of(?ProtectedPart $part): array
+    public function of(ReviewBrief $brief): array
     {
+        $part = $brief->protected;
         if (!$part instanceof ProtectedPart) {
             return [];
         }
@@ -54,7 +59,8 @@ final readonly class ProtectedPartMessages
         $intro = match (true) {
             $isUnreadable => self::UNREADABLE_BESIDE_THE_DELTA,
             null === $part->diff => self::PATHS,
-            default => self::PART_BESIDE_THE_DELTA,
+            $brief->since instanceof ScopedReReview => self::PART_BESIDE_THE_DELTA,
+            default => self::PART_BESIDE_THE_CUT_DIFF,
         };
 
         return [$this->assembly->user($intro, $this->fence->wrap(UntrustedSource::ProtectedPart, $text))];

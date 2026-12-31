@@ -197,7 +197,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   The findings are model text from an earlier head, so they stay fenced, and the verdict only chooses what the reviewer is shown: plain code never counts it as a vote on the new head, and a steered one can at most mislead the reviewer as any finding text can.
 
-  Protected part (#6089): on a protected head of a pull request handed to Intakt, each Code reviewer is also given the protected paths and, beside a delta, their part of the whole diff, fenced as `protected part`. Plain code picks both from the list the owner's request goes by. They serve the class alone, and a steered class approves nothing ([below](#the-class-of-the-protected-part)).
+  Protected part (#6089): on a protected head of a pull request handed to Intakt, each Code reviewer is also given the protected paths and, beside a delta or a cut diff, their part of the whole diff, fenced as `protected part`. Plain code picks both from the list the owner's request goes by. They serve the class alone, and a steered class approves nothing ([below](#the-class-of-the-protected-part)).
 
   Paths and part together hold at most 100000 bytes, so file names a change adds and takes back cannot crowd the diff out of the prompt. A longer text is replaced by Intakt's own note, and a head left without a class for it goes to the owner.
 

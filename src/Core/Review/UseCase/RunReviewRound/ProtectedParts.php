@@ -33,22 +33,13 @@ final readonly class ProtectedParts
             return $scope;
         }
 
-        if (!$scope->since instanceof ScopedReReview) {
+        // The paths alone only beside a whole diff shown uncut, because a cut one can leave out the very part the class is of.
+        if (!$scope->since instanceof ScopedReReview && !$this->cut->cuts($scope->diff)) {
             return $scope->withProtectedPart(new ProtectedPart($changes));
         }
 
-        // The whole diff, because the whole change then counts as protected. Beside the delta also when it is too long to show, because the whole diff in its place would be cut too and cost the reviewer its delta.
-        if (null !== $changes->unreadable) {
-            return $scope->withProtectedPart(new ProtectedPart($changes, $round->diff()));
-        }
-
-        $paths = new ProtectedPart($changes);
-        $part = new ProtectedPart($changes, $this->partOf->of($round->diff(), $changes->paths));
-
-        // Shown the whole diff instead of a part too long for one prompt text, because a review job gets a cut diff as a file too. Not when the paths alone are too long, because the whole diff names no path the change took back.
-        return $this->cut->cuts($part->untrustedText()) && !$this->cut->cuts($paths->untrustedText())
-            ? ReReviewScope::whole($round->diff())->withProtectedPart($paths)
-            : $scope->withProtectedPart($part);
+        // The scope kept also when the part is too long to show, because the findings are judged on it; the prompt then notes the missing part (ProtectedPartMessages). The whole diff for unreadable paths, because the whole change then counts as protected.
+        return $scope->withProtectedPart(new ProtectedPart($changes, null === $changes->unreadable ? $this->partOf->of($round->diff(), $changes->paths) : $round->diff()));
     }
 
     // Null unless the change is handed to Intakt, because no other change's class raises a request (QueueTheVerdictRequest), so its reviewers are spared the part. Null for a round without a commit too, because no list of protected paths can be read for it.

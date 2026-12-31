@@ -8,12 +8,14 @@ use DateTimeImmutable;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
+use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ProtectedPart;
 use Intakt\Core\Review\Contract\ReviewBrief;
+use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ScopedReReview;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
@@ -23,7 +25,9 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\DeltaSinceReview;
+use Intakt\Core\Review\Infrastructure\ProtectedPartMessages;
 use Intakt\Core\Review\Infrastructure\ProtectedPartOfDiff;
+use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use Intakt\Core\Review\Infrastructure\UntouchedAfterApproval;
 use Intakt\Core\Review\UseCase\RunReviewRound\ProtectedParts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -34,17 +38,22 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\Infrastructure\RemembersNothing;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\AI\Platform\Message\UserMessage;
+use Symfony\Component\Uid\UuidV7;
 
 #[Group('persistence')]
 #[CoversClass(ScopedReReviews::class)]
 #[CoversClass(ProtectedParts::class)]
 #[UsesClass(ProtectedPart::class)]
+#[UsesClass(ProtectedPartMessages::class)]
+#[UsesClass(ReviewerPrompt::class)]
 #[UsesClass(ProtectedPartOfDiff::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[UsesClass(ReReviewScope::class)]
@@ -230,10 +239,10 @@ final class ScopedReReviewTest extends KernelTestCase
         self::assertSame($this->repository->diff($this->base, $secondHead), $brief->protected?->diff);
     }
 
-    // Exactly at the ceiling with its list of paths and one byte over it, because only a part too long for one prompt text falls back.
-    #[TestWith([0, true])]
-    #[TestWith([1, false])]
-    public function testAProtectedPartTooLongForAPromptIsShownInTheWholeDiffInstead(int $over, bool $isScoped): void
+    // Exactly at the ceiling with its list of paths and one byte over it, because only a part too long for one prompt text is left out.
+    #[TestWith([0, ProtectedPartMessages::PART_BESIDE_THE_DELTA])]
+    #[TestWith([1, ProtectedPartMessages::TOO_LONG])]
+    public function testAReReviewIsShownAProtectedPartUpToTheCeilingAndToldOfALongerOne(int $over, string $message): void
     {
         $this->protectedAs(ProtectedChanges::touching(new Paths('rules/long.txt')));
         // As long as the part around the file's text, because the helper leaves out the last line break, which stands for the one letter here.
@@ -244,48 +253,79 @@ final class ScopedReReviewTest extends KernelTestCase
 
         $brief = $this->reviewedAt($secondHead)->briefs[self::ROLES[0]];
 
-        self::assertSame([$isScoped, $isScoped], [$brief->since instanceof ScopedReReview, null !== $brief->protected?->diff]);
-        self::assertSame($isScoped, $brief->change->diff !== $this->repository->diff($this->base, $secondHead));
-        self::assertSame(['rules/long.txt'], [...$brief->protected->changes->paths ?? []]);
-    }
-
-    // Counted with the list of paths, because the prompt holds both in one text.
-    public function testAProtectedPartThatOnlyItsPathsMakeTooLongFallsBackToo(): void
-    {
-        $this->protectedAs(ProtectedChanges::touching(new Paths('rules/long.txt', 'rules/'.str_repeat('y', 200))));
-        $this->repository->commitFile('rules/long.txt', str_repeat('x', PromptCut::CEILING_BYTES - 300)."\n");
-        $this->reviewedAt($this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second')));
-
-        $brief = $this->reviewedAt($this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second', 'third')))->briefs[self::ROLES[0]];
-
-        self::assertNull($brief->since);
-        self::assertNull($brief->protected?->diff);
+        self::assertSame($longHead, $brief->since?->reviewedHead);
+        self::assertSame([$message], $this->protectedMessagesIn($brief));
     }
 
     /**
-     * @return iterable<string, array{ProtectedChanges}>
+     * @return iterable<string, array{ProtectedChanges, int}>
      */
-    public static function changesTheWholeDiffWouldNotHelpToClass(): iterable
+    public static function protectedPartsTooLongForAPrompt(): iterable
     {
-        yield 'the paths could not be read' => [ProtectedChanges::unreadable('no mirror')];
+        yield 'the diff of a protected file' => [ProtectedChanges::touching(new Paths('rules/long.txt')), PromptCut::CEILING_BYTES + 1];
+        // Counted with the list of paths, because the prompt holds both in one text.
+        yield 'a diff that only the list of paths makes too long' => [ProtectedChanges::touching(new Paths('rules/long.txt', 'rules/'.str_repeat('y', 200))), PromptCut::CEILING_BYTES - 300];
+        yield 'the whole diff of paths that could not be read' => [ProtectedChanges::unreadable('no mirror'), PromptCut::CEILING_BYTES + 1];
         // Touched and reverted before the head, so the list is long while the whole diff shows none of them.
-        yield 'the list of paths alone is too long' => [ProtectedChanges::touching(new Paths('rules/'.str_repeat('y', PromptCut::CEILING_BYTES)))];
+        yield 'the list of paths alone' => [ProtectedChanges::touching(new Paths('rules/'.str_repeat('y', PromptCut::CEILING_BYTES))), 1];
     }
 
-    #[DataProvider('changesTheWholeDiffWouldNotHelpToClass')]
-    public function testAReReviewKeepsItsDeltaWhenTheWholeDiffWouldNotHelpToClassTheChange(ProtectedChanges $changes): void
+    #[DataProvider('protectedPartsTooLongForAPrompt')]
+    public function testAReReviewKeepsItsDeltaAndEarlierVerdictWhenTheProtectedPartIsTooLong(ProtectedChanges $changes, int $bytes): void
     {
         $this->protectedAs($changes);
-        $longHead = $this->repository->commitFile('src/long.txt', str_repeat('x', PromptCut::CEILING_BYTES + 1)."\n");
+        $longHead = $this->repository->commitFile('rules/long.txt', str_repeat('x', $bytes)."\n");
         $this->reviewedAt($longHead);
         $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
 
         $brief = $this->reviewedAt($secondHead)->briefs[self::ROLES[0]];
 
-        self::assertSame($longHead, $brief->since?->reviewedHead);
+        self::assertSame([$longHead, Decision::Approve], [$brief->since?->reviewedHead, $brief->since?->earlier->verdict]);
         self::assertStringContainsString("+second\n", $brief->change->diff);
-        self::assertStringNotContainsString('src/long.txt', $brief->change->diff);
-        self::assertInstanceOf(ProtectedPart::class, $brief->protected);
+        self::assertStringNotContainsString('rules/long.txt', $brief->change->diff);
+        self::assertSame([ProtectedPartMessages::TOO_LONG], $this->protectedMessagesIn($brief));
+    }
+
+    // The protected file sorts behind the long one, so the cut diff never shows it.
+    public function testAFirstReviewOfACutDiffIsShownItsProtectedPartWhole(): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('src/zone.txt')));
+        $this->repository->commitFile('src/long.txt', str_repeat('x', PromptCut::CEILING_BYTES)."\n");
+        $head = $this->repository->commitFile('src/zone.txt', "loosened\n");
+
+        $brief = $this->reviewedAt($head)->briefs[self::ROLES[0]];
+
+        self::assertNull($brief->since);
+        self::assertSame([ProtectedPartMessages::PART_BESIDE_THE_CUT_DIFF], $this->protectedMessagesIn($brief));
+        self::assertSame(1, substr_count(implode("\n", $this->promptTextsOf($brief)), "\n+loosened\n"));
+    }
+
+    #[DataProvider('protectedPartsTooLongForAPrompt')]
+    public function testAFirstReviewOfACutDiffIsToldThatItsProtectedPartIsTooLong(ProtectedChanges $changes, int $bytes): void
+    {
+        $this->protectedAs($changes);
+        $this->repository->commitFile('rules/long.txt', str_repeat('x', $bytes)."\n");
+        $head = $this->repository->commitFile('src/long.txt', str_repeat('x', PromptCut::CEILING_BYTES)."\n");
+
+        $brief = $this->reviewedAt($head)->briefs[self::ROLES[0]];
+
+        self::assertNull($brief->since);
+        self::assertSame([ProtectedPartMessages::TOO_LONG], $this->protectedMessagesIn($brief));
+    }
+
+    // Exactly at the ceiling and one byte over it, because a whole diff shown uncut holds the protected part already.
+    #[TestWith([0, ProtectedPartMessages::PATHS])]
+    #[TestWith([1, ProtectedPartMessages::PART_BESIDE_THE_CUT_DIFF])]
+    public function testAFirstReviewIsToldTheProtectedPathsAloneUntilItsDiffIsCut(int $over, string $message): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('src/Shelf.php')));
+        $withOneLetter = strlen($this->repository->diff($this->base, $this->repository->commitFile('src/long.txt', "x\n")));
+        $head = $this->repository->commitFile('src/long.txt', str_repeat('x', 1 + PromptCut::CEILING_BYTES - $withOneLetter + $over)."\n");
+
+        $brief = $this->reviewedAt($head)->briefs[self::ROLES[0]];
+
+        self::assertSame(PromptCut::CEILING_BYTES + $over, strlen($brief->change->diff));
+        self::assertSame([$message], $this->protectedMessagesIn($brief));
     }
 
     // Not even asked for, because only a pull request handed to Intakt raises a request by its class.
@@ -348,6 +388,27 @@ final class ScopedReReviewTest extends KernelTestCase
         }
 
         return $vendor;
+    }
+
+    // Intakt's own words alone, because the fenced part after them is the author's text.
+    /**
+     * @return list<string>
+     */
+    private function protectedMessagesIn(ReviewBrief $brief): array
+    {
+        $known = [ProtectedPartMessages::PATHS, ProtectedPartMessages::UNREADABLE, ProtectedPartMessages::PART_BESIDE_THE_DELTA, ProtectedPartMessages::PART_BESIDE_THE_CUT_DIFF, ProtectedPartMessages::UNREADABLE_BESIDE_THE_DELTA, ProtectedPartMessages::TOO_LONG];
+
+        return array_values(array_intersect(array_map(static fn (string $text): string => explode("\n\n<<<UNTRUSTED ", $text)[0], $this->promptTextsOf($brief)), $known));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function promptTextsOf(ReviewBrief $brief): array
+    {
+        $messages = RemembersNothing::prompt()->messagesFor(new ReviewerConversation(self::ROLES[0], new UuidV7()), $brief, new Checkout($this->repository->path));
+
+        return array_values(array_map(static fn (object $message): string => $message instanceof UserMessage ? (string) $message->asText() : '', $messages->getMessages()));
     }
 
     /**

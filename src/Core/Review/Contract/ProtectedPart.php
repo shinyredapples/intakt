@@ -11,7 +11,7 @@ final readonly class ProtectedPart
 {
     public function __construct(
         public ProtectedChanges $changes,
-        // Null for a reviewer shown the whole diff, because that holds the part already; one shown only a delta needs it beside the delta.
+        // Null for a reviewer shown the whole diff uncut, because that holds the part already; one shown a delta or a cut diff needs it beside that.
         public ?string $diff = null,
     ) {
     }

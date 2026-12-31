@@ -506,15 +506,14 @@ A delta shorter than the whole diff stays scoped, even when it is close in size.
 
 A re-review of a protected head has two scopes (#6089). Findings are judged on the delta, while [the class of the protected part](review-verdicts.md#the-class-of-the-protected-part) is of the whole change. So `ProtectedParts` adds a `Contract/ProtectedPart` to the brief of every code reviewer. It asks `ProtectedHeads`, as the owner's request does, so every protected path the project configures counts.
 
-- **Whole diff shown:** the prompt names the protected paths.
-- **Delta shown:** it also holds the files of the whole diff that touch them (`ProtectedPartOfDiff`).
+- **Whole diff shown uncut:** the prompt names the protected paths.
+- **Delta shown, or a whole diff over the prompt's limit, which is cut:** it also holds the files of the whole diff that touch them (`ProtectedPartOfDiff`).
 - **Paths unreadable:** the whole change counts as protected, so the whole diff is the part.
 - **Not handed to Intakt, no protected path, or the docs lane:** nothing is added. Only a [handed-over pull request](handed-to-intakt.md#a-request-a-verdict-raises) raises a request by its class.
 
-The paths, as JSON, and the part share one limit of 100000 bytes (`ProtectedPart::untrustedText()`, `PromptCut::cuts()`). A longer text is never shown cut:
+The paths, as JSON, and the part share one limit of 100000 bytes (`ProtectedPart::untrustedText()`, `PromptCut::cuts()`). A longer text is never shown cut, and never changes the diff the findings are judged on: a re-review keeps its delta and its earlier verdict.
 
-- **The part makes it too long:** the reviewer gets the whole diff instead of the delta, with the paths, under the rules for a cut diff.
-- **The paths alone are too long, or unreadable with a longer whole diff:** the reviewer keeps what it would see without the part. A note (`ProtectedPartMessages::TOO_LONG`) asks for `loosens` when it sees the rules weakened, else for no class, which sends the head to the owner.
+A note (`ProtectedPartMessages::TOO_LONG`) takes the text's place. It asks for `loosens` when the reviewer sees the rules weakened, else for no class, which sends the head to the owner. A review job that also has the cut diff as a file gets the same note.
 
 After the reviewer's own approval, `Infrastructure/UntouchedAfterApproval` (called from `ScopedFindings::counted()`, so the in-process reviewer and the review job count alike) stores a new P2 whose file and line is not a line the delta adds (`Infrastructure/DiffAddedLines`) as a P3; a hunk's context lines count as untouched. A P1, a repeat and a finding without a file and line keep their severity. The lowered P3 is judged by the verdict step like any other P3.
 
