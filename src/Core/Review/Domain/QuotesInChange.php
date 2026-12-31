@@ -27,6 +27,8 @@ final readonly class QuotesInChange
     // Put where a sure quote is taken out, so that no later span runs across it.
     private const string BLANK_LINE = "\n\n";
     private const string NAME = '/[A-Za-z_][A-Za-z0-9_]*/';
+    // At either edge of a quote, because `Cart` does not stand in `CartTest`, while a quote that starts or ends with an operator may touch a name.
+    private const string NOT_INSIDE_A_NAME = '(?:(?<![A-Za-z0-9_])|(?![A-Za-z0-9_]))';
     // Left out, because a path or a file name may rightly name a file the change should add.
     private const string PATH = '~^(?:\S*[/\\\\]\S*|[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,4})$~';
     private const string NUMBER = '/^[-+]?(?:0x[0-9a-f]+|\d[\d_.]*(?:e[-+]?\d+)?)$/i';
@@ -38,11 +40,23 @@ final readonly class QuotesInChange
         $quotes = array_column($this->countedIn($text, $rest), 1);
 
         // Kept when any quote is found, because a quote may rightly name the fix the change still lacks.
-        if ([] === $quotes || $this->anyIsInChange($quotes, $change) || $this->anyIsInChange($this->unsureQuotesIn($text, $rest), $change)) {
+        if ([] === $quotes || $this->anyIsInChange($quotes, $change) || $this->anyIsInChange(array_column($this->unsureQuotesIn($text, $rest), 1), $change)) {
             return null;
         }
 
         return sprintf('none of its %d quoted code fragments is in the change', count($quotes));
+    }
+
+    // True when a quote the change holds a name of does not stand whole in the other file, because the finding may then be about the change itself: one shared name keeps a finding, but it must never take a finding's veto away. An unsure quote counts too, because it keeps a finding as well.
+    public function quotesTheChangeBeyond(Finding $finding, string $change, string $file): bool
+    {
+        $text = $this->withoutFencedBlocks($finding->text);
+        $rest = $this->withoutSureQuotes($text);
+
+        return array_any(
+            [...$this->countedIn($text, $rest), ...$this->unsureQuotesIn($text, $rest)],
+            fn (array $quote): bool => $this->isInChange($quote[1], $change) && !$this->standsWholeIn($quote[0], $file),
+        );
     }
 
     /**
@@ -94,14 +108,14 @@ final readonly class QuotesInChange
     }
 
     /**
-     * @return list<non-empty-list<string>>
+     * @return list<array{string, non-empty-list<string>}>
      */
     private function unsureQuotesIn(string $text, string $rest): array
     {
         preg_match_all(self::UNSURE_QUOTE, $rest, $found);
         preg_match_all(self::QUOTE_HOLDING_BACKTICKS, $text, $holding);
 
-        return array_column($this->checked([...$found['code'], ...$holding['code']]), 1);
+        return $this->checked([...$found['code'], ...$holding['code']]);
     }
 
     /**
@@ -145,5 +159,13 @@ final readonly class QuotesInChange
     private function isInChange(array $names, string $change): bool
     {
         return array_any($names, static fn (string $name): bool => 1 === preg_match('/(?<![A-Za-z0-9_])'.preg_quote($name, '/').'(?![A-Za-z0-9_])/', $change));
+    }
+
+    // Any white space for any other, because a quote and the line it quotes may wrap at different places.
+    private function standsWholeIn(string $quote, string $file): bool
+    {
+        $words = array_map(static fn (string $word): string => preg_quote($word, '/'), preg_split('/\s+/', $quote) ?: []);
+
+        return 1 === preg_match('/'.self::NOT_INSIDE_A_NAME.implode('\s+', $words).self::NOT_INSIDE_A_NAME.'/', $file);
     }
 }

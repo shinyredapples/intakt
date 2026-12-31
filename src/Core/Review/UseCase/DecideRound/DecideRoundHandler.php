@@ -94,7 +94,7 @@ final readonly class DecideRoundHandler
         };
         $kept = [];
         $dropped = [];
-        $unchanged = array_values(array_filter($findings, fn (Finding $finding): bool => !in_array($finding->id, $moved, true) && $this->untouched->holds($finding, $round)));
+        $unchanged = array_values(array_filter($findings, fn (Finding $finding): bool => !in_array($finding->id, $moved, true) && $this->untouched->holds($finding, $round, $change)));
 
         foreach ($findings as $finding) {
             $drop = match (true) {

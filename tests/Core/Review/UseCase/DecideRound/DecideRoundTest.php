@@ -936,6 +936,42 @@ final class DecideRoundTest extends KernelTestCase
         self::assertSame(['changes', 'changes'], $this->recordedVotes());
     }
 
+    /**
+     * @return iterable<string, array{Severity, string}>
+     */
+    public static function blockersAboutAddedCodeOnAnUntouchedFile(): iterable
+    {
+        yield 'a P1 whose quote shares one name with the file' => [Severity::P1, '`Cart::applyDiscount()` has no test.'];
+        yield 'a P2 whose quote shares one name with the file' => [Severity::P2, '`Cart::applyDiscount()` has no test.'];
+        yield 'a P2 that also quotes the file whole' => [Severity::P2, '`CartTest` has no case for `Cart::applyDiscount()`.'];
+        yield 'a P2 whose quote of the added code plain code cannot read for sure' => [Severity::P2, '`CartTest` has no case for ` applyDiscount() `.'];
+    }
+
+    // The change adds the quoted code, so the finding is about the change and must keep its veto, although the untouched test file it names holds the name of the class.
+    #[DataProvider('blockersAboutAddedCodeOnAnUntouchedFile')]
+    public function testAnAgreedBlockerAboutCodeTheChangeAddsKeepsItsVetoWhenItNamesAnUntouchedFile(Severity $severity, string $text): void
+    {
+        $this->checkOutHead(['src/Cart.php' => "public function applyDiscount(): void\n", 'tests/CartTest.php' => "final class CartTest { public function testATotal(): void { new Cart(); } }\n"]);
+        $shared = new Verdict(Decision::Changes, [new Finding('A', $severity, 'tests/CartTest.php', 1, null, $text, FixableBy::Builder, false, null, null)], [], [])->provedBy(ApprovalProof::CheckoutRead);
+        $round = $this->roundOfTwo($shared, $shared, "diff --git a/src/Cart.php b/src/Cart.php\n@@ -0,0 +1 @@\n+public function applyDiscount(): void\n");
+        $model = new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(0, $model->calls);
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2'], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
+    }
+
+    // The change holds none of its names, so nothing but the named file speaks for the finding, and one name there is enough, as for a P3.
+    #[DataProvider('blockingSeverities')]
+    public function testABlockingFindingTheChangeSaysNothingAboutIsJudgedWhenTheNamedFileHoldsOneOfItsNames(Severity $severity): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "public function ghostTotal(int \$rate): int\n"]);
+
+        $this->assertJudgedWithMarkers(['F1'], $this->unchanged('A', $severity));
+    }
+
     #[DataProvider('blockingSeverities')]
     public function testABlockingFindingWhoseQuoteIsNeitherInTheChangeNorInTheNamedFileIsStillDropped(Severity $severity): void
     {

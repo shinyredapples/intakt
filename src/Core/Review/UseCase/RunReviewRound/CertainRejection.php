@@ -109,7 +109,7 @@ final readonly class CertainRejection
         return Severity::P3 !== $finding->severity
             && !$finding->search_target instanceof SearchTarget
             && null === new QuotesInChange()->reasonToDrop($finding, $change)
-            && !$this->untouched->holds($finding, $round);
+            && !$this->untouched->holds($finding, $round, $change);
     }
 
     /**

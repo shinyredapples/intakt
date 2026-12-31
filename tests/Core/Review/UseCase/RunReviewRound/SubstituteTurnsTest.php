@@ -279,9 +279,19 @@ final class SubstituteTurnsTest extends KernelTestCase
         self::assertSame([self::SECOND], $vendor->substituted);
     }
 
-    public function testAP2WhoseQuoteTheNamedFileLacksButTheChangeHoldsStaysACertainRejection(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function namedFilesWithoutTheWholeQuote(): iterable
     {
-        $this->checkOutHead("return 0;\n");
+        yield 'holding none of its names' => ["return 0;\n"];
+        yield 'holding one of its names' => ["new Order();\n"];
+    }
+
+    #[DataProvider('namedFilesWithoutTheWholeQuote')]
+    public function testAP2WhoseQuoteTheNamedFileLacksButTheChangeHoldsStaysACertainRejection(string $order): void
+    {
+        $this->checkOutHead($order);
         $this->fixture->start(2);
         $vendor = $this->outFor([self::SECOND], [self::FIRST => self::aboutAnUnchangedLine()]);
 
