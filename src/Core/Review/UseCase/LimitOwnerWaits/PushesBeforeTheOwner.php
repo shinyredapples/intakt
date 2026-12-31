@@ -71,7 +71,7 @@ final readonly class PushesBeforeTheOwner
         return count(array_filter($this->waits->standing(), $this->isWaiting(...)));
     }
 
-    // One or none, the part of countWaiting() that is this task's.
+    // One or none, so that the count for a task's build can leave its own push out, because the revised one takes it over.
     public function countWaitingOf(string $project, int $issue): int
     {
         $standing = $this->waits->of($project, $issue);
