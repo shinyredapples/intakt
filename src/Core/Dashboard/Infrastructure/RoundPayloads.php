@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\ReviewerFindingsRecorded;
 use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\ReviewStarted;
+use Intakt\Core\Review\Contract\RoundUsage;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
@@ -124,24 +125,22 @@ final readonly class RoundPayloads
             ?? $this->payloads->ofWithout($recorded, ReviewerFindingsRecorded::class, new PayloadDefaults(severities: null));
     }
 
-    // Told apart by the row's phase, because an unsettled row also reads into UsageSettled.
     public function usageOf(RecordedEvent $recorded): UsageStarted|UsageSettled|UsageUnsettled|null
     {
-        $started = $this->payloads->of($recorded, UsageStarted::class);
+        return RoundUsage::of($recorded, $this->payloads);
+    }
 
-        if ('started' === $started?->phase) {
-            return $started;
-        }
+    public function readUsageStart(RecordedEvent $recorded): RecordedEvent|UsageStarted|null
+    {
+        return RoundUsage::readStart($recorded, $this->payloads);
+    }
 
-        $settled = $this->payloads->of($recorded, UsageSettled::class);
-
-        if ('settled' === $settled?->phase) {
-            return $settled;
-        }
-
-        $unsettled = $this->payloads->of($recorded, UsageUnsettled::class);
-
-        return 'unsettled' === $unsettled?->phase ? $unsettled : null;
+    /**
+     * @param list<RecordedEvent|UsageStarted> $rows
+     */
+    public function usageIn(array $rows): RoundUsage
+    {
+        return RoundUsage::from($rows, $this->payloads);
     }
 
     // Live when the mode is absent or unreadable, because a verdict recorded before the field existed was an ordinary one and its reviewer has answered either way.

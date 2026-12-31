@@ -19,6 +19,7 @@ use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\RoundCost;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundTokens;
+use Intakt\Core\Review\Contract\RoundUsage;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
@@ -49,6 +50,7 @@ use WeakReference;
 #[Group('persistence')]
 #[CoversClass(RoundLedgerReading::class)]
 #[CoversClass(RoundUsageRows::class)]
+#[CoversClass(RoundUsage::class)]
 #[CoversClass(LedgerPayloads::class)]
 #[CoversClass(RoundCostList::class)]
 #[CoversClass(RoundCost::class)]
@@ -337,7 +339,8 @@ final class RoundLedgerReadingTest extends KernelTestCase
     public function testRoundsArePricedFromTheGivenUsageRowsWithoutAnotherRead(): void
     {
         $this->recordCall('c1', self::ROUND, 'settled');
-        $given = $this->ledger->readOfKind(LedgerEventKind::UsageRecorded);
+        $rows = $this->ledger->readOfKind(LedgerEventKind::UsageRecorded);
+        $given = RoundUsage::from(iterator_to_array($rows, false), new LedgerPayloads(StoredSerializerFactory::create()));
         $this->recordCall('c2', self::ROUND, 'settled');
         $counting = new ReadCountingLedger($this->ledger);
 
@@ -345,6 +348,28 @@ final class RoundLedgerReadingTest extends KernelTestCase
 
         self::assertEqualsWithDelta((100 * 2.0 + 20 * 10.0) / 1_000_000, $cost->usd, 1e-12);
         self::assertSame(0, $counting->reads);
+    }
+
+    public function testPricingReadsEachKnownPhaseOnceEvenWhenTheLookupFindsTheStartTwice(): void
+    {
+        $this->recordCall('c1', self::ROUND, 'unsettled');
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => 'c1', 'phase' => 'other', 'usages' => [$this->usage()]]);
+        $serializer = $this->createMock(SerializerInterface::class);
+        $serializer->expects(self::exactly(2))->method('deserialize')->willReturnCallback(StoredSerializerFactory::create()->deserialize(...));
+        $prices = new ConfiguredPrices(['big' => ['input' => 2.0, 'output' => 10.0, 'cache_read' => 0.2, 'cache_write' => 2.5]]);
+        $reading = new RoundLedgerReading($this->ledger, new LedgerPayloads($serializer), $prices);
+
+        self::assertSame('0.0004 USD', $reading->costOf(self::ROUND)->reading());
+    }
+
+    public function testEveryReadableEndingCountsEvenOneBeforeTheStartButAnUnsettledRowNeedsItsFailure(): void
+    {
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => 'c1', 'phase' => 'settled', 'usages' => [$this->usage()]]);
+        $this->recordCall('c1', self::ROUND, 'unsettled');
+        $this->append(LedgerEventKind::UsageRecorded, ['call' => 'c1', 'phase' => 'unsettled', 'usages' => [$this->usage()]]);
+
+        self::assertSame([1, 200, 40, 240], $this->tokensOf(self::ROUND));
+        self::assertSame('0.0008 USD', $this->reading()->costOf(self::ROUND)->reading());
     }
 
     public function testEachRoundOfABatchIsPricedByTheModelsOfItsOwnCalls(): void
