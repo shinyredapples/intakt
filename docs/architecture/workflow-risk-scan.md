@@ -81,9 +81,9 @@ A held push that waits for the owner takes one of [the owner's places](handed-to
 
 A failed post ends the wait only when the issue shows no request. While the issue cannot be read, the wait stands. An approval whose end cannot be recorded does not let the push go: the next look tries again.
 
-**One run per issue.** `PushGate` decides and records under the Symfony lock `intakt.push-request.<length of the project name>:<project>.<issue>` (`GitHubForgeServices::PUSH_REQUEST_LOCK_PREFIX`), whatever the commit, also for a push that needs no approval. It is tried without waiting; a busy lock throws `ForgeWriteFailed`.
+**One run per issue.** `PushGate` works under the Symfony lock `intakt.push-request.<length of the project name>:<project>.<issue>` (`GitHubForgeServices::PUSH_REQUEST_LOCK_PREFIX`), whatever the commit, also for a push that needs no approval. It is tried without waiting; a busy lock throws `ForgeWriteFailed`, and the caller tries again.
 
-Before the lock the gate notes the issue's wait, and compares it again under the lock. When another run changed it in between, this run may hold the older commit, so it throws `ForgeWriteFailed` and changes nothing. The caller tries again.
+The lock is taken before the head is resolved and held until the decision is recorded. So a run given a branch that comes late to the lock reads the branch's newest commit. It never asks about a commit that a newer run already replaced.
 
 **A task that ended.** When the task was closed or failed for good, no run looks at its push again. The next head that asks for a place then ends that wait ([The owner's places](handed-to-intakt.md#the-owners-places)).
 
@@ -116,7 +116,7 @@ Findings are sorted by line. The `secret` rule is a word match on purpose: a fal
 - An approval given as a forge review is not read here; it counts [on a pull request's head](forge-contract.md#owner-decisions-are-read-per-head).
 - A push is asked about whatever the owner-wait cap (T64), though it counts toward it (above).
 - An open task that only lost its eligibility label keeps its held push waiting, because nothing says that the change is given up. Closing the issue ends that wait.
-- A run that is given an old commit id on purpose, and starts after the newer run finished, takes over the issue's wait: the gate cannot tell that from going back to that commit.
+- A run that is given an old commit id instead of the branch, and takes the lock after the newer run finished, decides about that old commit: the gate cannot tell that from going back to it.
 - Only the files directly in `.github/workflows/` are read; a workflow another one calls (`uses:`) is not followed, and the calling job is `unreadable`.
 - The hosted label list is fixed in code; a new GitHub label counts as `runner` until it is added.
 - The scan cannot tell a self-hosted runner registered with a hosted label from GitHub's own runner.

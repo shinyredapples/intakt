@@ -57,22 +57,14 @@ final readonly class PushGate
      */
     public function decide(string $repository, string $head, TaskIssue $issue): PushOutcome
     {
-        // Read before the head is resolved, because a wait another run changes after this look shows that this run's commit may be the older one.
-        $before = $this->waits->of($issue->project, $issue->number);
-        // The head is resolved once and the scan reads that commit, so a branch moved meanwhile cannot slip another commit past the approval.
-        $change = $this->changes->of($repository, $head);
-        $scan = $this->scan->of($this->workflows->of($repository, $change->commit));
-
-        // One lock per issue and not per commit, because the issue has one wait, which every commit of its change replaces. Not waited for, because the busy run's caller tries again and then finds what the other one decided.
-        $lock = $this->locks->createLock($this->lockKey($issue));
+        // One lock per issue and not per commit, because the issue has one wait, which every commit of its change replaces. Not waited for, because the busy run's caller tries again and then finds what the other one decided. Without an expiry, because the many git reads under it can together outlast one.
+        $lock = $this->locks->createLock($this->lockKey($issue), ttl: null);
         if (!$lock->acquire()) {
             throw new ForgeWriteFailed('Another run is deciding about a push of this issue.');
         }
 
         try {
-            $this->refuseUnlessStillWaiting($before, $issue);
-
-            return new PushOutcome($this->decisionOn($change, $scan, $issue), $change->commit, $scan);
+            return $this->decideAlone($repository, $head, $issue);
         } finally {
             $lock->release();
         }
@@ -84,14 +76,23 @@ final readonly class PushGate
         return sprintf('%s%d:%s.%d', GitHubForgeServices::PUSH_REQUEST_LOCK_PREFIX, strlen($issue->project), $issue->project, $issue->number);
     }
 
+    // The head is resolved only under the lock, because a commit read before it can be superseded and decided about meanwhile without leaving a wait that shows it.
     /**
+     * @throws CommitNotRead
+     * @throws RepositoryAttributesRefused
+     * @throws ChangeNotShown
+     * @throws ForgeReadFailed
      * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
+     * @throws HeldPushNotRecorded
      */
-    private function refuseUnlessStillWaiting(?HeldPush $before, TaskIssue $issue): void
+    private function decideAlone(string $repository, string $head, TaskIssue $issue): PushOutcome
     {
-        if ($before?->commit !== $this->waits->of($issue->project, $issue->number)?->commit) {
-            throw new ForgeWriteFailed('Another run decided about a push of this issue in the meantime.');
-        }
+        // The head is resolved once and the scan reads that commit, so a branch moved meanwhile cannot slip another commit past the approval.
+        $change = $this->changes->of($repository, $head);
+        $scan = $this->scan->of($this->workflows->of($repository, $change->commit));
+
+        return new PushOutcome($this->decisionOn($change, $scan, $issue), $change->commit, $scan);
     }
 
     /**
