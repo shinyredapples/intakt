@@ -114,6 +114,8 @@ A head that will never come to ask (closed, replaced, withdrawn, or of a project
 
 The count and the reservation run under one lock of the install, tried without waiting. A publication that finds it held is brought back by Messenger. The place is reserved before the forge is written to.
 
+Under the lock, `take()` first reads the queue anew. A request that got its place from another worker meanwhile keeps that one place. When another commit of the same pull request or issue joined meanwhile, or the request itself left the queue or gave its place back, `take()` writes nothing and throws `OwnerPlaceNotDecided`, so the caller tries again.
+
 The request's own ledger line is written without that lock. The count therefore reads the reserved places before the requests. A request recorded in between counts its head twice until the next look, and never leaves it out.
 
 A request the forge refused gives the place back. When the answer was lost, Intakt looks for the request on the pull request first, and keeps the place while the forge cannot say.
@@ -130,7 +132,7 @@ A push of a project Intakt no longer watches does not count, and neither does on
 
 **Held pushes in the queue** (issue #6322, part 1). `OwnerPlaces::take()` also takes a `HeldPush`, in the same order and under the same lock as a head. `Review/Contract/HeldPushPlaces` is its door for the forge, which does not call it yet.
 
-A push that gets the place is recorded as `push_approval_asked` under the lock, and that one line reserves the place and counts the wait. A queued push gets an `owner_wait_queued` line that names its `issue` instead of a `change`. A revised commit gives the place of the earlier one back and joins the queue anew.
+A push that gets the place is recorded as `push_approval_asked` under the lock, and that one line reserves the place and counts the wait. A queued push gets an `owner_wait_queued` line, and an `owner_wait_ended` line when it leaves without a request; both name its `issue` instead of a `change`. A revised commit gives the place of the earlier one back and joins the queue anew.
 
 A queued push holds nobody back when its task is parked on a question or its project is no longer watched. Once its task ended, the next `take()` takes it out of the queue.
 

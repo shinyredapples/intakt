@@ -64,7 +64,7 @@ final readonly class OwnerPlaces
         }
 
         try {
-            return $this->takenOrQueued($request, $priority, $others);
+            return $this->tookItMeanwhile($request, $lines) || $this->takenOrQueued($request, $priority, $others);
         } finally {
             $lock->release();
         }
@@ -154,6 +154,20 @@ final readonly class OwnerPlaces
                 $this->record(LedgerEventKind::OwnerWaitEnded, $queued->request, $queued->priority);
             }
         }
+    }
+
+    // Read anew under the lock, because another worker can decide during the reads before it: the same request would then wait behind its own place, and an older commit would end the wait of the newer one that replaced it.
+    /**
+     * @throws OwnerPlaceNotDecided
+     */
+    private function tookItMeanwhile(QueuedRequest $request, OwnerWaitLines $before): bool
+    {
+        $now = $this->lines();
+        if ($now->changedSince($before, $request)) {
+            throw OwnerPlaceNotDecided::changedMeanwhile($request->commit());
+        }
+
+        return true === $now->of($request)?->holdsAPlace();
     }
 
     // Behind the requests that go first and not only behind a full cap, because a newer one that looks first would otherwise take the place an older one is about to take.

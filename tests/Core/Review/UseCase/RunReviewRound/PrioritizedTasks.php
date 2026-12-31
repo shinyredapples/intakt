@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -26,6 +27,10 @@ final class PrioritizedTasks implements IssueOfChange, WorkSource
     /** @var list<string> */
     public array $ended = [];
 
+    // Run once, in the middle of the next read of a priority, because that read can reach the forge and another worker can decide meanwhile.
+    /** @var (Closure(): void)|null */
+    public ?Closure $duringTheNextRead = null;
+
     /**
      * @param array<int, TaskPriority> $priorities
      */
@@ -44,6 +49,12 @@ final class PrioritizedTasks implements IssueOfChange, WorkSource
     #[Override]
     public function priorityOf(string $project, int $number): ?TaskPriority
     {
+        $other = $this->duringTheNextRead;
+        $this->duringTheNextRead = null;
+        if ($other instanceof Closure) {
+            $other();
+        }
+
         return $this->priorities[$number] ?? null;
     }
 

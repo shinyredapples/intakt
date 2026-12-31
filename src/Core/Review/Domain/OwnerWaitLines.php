@@ -58,6 +58,19 @@ final readonly class OwnerWaitLines
         return $standing?->request->commit() === $request->commit() && !$standing->hasEnded() ? $standing : null;
     }
 
+    // Another commit that joined or the request's own that left, because either can be newer than what the request was looked at with. Told by the place where a commit joined, because one that went and came back joined anew.
+    public function changedSince(self $earlier, QueuedRequest $request): bool
+    {
+        $now = $this->byKey[$request->key()] ?? null;
+        $before = $earlier->byKey[$request->key()] ?? null;
+        $isItsOwn = $now?->request->commit() === $request->commit();
+        if ($isItsOwn && ($now->isQueued() || $now->holdsAPlace())) {
+            return false;
+        }
+
+        return $now?->since !== $before?->since || ($isItsOwn && $now->newest !== $before?->newest);
+    }
+
     // Whichever commit is queued, because the one that leaves may be a revision nobody holds any more.
     public function queuedInPlaceOf(QueuedRequest $request): ?StandingOwnerWait
     {

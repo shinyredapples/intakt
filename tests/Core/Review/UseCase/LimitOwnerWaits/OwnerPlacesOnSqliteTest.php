@@ -305,6 +305,118 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         self::assertSame($lines, $this->lines());
     }
 
+    /**
+     * @return iterable<string, array{Closure(self): (ListedHead|HeldPush), bool, list<string>}>
+     */
+    public static function requestsTakenTwice(): iterable
+    {
+        yield 'a push that gets the last place' => [static fn (): HeldPush => self::push(), true, ['push_approval_asked c']];
+        yield 'a merge request that gets the last place' => [static fn (self $test): ListedHead => $test->head(4), true, ['owner_place_taken 4']];
+        yield 'a push past the cap' => [static function (self $test): HeldPush {
+            $test->waitingForTheOwner(1);
+
+            return self::push();
+        }, false, ['owner_wait_queued c']];
+    }
+
+    // The second worker forced between the first one's look and its lock, because only that order lets both read the request as not yet decided.
+    /**
+     * @param Closure(self): (ListedHead|HeldPush) $given
+     * @param list<string>                         $lines
+     */
+    #[DataProvider('requestsTakenTwice')]
+    public function testTwoWorkersThatTakeTheSameRequestGetOneAnswerAndOneLine(Closure $given, bool $taken, array $lines): void
+    {
+        $this->tasks->priorities = [4 => TaskPriority::Normal];
+        $this->ready(4);
+        $request = $given($this);
+        $during = null;
+        $this->tasks->duringTheNextRead = function () use (&$during, $request): void {
+            $during = $this->places()->take($request);
+        };
+
+        $late = $this->places()->take($request);
+
+        self::assertSame([$taken, $taken, $taken], [$during, $late, $this->places()->take($request)]);
+        self::assertSame($lines, $this->lines());
+    }
+
+    /**
+     * @return iterable<string, array{list<string>, list<string>, list<string>}>
+     */
+    public static function revisionsMeanwhile(): iterable
+    {
+        yield 'the revision holds the place' => [[], ['take d'], ['push_approval_asked d']];
+        yield 'the revision was answered already' => [[], ['take d', 'end d'], ['push_approval_asked d', 'push_approval_ended d']];
+        yield 'the commit itself was answered already' => [[], ['take c', 'end c'], ['push_approval_asked c', 'push_approval_ended c']];
+        yield 'another revision replaced the one that stood' => [['take d'], ['take e'], ['push_approval_asked d', 'push_approval_ended d', 'push_approval_asked e']];
+        yield 'the one that stood came back after another' => [['take d'], ['take e', 'take d'], ['push_approval_asked d', 'push_approval_ended d', 'push_approval_asked e', 'push_approval_ended e', 'push_approval_asked d']];
+    }
+
+    // The revision forced into the forge reads of the late commit, because it was no revision of anything when those reads began.
+    /**
+     * @param list<string> $before
+     * @param list<string> $meanwhile
+     * @param list<string> $lines
+     */
+    #[DataProvider('revisionsMeanwhile')]
+    public function testACommitRevisedWhileItWasLookedAtTakesNothingFromTheRevision(array $before, array $meanwhile, array $lines): void
+    {
+        $this->doToThePush($before);
+        $this->tasks->duringTheNextRead = fn () => $this->doToThePush($meanwhile);
+
+        self::assertSame('The place of head '.str_repeat('c', 40).' in the owner\'s queue changed while the head was looked at.', $this->refusalOf(self::push()));
+        self::assertSame($lines, $this->lines());
+    }
+
+    public function testACommitRevisedWhileItWasLookedAtLeavesTheQueuedRevisionItsTurn(): void
+    {
+        $this->waitingForTheOwner(1);
+        $this->places()->take(self::push());
+        $this->tasks->duringTheNextRead = fn () => $this->doToThePush(['take d']);
+
+        $refusal = $this->refusalOf(self::push());
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+
+        self::assertNotNull($refusal);
+        self::assertTrue($this->places()->take(self::push('d')));
+        self::assertSame(['owner_wait_queued c', 'owner_wait_queued d', 'push_approval_asked d'], $this->lines());
+    }
+
+    public function testAPushThatLeftTheQueueWhileItWasLookedAtDoesNotRejoinUntilItIsTriedAgain(): void
+    {
+        $this->waitingForTheOwner(1);
+        $this->places()->take(self::push());
+        $this->tasks->duringTheNextRead = fn () => $this->places()->leaveQueue(self::push());
+
+        self::assertNotNull($this->refusalOf(self::push()));
+        self::assertSame(['owner_wait_queued c', 'owner_wait_ended c'], $this->lines());
+        self::assertFalse($this->places()->take(self::push()));
+    }
+
+    // Ended before the lock by the same take, because that end is no news about the commit that replaces it.
+    public function testARevisionTakesThePlaceWhoseWaitEndedWithItsTaskMeanwhile(): void
+    {
+        $this->doToThePush(['take d']);
+        $this->tasks->ended = ['alpha 7'];
+
+        self::assertTrue($this->places()->take(self::push()));
+        self::assertSame(['push_approval_asked d', 'push_approval_ended d', 'push_approval_asked c'], $this->lines());
+    }
+
+    public function testAnOlderHeadTakesNoPlaceFromTheNewerOneThatCameMeanwhile(): void
+    {
+        $this->tasks->priorities = [4 => TaskPriority::Normal];
+        $this->ready(4);
+        $newer = new ListedHead('alpha', $this->head(4)->change, str_repeat('e', 40));
+        $this->tasks->duringTheNextRead = function () use ($newer): void {
+            self::assertTrue($this->places()->take($newer));
+        };
+
+        self::assertNotNull($this->refusalOf($this->head(4)));
+        self::assertSame(['owner_place_taken e'], $this->lines());
+    }
+
     public function testAFreedPlaceGoesByPriorityThenAgeToAPushOrAMergeRequestWhoeverLooksFirst(): void
     {
         $this->tasks->priorities = [6 => TaskPriority::High, 7 => TaskPriority::High, 8 => TaskPriority::Normal];
@@ -518,6 +630,32 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         }));
 
         return [$places->take($first), $during, $this->places()->take($second)];
+    }
+
+    /**
+     * @param list<string> $steps each a verb and the letter of a commit
+     */
+    private function doToThePush(array $steps): void
+    {
+        foreach ($steps as $step) {
+            [$verb, $commit] = explode(' ', $step);
+            if ('take' === $verb) {
+                self::assertIsBool($this->places()->take(self::push($commit)));
+            } else {
+                $this->answered(self::push($commit));
+            }
+        }
+    }
+
+    private function refusalOf(ListedHead|HeldPush $waiting): ?string
+    {
+        try {
+            $this->places()->take($waiting);
+        } catch (OwnerPlaceNotDecided $refused) {
+            return $refused->getMessage();
+        }
+
+        return null;
     }
 
     private function places(?Ledger $ledger = null): OwnerPlaces

@@ -15,6 +15,11 @@ final class OwnerPlaceNotDecided extends RecoverableMessageHandlingException
         return new self('Another head is taking a place in the owner\'s queue.');
     }
 
+    public static function changedMeanwhile(string $head): self
+    {
+        return new self(sprintf('The place of head %s in the owner\'s queue changed while the head was looked at.', $head));
+    }
+
     public static function notRecorded(string $head, string $reason): self
     {
         return new self(sprintf('The place of head %s in the owner\'s queue could not be recorded: %s', $head, $reason));
