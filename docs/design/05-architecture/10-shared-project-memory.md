@@ -9,7 +9,7 @@ The goal is a memory that helps every vendor's agents, without letting any one o
 
   It counts only while the code under it is unchanged: when main changes that code its hash no longer matches, the entry is flagged stale, as above, and is no longer given to reviewers as settled.
 
-  Like every entry only the orchestrator writes it, from the judge's reject of a finding (a P3; a P1 or P2 keeps its veto and stays on the act list) or a rejecting escalation review, with the hash of the finding's file taken from the reviewed checkout, and the owner can delete it; a deleted entry is not returned.
+  Like every entry only the orchestrator writes it, from the judge's reject of a finding (a P3, or a P1 or P2 about an unchanged line; any other P1 or P2 keeps its veto and stays on the act list) or a rejecting escalation review, with the hash of the finding's file taken from the reviewed checkout, and the owner can delete it; a deleted entry is not returned.
 
   Each reviewer's briefing lists the settled findings on the files in the diff whose code the head under review still holds unchanged, under their own heading ("already settled, do not raise again unless this code changed"), fenced as project memory and within the briefing's size cap, ahead of the other notes.
 

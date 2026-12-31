@@ -14,7 +14,6 @@ use Intakt\Core\Dashboard\Domain\RoundFinding;
 use Intakt\Core\Dashboard\Domain\Timeline;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
-use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -34,7 +33,6 @@ use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEndings;
-use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepDoneFinding;
@@ -67,12 +65,8 @@ final class LedgerRounds
     // Taken on the first unjudged round of this read, because a read's rounds all share one look at the failure transport.
     private ?RoundEndingLookup $lookup = null;
 
-    // Kept beside the tokens counted from them, because a round's cost must come from the rows its tokens come from.
-    /** @var list<RecordedEvent> */
-    private array $usage = [];
-
-    // Counted on first use, because reading every usage row is the largest part of a board's read and no card shows tokens.
-    private ?LedgerTokens $tokens = null;
+    // Kept for this read because a round's tokens and cost must come from the same rows.
+    private readonly LedgerUsageRows $usageRows;
 
     // Places in the order rows were added, because LedgerClosedChanges compares a close with a round's start by place.
     private int $added = 0;
@@ -103,6 +97,7 @@ final class LedgerRounds
     ) {
         $this->reporters = new LedgerReporters($payloads);
         $this->panel = new RoundPanelDecision($decision);
+        $this->usageRows = new LedgerUsageRows($payloads);
         $this->closed = new LedgerClosedChanges();
     }
 
@@ -112,7 +107,7 @@ final class LedgerRounds
         ++$this->added;
 
         if (LedgerEventKind::UsageRecorded === $kind) {
-            $this->addUsage($recorded);
+            $this->usageRows->add($recorded);
 
             return;
         }
@@ -154,7 +149,14 @@ final class LedgerRounds
     {
         $rounds = $this->membersOf($round);
 
-        return [] === $rounds ? null : $this->reviewOn($rounds, $this->costsOf($rounds));
+        if ([] === $rounds) {
+            return null;
+        }
+
+        $tokens = new LedgerTokens();
+        $costs = $this->costsOf($rounds, $tokens);
+
+        return $this->reviewOn($rounds, $costs, $tokens);
     }
 
     // Empty for a round never started readably; known from the starts alone, so a read of one review can learn which rounds to read before it reads them.
@@ -207,7 +209,7 @@ final class LedgerRounds
      */
     public function callsOf(array $rounds): array
     {
-        return $this->counted()->callsOf($rounds);
+        return $this->usageRows->callsOf($rounds);
     }
 
     // The one added first, because a board's card read adds its rows in append order, so it is the oldest start, after which every row of these rounds was appended; null when none of them was started readably.
@@ -233,9 +235,10 @@ final class LedgerRounds
             return [];
         }
 
-        $costs = $this->costsOf(array_merge(...$grouped));
+        $tokens = new LedgerTokens();
+        $costs = $this->costsOf(array_merge(...$grouped), $tokens);
 
-        return array_map(fn (array $rounds): Review => $this->reviewOn($rounds, $costs), $grouped);
+        return array_map(fn (array $rounds): Review => $this->reviewOn($rounds, $costs, $tokens), $grouped);
     }
 
     // The same reviews as reviews(), grouped, sorted and placed the same way, but without findings, dropped findings, reporters or tokens, because a board card shows none of them; without reviewers or the panel's decision, because only a card the board shows or Working now lists needs them (withHistory(), #4859); neither priced nor marked, because only the cards a column shows carry a cost and a mark (priced(), #4858).
@@ -349,40 +352,6 @@ final class LedgerRounds
         return array_values(array_filter($rounds, static fn (ReviewedRound $round): bool => $round->change === $chosen->change));
     }
 
-    // Counted at once only after the tokens were first asked for, because a review read adds the rows of its calls after it asked which calls its rounds made.
-    private function addUsage(RecordedEvent $recorded): void
-    {
-        $this->usage[] = $recorded;
-
-        if ($this->tokens instanceof LedgerTokens) {
-            $this->countUsage($this->tokens, $recorded);
-        }
-    }
-
-    private function countUsage(LedgerTokens $tokens, RecordedEvent $recorded): void
-    {
-        $usage = $this->payloads->usageOf($recorded);
-
-        if (null !== $usage) {
-            $tokens->add($usage);
-        }
-    }
-
-    private function counted(): LedgerTokens
-    {
-        if ($this->tokens instanceof LedgerTokens) {
-            return $this->tokens;
-        }
-
-        $tokens = new LedgerTokens();
-
-        foreach ($this->usage as $recorded) {
-            $this->countUsage($tokens, $recorded);
-        }
-
-        return $this->tokens = $tokens;
-    }
-
     // The first readable start counts, as on the review list, so a repeated start cannot move or change the round.
     private function addStart(RecordedEvent $recorded): void
     {
@@ -443,19 +412,22 @@ final class LedgerRounds
     /**
      * @param list<ReviewedRound> $rounds
      */
-    private function costsOf(array $rounds): RoundCostList
+    private function costsOf(array $rounds, ?LedgerTokens $tokens = null): RoundCostList
     {
-        return $this->costs->costsIn(new RecordedEvents($this->usage), ...array_map(static fn (ReviewedRound $round): string => $round->round, $rounds));
+        $usage = $this->usageRows->usage();
+        $ids = array_map(static fn (ReviewedRound $round): string => $round->round, $rounds);
+
+        return $tokens?->priced($usage, $this->costs, ...$ids) ?? $this->costs->costsIn($usage, ...$ids);
     }
 
     /**
      * @param non-empty-list<ReviewedRound> $rounds
      */
-    private function reviewOn(array $rounds, RoundCostList $costs): Review
+    private function reviewOn(array $rounds, RoundCostList $costs, LedgerTokens $tokens): Review
     {
         $timeline = $this->timelineOf($rounds);
 
-        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
+        return new Review(array_map(fn (ReviewedRound $member): ReviewedRound => $this->completed($member, $costs, $tokens), $rounds), $timeline, $this->statusOf(array_last($rounds), $timeline), $this->closedAfter(array_last($rounds)));
     }
 
     /**
@@ -483,9 +455,9 @@ final class LedgerRounds
         return $keptApart ? Timeline::HistoryOnly : Timeline::Current;
     }
 
-    private function completed(ReviewedRound $round, RoundCostList $costs): ReviewedRound
+    private function completed(ReviewedRound $round, RoundCostList $costs, LedgerTokens $tokens): ReviewedRound
     {
-        return $this->decidedAsOnThePage($round->withTokens($this->counted()->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
+        return $this->decidedAsOnThePage($round->withTokens($tokens->ofRound($round->round))->withCost($costs->of($round->round))->markedAs($this->markOf($round)));
     }
 
     // None for history kept apart, because the status belongs to the pull request's current rounds, which another review shows; asked for the review's latest round, so a ledger snapshot that does not hold the stored latest round yet places its card by the judge's call.

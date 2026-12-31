@@ -135,7 +135,7 @@ First release: approved by the owner on 2026-10-27. The tasks are issues #5 to #
 - **Waits for:** T9. **Size:** S. **Labels:** `class:core`, `priority:normal`.
 
 ### T12 Judge step
-- **Description:** A judge agent on a light tier marks each finding act, defer or reject against the task's acceptance criteria and non-goals, using structured output. A deferred P3 finding becomes a follow-up. A P1 or P2 finding stays on the builder's act list even when the judge marks it `defer` or `reject`, with the judge's reason kept beside it as a note.
+- **Description:** A judge agent on a light tier marks each finding act, defer or reject against the task's acceptance criteria and non-goals, using structured output. A deferred P3 finding becomes a follow-up. A P1 or P2 finding stays on the builder's act list even when the judge marks it `defer` or `reject`, with the judge's reason kept beside it as a note, unless it quotes a line of a file the change does not touch (#6277).
 - **Acceptance:** the judge's output is a typed object through structured output, checked by the Validator; an invalid judge answer means every blocking finding is `act`; the builder-facing list holds only `act` findings.
 - **Evidence:** a real judge result on the T10 rounds.
 - **Waits for:** T10. **Size:** M. **Labels:** `class:core`, `priority:high`.
@@ -675,6 +675,8 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
   The one request at the end, once per head and after a withdrawal not again, is built for handed-over heads (#6087) and shown on a migrated install, where the wait holds no build slot (#6093). "Every review approved" means there that the quorum is met and no reviewer asks for changes; a reviewer without a verdict counts as neither. The landing step refuses every protected head until the part that lands them (#6020).
 
   The request a verdict raises is built for handed-over heads (#6089): a code reviewer's loosening or missing class asks about the judged head when the verdict arrives, once per head. The class is of the whole change at that head, also in a re-review shown only a delta. A security review's disagreement is taken the same way, but no session sends it yet (T79).
+
+  The cap and its queue are built for the merge approval of handed-over heads (#6090). Still open: held CI changes in the count, and builds of tasks known to need the owner waiting at the cap with one notice.
 - **Reference:** `test_owner_approval.py` (only the owner's approval of exactly this head counts, the loop never submits a review, a waiting head holds no slot, a withdrawn approval parks without a second notice), `test_maintainer_ask_once.py` (the cap queue, a conflict after the approval parks it).
 - **Acceptance:** each case above with recorded forge responses, including: a head that adds a package outside the trusted vendors while its CI is red asks the owner on that head; a rework that keeps the dependency change asks nothing new, and one that changes only a package's source, its locked artifact or a Composer setting asks again; a loosening class asks when its verdict arrives.
 - **Evidence:** each part shows its own behavior with recorded forge answers and a temporary bare remote; the part that lands protected heads (#6020) shows the approval and the landing that way, together with an approved protected merge on the test repository (owner provides: it needs a real forge repository and the owner's own account).

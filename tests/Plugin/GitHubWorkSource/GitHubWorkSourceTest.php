@@ -903,6 +903,14 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame([8, false], [$pick->task?->number, $source->queue('alpha')->complete]);
     }
 
+    public function testThePriorityOfAListedTaskIsItsLabelAndNoneForATaskTheListingDoesNotHold(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent'])]);
+        $source = $this->source();
+
+        self::assertSame([TaskPriority::Normal, TaskPriority::Urgent, null], [$source->priorityOf('alpha', 7), $source->priorityOf('alpha', 8), $source->priorityOf('alpha', 9)]);
+    }
+
     public function testAnUrgentReworkThatCannotBeRankedPicksNothing(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent']), Issues::pullRequest(12, 'Closes #8')]);

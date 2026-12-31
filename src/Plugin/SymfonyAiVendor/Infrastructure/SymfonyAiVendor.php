@@ -424,8 +424,8 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         $ownTools = $platform->answering->provider->readsTheCheckout();
 
-        // A dissent that could converge is proved as an approval would be, never refused: a reviewer reading through its own tools has read the checkout, a subscription CLI only through this call's review server.
-        if (!$verdict->mayConverge() && (!$verdict->mayCountAsApproval() || $ownTools)) {
+        // A dissent the round may count as approval is proved as an approval would be, never refused: a reviewer reading through its own tools has read the checkout, a subscription CLI only through this call's review server.
+        if (!$verdict->needsReadProof() && (!$verdict->mayCountAsApproval() || $ownTools)) {
             return $verdict;
         }
 

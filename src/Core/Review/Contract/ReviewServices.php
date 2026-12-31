@@ -25,5 +25,7 @@ final readonly class ReviewServices
 
     public const string CONVERSATION_DAYS = 'intakt.review.conversation_days';
 
+    public const string OWNER_WAIT_CAP = 'intakt.review.owner_wait_cap';
+
     public const string VERIFIED_CYCLE_LIMITS = 'intakt.review.verified_cycle_limits';
 }

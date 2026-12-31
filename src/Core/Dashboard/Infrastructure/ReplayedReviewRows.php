@@ -84,7 +84,7 @@ final readonly class ReplayedReviewRows
         $calls = [];
 
         foreach ($rows as $row) {
-            $started = LedgerEventKind::UsageRecorded === $row->event->kind ? $this->payloads->usageOf($row) : null;
+            $started = LedgerEventKind::UsageRecorded === $row->event->kind ? $this->payloads->readUsageStart($row) : null;
 
             if ($started instanceof UsageStarted && in_array($started->round, $rounds, true)) {
                 $calls[$started->call] = $started->model;

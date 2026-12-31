@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
+use Intakt\Core\Review\Contract\RoundUsage;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -22,17 +23,21 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Serializer\SerializerInterface;
 
 // On the real ledger, because the pages are read after the id of the last row of the page before, which only a ledger with stable ids keeps.
 #[Group('persistence')]
 #[CoversClass(RoundSpending::class)]
 #[UsesClass(DoctrineLedger::class)]
 #[UsesClass(RoundLedgerReading::class)]
+#[UsesClass(RoundUsage::class)]
 #[UsesClass(RoundPayloads::class)]
 #[UsesClass(LedgerTokens::class)]
 final class RoundSpendingTest extends KernelTestCase
 {
     private const string MODEL = 'claude-opus-5-5';
+
+    private const array PRICES = [self::MODEL => ['input' => 5.0, 'output' => 25.0, 'cache_read' => 0.5, 'cache_write' => 6.25]];
 
     private DoctrineLedger $ledger;
 
@@ -50,8 +55,33 @@ final class RoundSpendingTest extends KernelTestCase
         [$tokens, $cost] = $this->spending()->of(['asked'])['asked'];
 
         // As read, because a sum taken page by page may differ from the whole sum in the last bits of a float.
-        self::assertSame($this->whole->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), 'asked')->of('asked')->reading(), $cost->reading());
+        self::assertSame($this->whole->costsIn($this->wholeUsage(), 'asked')->of('asked')->reading(), $cost->reading());
         self::assertEquals([$this->wholeTokensOf('asked'), 300_000], [$tokens, $tokens->prompt]);
+    }
+
+    public function testCountingTokensAndCostDeserializesTheStartAndTheEndingOnlyOnceEach(): void
+    {
+        $this->started('call-1', 'asked');
+        $this->settled('call-1');
+        $serializer = $this->createMock(SerializerInterface::class);
+        $serializer->expects(self::exactly(2))->method('deserialize')->willReturnCallback(StoredSerializerFactory::create()->deserialize(...));
+        $payloads = new LedgerPayloads($serializer);
+        $costs = new RoundLedgerReading($this->ledger, $payloads, new ConfiguredPrices(self::PRICES));
+
+        [$tokens, $cost] = new RoundSpending($this->ledger, $costs, new RoundPayloads($payloads))->of(['asked'])['asked'];
+
+        self::assertSame([1000, 200, '0.0100 USD'], [$tokens->prompt, $tokens->completion, $cost->reading()]);
+    }
+
+    public function testOnlyTheFirstEndingClosesAnOpenCallOnTheProjectCard(): void
+    {
+        $this->started('call-1', 'asked');
+        $this->settled('call-1');
+        $this->settled('call-1');
+
+        [$tokens, $cost] = $this->spending()->of(['asked'])['asked'];
+
+        self::assertSame([1000, '0.0100 USD'], [$tokens->prompt, $cost->reading()]);
     }
 
     public function testARoundNotAskedForIsNotCounted(): void
@@ -70,7 +100,7 @@ final class RoundSpendingTest extends KernelTestCase
 
         [, $cost] = $this->spending()->of(['asked'])['asked'];
 
-        self::assertSame($this->whole->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), 'asked')->of('asked')->reading(), $cost->reading());
+        self::assertSame($this->whole->costsIn($this->wholeUsage(), 'asked')->of('asked')->reading(), $cost->reading());
     }
 
     // Because the calls cut off before their ending gather over an install's life, and pricing them all at once after the last page outgrew the memory a page is read in.
@@ -86,7 +116,7 @@ final class RoundSpendingTest extends KernelTestCase
         $costs = new RowCountingRoundCosts($this->whole);
         [$tokens, $cost] = new RoundSpending($this->ledger, $costs, $this->payloads())->of(['asked'])['asked'];
 
-        self::assertSame($this->whole->costsIn($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), 'asked')->of('asked')->reading(), $cost->reading());
+        self::assertSame($this->whole->costsIn($this->wholeUsage(), 'asked')->of('asked')->reading(), $cost->reading());
         self::assertEquals($this->wholeTokensOf('asked'), $tokens);
         self::assertLessThanOrEqual(500, $costs->mostRows);
     }
@@ -106,7 +136,7 @@ final class RoundSpendingTest extends KernelTestCase
         self::assertInstanceOf(ManagerRegistry::class, $registry);
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = new DoctrineLedger($registry, new MockClock('2026-12-19T10:00:00+00:00'));
-        $this->whole = new RoundLedgerReading($this->ledger, new LedgerPayloads(StoredSerializerFactory::create()), new ConfiguredPrices([self::MODEL => ['input' => 5.0, 'output' => 25.0, 'cache_read' => 0.5, 'cache_write' => 6.25]]));
+        $this->whole = new RoundLedgerReading($this->ledger, new LedgerPayloads(StoredSerializerFactory::create()), new ConfiguredPrices(self::PRICES));
     }
 
     private function started(string $call, string $round, string $model = self::MODEL): void
@@ -130,6 +160,11 @@ final class RoundSpendingTest extends KernelTestCase
     private function spending(): RoundSpending
     {
         return new RoundSpending($this->ledger, $this->whole, $this->payloads());
+    }
+
+    private function wholeUsage(): RoundUsage
+    {
+        return $this->payloads()->usageIn(iterator_to_array($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), false));
     }
 
     private function wholeTokensOf(string $round): TokenFigures

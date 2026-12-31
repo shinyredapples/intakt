@@ -19,10 +19,12 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeDecision;
+use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
+use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\PublishSizeHandOver;
@@ -33,6 +35,7 @@ use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictPublished;
+use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
@@ -91,7 +94,9 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use Intakt\Tests\Core\Dashboard\UseCase\AppendRefusingLedger;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\SampleIdentity;
+use Intakt\Tests\Core\Review\UseCase\DecideRound\ScriptedDecision;
 use Intakt\Tests\Core\Review\UseCase\ReviewChange\DeferringVerdictStep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -192,6 +197,8 @@ final class PublishVerdictTest extends KernelTestCase
     private RecordingStatusLabels $labels;
 
     private EventDispatcher $events;
+
+    private ?TemporaryRepository $checkout = null;
 
     public function testAPullRequestHandedToIntaktInALiveProjectGetsTheReviewPostedWithTheRoundsToken(): void
     {
@@ -741,6 +748,42 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertStringContainsString("[P2] src/Thing.php:3: Fix the guard.\n", $this->commentBody());
         self::assertStringNotContainsString('Name the helper.', $this->commentBody());
         self::assertStringContainsString('"summary":"1 of 2 Code reviewers approve; findings to act on: 1."', $this->commentBody());
+    }
+
+    /**
+     * @return iterable<string, array{Decision, list<string>}>
+     */
+    public static function secondVerdictsOfTheRegression(): iterable
+    {
+        yield 'beside an approval' => [Decision::Approve, ['F1']];
+        yield 'both asking for changes' => [Decision::Changes, ['F1', 'F2']];
+    }
+
+    // A replay of pull request 6267, because both its rounds dropped a P2 quoting line 253 of an untouched page the change made false.
+    /**
+     * @param list<string> $ids
+     */
+    #[DataProvider('secondVerdictsOfTheRegression')]
+    public function testAP2QuotingAnUnchangedLineTheChangeMakesFalseIsPublishedAsChanges(Decision $second, array $ids): void
+    {
+        $this->publishRoundAboutThePinnedVersions($second, array_map(static fn (string $id): DecidedFinding => new DecidedFinding($id, Mark::Act), $ids));
+
+        self::assertStringContainsString('[P2] docs/architecture/review-job.md:253: `Both versions are pinned` is false now', $this->commentBody());
+        self::assertStringContainsString('"verdict":"changes"', $this->commentBody());
+        self::assertStringContainsString('findings to act on: 1."', $this->commentBody());
+    }
+
+    /**
+     * @param list<string> $ids
+     */
+    #[DataProvider('secondVerdictsOfTheRegression')]
+    public function testAP2QuotingAnUnchangedLineTheChangeDoesNotAffectIsPublishedAsAnApproval(Decision $second, array $ids): void
+    {
+        $this->publishRoundAboutThePinnedVersions($second, array_map(static fn (string $id): DecidedFinding => new DecidedFinding($id, Mark::Defer), $ids));
+
+        self::assertStringContainsString('"verdict":"approve"', $this->commentBody());
+        self::assertStringContainsString('findings to act on: 0."', $this->commentBody());
+        self::assertSame(['success'], array_column($this->statusesOn(SampleIdentity::HEAD), 'state'));
     }
 
     public function testAnApprovalWhoseActListHoldsAP2FilesItAsAFollowUpSoTheLoopReadsAnApprovalToo(): void
@@ -1753,6 +1796,12 @@ final class PublishVerdictTest extends KernelTestCase
         $this->events = new EventDispatcher();
     }
 
+    protected function tearDown(): void
+    {
+        $this->checkout?->remove();
+        parent::tearDown();
+    }
+
     private function deliverSizeHandOver(): void
     {
         new SizeHandOverDelivery($this->github, $this->fixture->ledger(), $this->fixture->transactions(), $this->locks, $this->fixture->log)->deliver(new PublishSizeHandOver('alpha', self::PULL, SampleIdentity::HEAD));
@@ -2246,5 +2295,25 @@ final class PublishVerdictTest extends KernelTestCase
     private function recovery(): OwnerFindingsRecovery
     {
         return new OwnerFindingsRecovery($this->fixture->transactions(), $this->verdicts(), new ChangePublications($this->locks), $this->fixture->recordingLedger());
+    }
+
+    // Line 253 of an untouched page calls both versions pinned, because the regression needs a line only the head holds.
+    /**
+     * @param list<DecidedFinding> $marks
+     */
+    private function publishRoundAboutThePinnedVersions(Decision $second, array $marks): void
+    {
+        $this->checkout = new TemporaryRepository();
+        $this->checkout->commitFile('docs/architecture/review-job.md', str_repeat("Text.\n", 252)."Both versions are pinned.\n");
+        $this->checkout->commitFile('images/review/Dockerfile', "ARG CLI_VERSION=latest\n");
+        $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $this->checkout->path);
+        $stale = new Finding('N1', Severity::P2, 'docs/architecture/review-job.md', 253, null, '`Both versions are pinned` is false now: the change installs the latest one.', FixableBy::Developer, false, 'The docs describe what the code does.', null);
+        $asks = new Verdict(Decision::Changes, [$stale], [], [])->provedBy(ApprovalProof::CheckoutRead);
+        $seconds = [Decision::Changes->value => $asks, Decision::Approve->value => new Verdict(Decision::Approve, [], [], [])->provedBy(ApprovalProof::CheckoutRead), Decision::Blocked->value => $asks];
+        $vendor = new VerdictPerRole(['Look at part 1.' => $asks, 'Look at part 2.' => $seconds[$second->value]]);
+        $roundId = $this->fixture->startWithDiffAtHead(self::PULL, SampleIdentity::HEAD, "diff --git a/images/review/Dockerfile b/images/review/Dockerfile\n--- a/images/review/Dockerfile\n+++ b/images/review/Dockerfile\n@@ -1 +1 @@\n-ARG CLI_VERSION=2.0.0\n+ARG CLI_VERSION=latest\n");
+        array_map(fn (object $message) => $this->fixture->deliver($message, $vendor), $this->fixture->bus->messages);
+        array_map($this->fixture->judge(new ScriptedDecision(new VerdictStepCall($marks))), $this->fixture->judgings());
+        array_map($this->handler(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop'])), $this->publicationsOf($roundId));
     }
 }

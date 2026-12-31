@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 
 // What the later rounds of an approved head say about asking the owner, because an earlier approval does not speak for every review of the head: docs/architecture/handed-to-intakt.md
 final readonly class LaterRounds
@@ -26,6 +27,15 @@ final readonly class LaterRounds
     public function endTheWaitOf(ReviewRound $round): bool
     {
         return array_any($this->after($round), static fn (ReviewRound $later): bool => $later->hasStaleVerdicts());
+    }
+
+    // For an approval that waits, and until a look ended the looks, because CI, a review, main or a place in the owner's queue can change its wait at any time.
+    public function leaveAnotherLookAt(ReviewRound $round): bool
+    {
+        return HeadStatus::Pending === $round->publishedStatus()
+            && !$round->hasStaleVerdicts()
+            && $round->isLookedAtAgain()
+            && !$this->endTheWaitOf($round);
     }
 
     // Null when none holds the request. An objection first, because it stands whatever a round that still runs will say. Impure for the static analysis, because another worker can open or end a round between two calls.
