@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
@@ -32,6 +33,39 @@ final class MigratedDatabaseTest extends KernelTestCase
         self::assertFalse($connection->createSchemaManager()->tablesExist(['left_behind']));
     }
 
+    public function testASecondUseGivesBackEveryRowTheMigrationsWroteAndNoOther(): void
+    {
+        MigratedDatabase::in(self::bootKernel());
+        $written = $this->rows();
+        $this->connection()->executeStatement('UPDATE ledger_projection SET position = 7');
+        $this->connection()->executeStatement("INSERT INTO ledger_projection (name, position, applied_rows) VALUES ('left_behind', 1, 1)");
+        self::assertNotEquals($written, $this->rows());
+
+        self::ensureKernelShutdown();
+        MigratedDatabase::in(self::bootKernel());
+
+        self::assertNotSame([], $written['ledger_projection']);
+        self::assertEquals($written, $this->rows());
+    }
+
+    public function testAServerKeepsTheTablesOfTheMigrationsUntilATestChangesOne(): void
+    {
+        MigratedDatabase::in(self::bootKernel());
+        if ($this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('SQLite gets a copy of the migrated file instead.');
+        }
+
+        self::assertTrue(new KeptMigrations($this->connection())->restored());
+
+        // One the mapping does not know, because a reset of the mapped tables would not notice it.
+        $this->connection()->executeStatement('ALTER TABLE reviewer_conversation ADD left_behind INTEGER');
+        self::assertFalse(new KeptMigrations($this->connection())->restored());
+
+        self::ensureKernelShutdown();
+        MigratedDatabase::in(self::bootKernel());
+        self::assertTrue(new KeptMigrations($this->connection())->restored());
+    }
+
     public function testADatabaseInMemoryKeepsTheTablesOfTheMigrations(): void
     {
         $url = $_ENV['DATABASE_URL'] ?? null;
@@ -49,6 +83,20 @@ final class MigratedDatabaseTest extends KernelTestCase
                 $_ENV['DATABASE_URL'] = $url;
             }
         }
+    }
+
+    /**
+     * @return array<string, list<array<string, mixed>>>
+     */
+    private function rows(): array
+    {
+        $rows = [];
+        foreach ($this->connection()->createSchemaManager()->introspectTableNames() as $table) {
+            $name = $table->getUnqualifiedName()->getValue();
+            $rows[$name] = $this->connection()->fetchAllAssociative(sprintf('SELECT * FROM %s ORDER BY 1', $this->connection()->getDatabasePlatform()->quoteSingleIdentifier($name)));
+        }
+
+        return $rows;
     }
 
     private function connection(): Connection

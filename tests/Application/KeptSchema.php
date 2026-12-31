@@ -15,6 +15,11 @@ interface KeptSchema
     /**
      * @param array<string, string> $definitions
      */
+    public function fingerprint(array $definitions): string;
+
+    /**
+     * @param array<string, string> $definitions
+     */
     public function isTheOneLastBuilt(array $definitions): bool;
 
     public function remember(): void;

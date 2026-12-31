@@ -46,7 +46,10 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
         ORDER BY c.relname
         SQL;
 
-    public function __construct(private Connection $connection)
+    /**
+     * @param list<string> $leftOut
+     */
+    public function __construct(private Connection $connection, private array $leftOut = EmptyDatabase::UNMAPPED_TABLES)
     {
     }
 
@@ -56,7 +59,7 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
     public function definitions(): array
     {
         /** @var array<string, string> $definitions */
-        $definitions = $this->connection->fetchAllKeyValue(self::TABLES, [EmptyDatabase::UNMAPPED_TABLES], [ArrayParameterType::STRING]);
+        $definitions = $this->connection->fetchAllKeyValue(self::TABLES, [$this->leftOut], [ArrayParameterType::STRING]);
 
         return $definitions;
     }
@@ -97,9 +100,9 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
     /**
      * @param array<string, string> $definitions
      */
-    private function fingerprint(array $definitions): string
+    public function fingerprint(array $definitions): string
     {
-        $others = $this->connection->fetchAllNumeric(self::OTHER_RELATIONS, [EmptyDatabase::UNMAPPED_TABLES], [ArrayParameterType::STRING]);
+        $others = $this->connection->fetchAllNumeric(self::OTHER_RELATIONS, [$this->leftOut], [ArrayParameterType::STRING]);
 
         return hash('sha256', json_encode([$definitions, $others], JSON_THROW_ON_ERROR));
     }

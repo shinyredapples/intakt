@@ -9,7 +9,10 @@ use Doctrine\DBAL\Connection;
 
 final readonly class KeptMysqlSchema implements KeptSchema
 {
-    public function __construct(private Connection $connection)
+    /**
+     * @param list<string> $leftOut
+     */
+    public function __construct(private Connection $connection, private array $leftOut = EmptyDatabase::UNMAPPED_TABLES)
     {
     }
 
@@ -19,7 +22,7 @@ final readonly class KeptMysqlSchema implements KeptSchema
     public function definitions(): array
     {
         $definitions = [];
-        foreach ($this->connection->fetchFirstColumn('SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name NOT IN (?) ORDER BY table_name', [EmptyDatabase::UNMAPPED_TABLES], [ArrayParameterType::STRING]) as $table) {
+        foreach ($this->connection->fetchFirstColumn('SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name NOT IN (?) ORDER BY table_name', [$this->leftOut], [ArrayParameterType::STRING]) as $table) {
             assert(is_string($table));
             $definition = $this->connection->fetchNumeric(sprintf('SHOW CREATE TABLE %s', $this->quoted($table)))[1] ?? null;
             assert(is_string($definition));
@@ -73,7 +76,7 @@ final readonly class KeptMysqlSchema implements KeptSchema
     /**
      * @param array<string, string> $definitions
      */
-    private function fingerprint(array $definitions): string
+    public function fingerprint(array $definitions): string
     {
         $triggers = $this->connection->fetchAllNumeric('SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_statement FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY trigger_name');
 
