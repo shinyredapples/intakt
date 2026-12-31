@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -48,25 +49,19 @@ final class MigratedDatabaseTest extends KernelTestCase
         self::assertEquals($written, $this->rows());
     }
 
-    public function testAServerKeepsTheTablesOfTheMigrationsUntilATestChangesOne(): void
+    public function testATableTheMappingDoesNotKnowIsAsTheMigrationsLeftItAfterATestChangedIt(): void
     {
         MigratedDatabase::in(self::bootKernel());
-        if ($this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
-            // Not skipped, because the tests gate allows no skipped test on SQLite, which gets a copy of the migrated file instead.
-            $this->expectNotToPerformAssertions();
-
-            return;
-        }
-
-        self::assertTrue(new KeptMigrations($this->connection())->restored());
-
-        // One the mapping does not know, because a reset of the mapped tables would not notice it.
+        $this->assertAServerKeepsTheTables(true);
         $this->connection()->executeStatement('ALTER TABLE reviewer_conversation ADD left_behind INTEGER');
-        self::assertFalse(new KeptMigrations($this->connection())->restored());
+        $this->assertAServerKeepsTheTables(false);
 
         self::ensureKernelShutdown();
         MigratedDatabase::in(self::bootKernel());
-        self::assertTrue(new KeptMigrations($this->connection())->restored());
+
+        $this->assertAServerKeepsTheTables(true);
+        $this->expectException(DriverException::class);
+        $this->connection()->fetchOne('SELECT left_behind FROM reviewer_conversation');
     }
 
     public function testADatabaseInMemoryKeepsTheTablesOfTheMigrations(): void
@@ -85,6 +80,14 @@ final class MigratedDatabaseTest extends KernelTestCase
             } else {
                 $_ENV['DATABASE_URL'] = $url;
             }
+        }
+    }
+
+    // Only on a server, because SQLite gets a copy of the migrated file instead.
+    private function assertAServerKeepsTheTables(bool $kept): void
+    {
+        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::assertSame($kept, new KeptMigrations($this->connection())->restored());
         }
     }
 
