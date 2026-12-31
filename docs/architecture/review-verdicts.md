@@ -185,3 +185,13 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 `protected` (`tightens`, `neutral` or `loosens`) and `protected_reason` are a code reviewer's class of the protected part of the whole change at one head, never only of a re-review's delta. The code lane's instructions ask for them, null only when the whole change touches no protected path. For a pull request handed to Intakt [the prompt names the protected paths](review-flow.md#a-scoped-re-review), or notes that their part is too long to show and may be left without a class.
 
 Both answer forms (`Verdict` and `CitingVerdict`) take the fields' schema from the constants of `ReviewerAnswer/Verdict`. A class that is missing, no text or none of the three is read as no class, never as an invalid answer (`VerdictInText`), and counts as loosening on a protected head ([the request it raises](handed-to-intakt.md#a-request-a-verdict-raises)).
+
+**A part that was not shown.** `ReviewWithReviewerHandler` drops `tightens` and `neutral`, with their reason, before it stores a verdict whose reviewer was not shown the whole protected part (`ReviewBrief::countingOnlyAClassOfWhatItShows()`, `Verdict::withoutReassuringClass()`). The class is then missing, so the owner is asked. A `loosens` stays. This covers:
+
+- a part too long to show, decided by the check that chose the note (`ProtectedPart::isTooLongToShow()`);
+- a part without a diff of its own (the paths alone, or paths that could not be read), unless the reviewer was shown the whole diff uncut;
+- a re-review, or a review of a cut diff, whose brief held no part because the change was not yet recorded as handed over.
+
+**A refused approval.** When a reviewer approves a change that was shown cut, `Verdict::refusedAsCut()` puts `cut-approval` in its place and keeps `protected` and `protected_reason` only for `loosens`. The refusal counts as a failed review, never as an approval, and still raises the request. With any other class, or none, it raises nothing.
+
+Tests: `ReviewBriefTest`, `ScopedReReviewTest`, `ReviewerCutInputTest`, `ReviewerInJobTest`, `FinalAskOnMigratedInstallTest`.

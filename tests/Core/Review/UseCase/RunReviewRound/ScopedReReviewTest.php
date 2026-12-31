@@ -13,12 +13,14 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\PromptCut;
+use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\ProtectedPart;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ScopedReReview;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictNeed;
 use Intakt\Core\Review\Domain\FullReviewPaths;
 use Intakt\Core\Review\Domain\ReReviewScope;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -29,7 +31,10 @@ use Intakt\Core\Review\Infrastructure\ProtectedPartMessages;
 use Intakt\Core\Review\Infrastructure\ProtectedPartOfDiff;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use Intakt\Core\Review\Infrastructure\UntouchedAfterApproval;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictNeeds;
+use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ProtectedParts;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -37,9 +42,11 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\Infrastructure\RemembersNothing;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -63,6 +70,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(ReviewBrief::class)]
 #[UsesClass(ReviewRound::class)]
 #[UsesClass(UntouchedAfterApproval::class)]
+#[UsesClass(VerdictNeeds::class)]
 final class ScopedReReviewTest extends KernelTestCase
 {
     private const array ROLES = ['Look at part 1.', 'Look at part 2.'];
@@ -245,9 +253,7 @@ final class ScopedReReviewTest extends KernelTestCase
     public function testAReReviewIsShownAProtectedPartUpToTheCeilingAndToldOfALongerOne(int $over, string $message): void
     {
         $this->protectedAs(ProtectedChanges::touching(new Paths('rules/long.txt')));
-        // As long as the part around the file's text, because the helper leaves out the last line break, which stands for the one letter here.
-        $around = strlen("[\"rules/long.txt\"]\n\n".$this->repository->diff($this->firstHead, $this->repository->commitFile('rules/long.txt', "x\n")));
-        $longHead = $this->repository->commitFile('rules/long.txt', str_repeat('x', PromptCut::CEILING_BYTES - $around + $over)."\n");
+        $longHead = $this->headWithAProtectedPartOverTheCeilingBy($over);
         $this->reviewedAt($longHead);
         $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
 
@@ -340,6 +346,67 @@ final class ScopedReReviewTest extends KernelTestCase
         self::assertSame([null, null], [$first->briefs[self::ROLES[0]]->protected, $second->briefs[self::ROLES[0]]->protected]);
     }
 
+    /**
+     * @return iterable<string, array{ProtectedClass, VerdictNeed}>
+     */
+    public static function classesGivenWithoutTheProtectedPart(): iterable
+    {
+        yield 'neutral' => [ProtectedClass::Neutral, VerdictNeed::MissingClass];
+        yield 'tightens' => [ProtectedClass::Tightens, VerdictNeed::MissingClass];
+        yield 'loosens, which the delta alone can show' => [ProtectedClass::Loosens, VerdictNeed::LooseningClass];
+    }
+
+    // Handed over during the vendor's call, because the brief is built by then and the class is read only afterwards.
+    #[DataProvider('classesGivenWithoutTheProtectedPart')]
+    public function testAReReviewsClassWithoutTheProtectedPartIsNoneForAChangeHandedOverMeanwhile(ProtectedClass $class, VerdictNeed $need): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('src/Shelf.php')));
+        $this->isHandedOver = false;
+        $this->reviewedAt($this->firstHead);
+        $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
+
+        $this->handOverDuringTheFirstReviewOf($secondHead, $class);
+
+        self::assertSame([$need, null], $this->needsAt($secondHead));
+    }
+
+    public function testAClassOfAWholeDiffShownUncutCountsForAChangeHandedOverMeanwhile(): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('src/Shelf.php')));
+
+        $this->handOverDuringTheFirstReviewOf($this->firstHead, ProtectedClass::Neutral);
+
+        self::assertSame([null, null], $this->needsAt($this->firstHead));
+    }
+
+    public function testAClassOfACutDiffWithoutTheProtectedPartIsNoneForAChangeHandedOverMeanwhile(): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('src/zone.txt')));
+        $this->repository->commitFile('src/long.txt', str_repeat('x', PromptCut::CEILING_BYTES)."\n");
+        $head = $this->repository->commitFile('src/zone.txt', "loosened\n");
+
+        $this->handOverDuringTheFirstReviewOf($head, ProtectedClass::Neutral);
+
+        self::assertSame([VerdictNeed::MissingClass, null], $this->needsAt($head));
+    }
+
+    // At the ceiling and one byte over it, because the class must stop counting exactly where the note takes the part's place.
+    #[TestWith([0, ProtectedClass::Neutral, null])]
+    #[TestWith([0, ProtectedClass::Tightens, null])]
+    #[TestWith([1, ProtectedClass::Neutral, VerdictNeed::MissingClass])]
+    #[TestWith([1, ProtectedClass::Tightens, VerdictNeed::MissingClass])]
+    #[TestWith([1, ProtectedClass::Loosens, VerdictNeed::LooseningClass])]
+    public function testAReassuringClassCountsOnlyWhileTheProtectedPartFitsThePrompt(int $over, ProtectedClass $class, ?VerdictNeed $need): void
+    {
+        $this->protectedAs(ProtectedChanges::touching(new Paths('rules/long.txt')));
+        $this->reviewedAt($this->headWithAProtectedPartOverTheCeilingBy($over));
+        $secondHead = $this->repository->commitFile('src/Cart.php', $this->cartWith('first', 'second'));
+
+        $this->reviewedAt($secondHead, new VerdictPerRole(otherwise: $this->approvalClassed($class)));
+
+        self::assertSame([$need, $need], $this->needsAt($secondHead));
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -376,18 +443,81 @@ final class ScopedReReviewTest extends KernelTestCase
     // Only the messages this round queued, so a later round's reviewers are not an earlier round's again.
     private function reviewedAt(string $head, VerdictPerRole $vendor = new VerdictPerRole()): VerdictPerRole
     {
+        $messages = $this->startedAt($head);
+        if ($this->isHandedOver) {
+            $this->handOver($head);
+        }
+        $this->deliverTo($messages, $vendor);
+
+        return $vendor;
+    }
+
+    /**
+     * @return list<ReviewWithReviewer>
+     */
+    private function startedAt(string $head): array
+    {
         $queued = count($this->fixture->bus->messages);
         $subject = new ReviewSubject('alpha', $this->repository->path, RoundFixture::TASK, $this->repository->diff($this->base, $head));
         $this->fixture->startSubjectOnCommits($subject, new CommitRange(new CommitId($this->base), new CommitId($head)));
-        if ($this->isHandedOver) {
-            new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', new OpenChange(new ChangeId(RoundFixture::CHANGE), new CommitId($head), new DateTimeImmutable('2026-12-20T09:00:00+00:00')));
-        }
 
-        foreach (array_slice($this->fixture->bus->messages, $queued) as $message) {
+        return array_slice($this->fixture->bus->messages, $queued);
+    }
+
+    private function handOver(string $head): void
+    {
+        new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', new OpenChange(new ChangeId(RoundFixture::CHANGE), new CommitId($head), new DateTimeImmutable('2026-12-20T09:00:00+00:00')));
+    }
+
+    /**
+     * @param list<ReviewWithReviewer> $messages
+     */
+    private function deliverTo(array $messages, Vendor $vendor): void
+    {
+        foreach ($messages as $message) {
             $this->fixture->deliver($message, $vendor);
         }
+    }
 
-        return $vendor;
+    // The first reviewer alone, because the second one's brief would be built after the hand-over and hold the part.
+    private function handOverDuringTheFirstReviewOf(string $head, ProtectedClass $class): void
+    {
+        $this->deliverTo(array_slice($this->startedAt($head), 0, 1), new RedeliveredDuringTheCall(fn () => $this->handOver($head), verdict: $this->approvalClassed($class)));
+    }
+
+    private function approvalClassed(ProtectedClass $class): Verdict
+    {
+        return new Verdict(
+            Decision::Approve,
+            [],
+            [],
+            [],
+            protected: $class,
+            protected_reason: 'Why.',
+        );
+    }
+
+    // As long as the part around the file's text, because the helper leaves out the last line break, which stands for the one letter here.
+    private function headWithAProtectedPartOverTheCeilingBy(int $over): string
+    {
+        $around = strlen("[\"rules/long.txt\"]\n\n".$this->repository->diff($this->firstHead, $this->repository->commitFile('rules/long.txt', "x\n")));
+
+        return $this->repository->commitFile('rules/long.txt', str_repeat('x', PromptCut::CEILING_BYTES - $around + $over)."\n");
+    }
+
+    /**
+     * @return list<?VerdictNeed>
+     */
+    private function needsAt(string $head): array
+    {
+        $needs = new VerdictNeeds(new StoredVerdicts(StoredSerializerFactory::create()));
+
+        return array_map(static fn (RoundReviewer $reviewer): ?VerdictNeed => $needs->requestOf($reviewer)?->need, [...$this->roundAt($head)->reviewers()]);
+    }
+
+    private function roundAt(string $head): ReviewRound
+    {
+        return array_find($this->fixture->storedRounds(), static fn (ReviewRound $round): bool => $head === $round->headHash()) ?? self::fail('The head was reviewed.');
     }
 
     // Intakt's own words alone, because the fenced part after them is the author's text.
@@ -416,9 +546,7 @@ final class ScopedReReviewTest extends KernelTestCase
      */
     private function storedSeveritiesOf(string $head, string $role): array
     {
-        $round = array_last(array_filter($this->fixture->storedRounds(), static fn (ReviewRound $round): bool => $head === $round->headHash()));
-        self::assertInstanceOf(ReviewRound::class, $round);
-        $reviewer = array_first(array_filter($round->reviewers(), static fn (RoundReviewer $reviewer): bool => $role === $reviewer->rolePrompt()));
+        $reviewer = array_first(array_filter($this->roundAt($head)->reviewers(), static fn (RoundReviewer $reviewer): bool => $role === $reviewer->rolePrompt()));
         self::assertInstanceOf(RoundReviewer::class, $reviewer);
         /** @var array{findings: list<array{id: string, severity: string}>} $verdict */
         $verdict = json_decode((string) $reviewer->verdictJson(), true, flags: JSON_THROW_ON_ERROR);

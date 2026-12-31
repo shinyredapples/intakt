@@ -78,7 +78,7 @@ An answer whose head is missing or no full commit hash is no sign of a move: it 
 
 `PublishedAnswers::headAskedAbout()` reads which head the posted question about an owner decision names, from the heading of the comment of this App that ends with the question's marker. It is null when none is posted, when the heading was edited away and without a GitHub App.
 
-`PublishedAnswers::verdictAskedAbout()` reads which verdict raised the posted request about a head (`PublishedVerdict::$raisedBy`), from the marker of its first part. It is null when none is posted, when no verdict raised it and without a GitHub App ([why](handed-to-intakt.md#a-request-a-verdict-raises)).
+`PublishedAnswers::requestPostedAbout()` reads the posted request about a head as a `PostedOwnerRequest`, from the marker of its first part. Its `raisedBy` names the verdict that raised it (`PublishedVerdict::$raisedBy`) and is null for a request no verdict raised. The answer itself is null only when no request is posted or there is no GitHub App ([why](handed-to-intakt.md#a-request-a-verdict-raises)).
 
 `PublishedStatuses` reads every page of the head's combined status (`/commits/<head>/status`, 100 per page, following the `Link` header, also after a match) and counts only a row with context `intakt/review` and the same state and description. Comments and status are decided apart: a delivery cut off after the comment posts only the status.
 

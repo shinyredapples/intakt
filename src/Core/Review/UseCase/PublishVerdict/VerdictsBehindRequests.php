@@ -13,6 +13,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\PostedOwnerRequest;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 
 // Asked before a request is posted or recorded, because a worker can stop between the forge's write and the ledger line, and the next one may hold another verdict than the one the posted request quotes.
@@ -31,16 +32,22 @@ final readonly class VerdictsBehindRequests
         return hash('sha256', json_encode([$verdict->roundId, $verdict->need->value, $verdict->role], JSON_THROW_ON_ERROR));
     }
 
-    // Null also for a key no verdict of the head has, because someone with write access can edit the comment. Without the reason, because the part that quotes it is on the forge already.
+    // The head's one request: the posted one, or the arrived verdict's while none is posted. Without a verdict for a posted request that names none of the head, because its comment never mentions the arrived one; also for a key no verdict has, because someone with write access can edit the comment. Without the reason, because the part that quotes it is on the forge already.
     /**
      * @throws ForgeRateLimited
      * @throws ForgeWriteFailed
      */
-    public function ofTheRequestAbout(ListedHead $listed): ?AskAboutVerdict
+    public function requestAbout(ListedHead $listed, ?AskAboutVerdict $arrived = null): HeadRequest
     {
-        $key = $this->answers->verdictAskedAbout(new ChangeId($listed->change), new CommitId($listed->head));
+        $head = new CommitId($listed->head);
+        $posted = $this->answers->requestPostedAbout(new ChangeId($listed->change), $head);
+        if (!$posted instanceof PostedOwnerRequest) {
+            return new HeadRequest($head, $arrived instanceof AskAboutVerdict ? self::keyOf($arrived) : null, $arrived);
+        }
 
-        return null === $key ? null : array_find($this->verdictsAt($listed), static fn (AskAboutVerdict $verdict): bool => self::keyOf($verdict) === $key)?->withoutReason();
+        $verdict = array_find($this->verdictsAt($listed), static fn (AskAboutVerdict $verdict): bool => self::keyOf($verdict) === $posted->raisedBy);
+
+        return new HeadRequest($head, $posted->raisedBy, $verdict)->withoutReason();
     }
 
     // Withdrawn rounds too, because the posted request still quotes their verdicts.

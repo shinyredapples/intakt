@@ -72,6 +72,20 @@ final readonly class Verdict
         return clone ($this, ['input' => ReviewInput::Cut]);
     }
 
+    // The refusal in place of this approval, with a loosening class kept, because what the reviewer did see already weakens the rules, while no other class of a cut change says anything of the part left out.
+    public function refusedAsCut(): self
+    {
+        $refusal = self::cutApproval();
+
+        return ProtectedClass::Loosens === $this->protected ? clone ($refusal, ['protected' => $this->protected, 'protected_reason' => $this->protected_reason]) : $refusal;
+    }
+
+    // For a reviewer that was not shown the whole protected part, because it can see there that the rules are weakened but not that they are not; the missing class then sends the head to the owner.
+    public function withoutReassuringClass(): self
+    {
+        return in_array($this->protected, [ProtectedClass::Tightens, ProtectedClass::Neutral], true) ? clone ($this, ['protected' => null, 'protected_reason' => null]) : $this;
+    }
+
     // An approval without a proof is refused, and so is a changes of P3s only, because the quorum may count either as approval and neither may count unread; a dissent with a P2 is kept, because without a proof it still asks for changes and only cannot stand in for an approval.
     public function countedAsRead(?ApprovalProof $proof, self $refusal): self
     {

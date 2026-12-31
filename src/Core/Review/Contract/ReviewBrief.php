@@ -38,6 +38,11 @@ final readonly class ReviewBrief
     ) {
     }
 
+    public function countingOnlyAClassOfWhatItShows(Verdict $verdict, PromptCut $cut): Verdict
+    {
+        return $this->showsWhatTheClassIsOf($cut) ? $verdict : $verdict->withoutReassuringClass();
+    }
+
     // Open and closed alike, because a repeat of either keeps what the ledger holds under its id: its severity, its tags and its owner routing.
     /**
      * @return list<Finding>
@@ -45,5 +50,15 @@ final readonly class ReviewBrief
     public function earlier(): array
     {
         return [...$this->open, ...$this->closed];
+    }
+
+    // Without a diff of the protected part only a whole diff shown uncut holds what the change does to protected paths, because a part of paths alone, or of paths nobody could read, shows none of it, and the change may be recorded as handed over after a brief without a part was built.
+    private function showsWhatTheClassIsOf(PromptCut $cut): bool
+    {
+        if (true === $this->protected?->isTooLongToShow($cut)) {
+            return false;
+        }
+
+        return null !== $this->protected?->diff || (!$this->since instanceof ScopedReReview && !$cut->cuts($this->change->diff));
     }
 }

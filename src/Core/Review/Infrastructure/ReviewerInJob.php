@@ -278,7 +278,7 @@ final readonly class ReviewerInJob implements JobReviewer
         // Refused in plain code, as in the app's own process, because the note that a text was cut is only prompt text.
         $cut = $this->stillCut($request, $diffReadWhole);
         if ($counted->mayCountAsApproval() && $cut) {
-            return Verdict::cutApproval();
+            return $counted->refusedAsCut();
         }
 
         $checked = $this->ids->checkedAgainst($request->brief, $counted);

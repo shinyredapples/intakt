@@ -22,10 +22,10 @@ interface PublishedAnswers
      */
     public function headAskedAbout(ChangeId $change, string $decision): ?CommitId;
 
-    // The raisedBy of the posted request about this head, or null when none is posted or no verdict raised it, because a request whose ledger line failed must be recorded for the verdict it quotes.
+    // The posted request about this head, or null when none is posted, because a request whose ledger line failed must be recorded as what it says: for the verdict it quotes, or for none.
     /**
      * @throws ForgeRateLimited
      * @throws ForgeWriteFailed
      */
-    public function verdictAskedAbout(ChangeId $change, CommitId $head): ?string;
+    public function requestPostedAbout(ChangeId $change, CommitId $head): ?PostedOwnerRequest;
 }

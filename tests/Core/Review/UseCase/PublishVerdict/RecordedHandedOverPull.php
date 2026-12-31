@@ -29,6 +29,11 @@ final class RecordedHandedOverPull
     // False for a comment GitHub stores while its answer never arrives, because a worker that stops there leaves a request no ledger line records.
     public bool $answersComments = true;
 
+    // False while GitHub takes only the first comment of a longer request, because a worker that stops there leaves a list half posted.
+    public bool $takesFurtherParts = true;
+
+    public bool $takesStatuses = true;
+
     // Set by the test, because GitHub names the newest commit of main the head holds as the merge base of its comparison.
     public string $mainInHead = '';
 
@@ -71,8 +76,8 @@ final class RecordedHandedOverPull
             self::REPOSITORY.'/actions/runs' === $path => $this->json(['workflow_runs' => str_contains((string) $address->getQuery(), $this->head) ? [$this->run()] : []]),
             self::REPOSITORY.'/commits/'.$this->head.'/check-suites' === $path => $this->json(['check_suites' => []]),
             self::REPOSITORY.'/commits/'.$this->head.'/status' === $path => $this->json(['sha' => $this->head, 'statuses' => array_map(static fn (array $status): array => [...$status, 'context' => 'intakt/review'], array_slice($this->statuses, -1))]),
+            'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path && $this->refuses($body) => $this->unavailable(),
             self::REPOSITORY.'/statuses/'.$this->head === $path => $this->stored($body),
-            !$this->takesComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->unavailable(),
             !$this->answersComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->storedWithoutAnAnswer($method, $path, $body),
             $this->conversation->answers($path) => $this->conversation->answer($method, $path, $body),
             default => $this->owner->answer($path, (string) $address->getQuery(), $body) ?? $this->trust->answer($url, $options),
@@ -122,17 +127,26 @@ final class RecordedHandedOverPull
         ];
     }
 
-    private function stored(string $body): MockResponse
+    private function refuses(string $comment): bool
     {
-        $status = (array) json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        $this->statuses[] = ['state' => is_string($status['state'] ?? null) ? $status['state'] : '', 'description' => is_string($status['description'] ?? null) ? $status['description'] : ''];
-
-        return new MockResponse('{}', ['http_code' => 201]);
+        return !$this->takesComments || (!$this->takesFurtherParts && str_contains($comment, ', continued'));
     }
 
     private function unavailable(): MockResponse
     {
         return new MockResponse('{"message":"unavailable"}', ['http_code' => 503]);
+    }
+
+    private function stored(string $body): MockResponse
+    {
+        if (!$this->takesStatuses) {
+            return $this->unavailable();
+        }
+
+        $status = (array) json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $this->statuses[] = ['state' => is_string($status['state'] ?? null) ? $status['state'] : '', 'description' => is_string($status['description'] ?? null) ? $status['description'] : ''];
+
+        return new MockResponse('{}', ['http_code' => 201]);
     }
 
     private function storedWithoutAnAnswer(string $method, string $path, string $body): MockResponse

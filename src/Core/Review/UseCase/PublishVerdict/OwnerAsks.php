@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\AskAboutVerdict;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ProtectedAsk;
@@ -57,6 +58,7 @@ final readonly class OwnerAsks
         private EarlyOwnerAsks $early,
         private ForgeWrites $forge,
         private VerdictsBehindRequests $behind,
+        private ReviewRounds $rounds,
     ) {
     }
 
@@ -93,11 +95,11 @@ final readonly class OwnerAsks
         }
 
         // A request a verdict raised and no line records is this head's one request, so it is finished and recorded as what it is.
-        $raisedBy = $this->behind->ofTheRequestAbout($listed);
-        $asks = $raisedBy instanceof AskAboutVerdict ? $this->text->ofVerdict($raisedBy, $changes, $this->shownAt($listed)) : $this->requestFor($listed, $changes, $cause);
+        $request = $this->behind->requestAbout($listed);
+        $asks = null === $request->raisedBy ? $this->requestFor($listed, $changes, $cause) : $this->text->ofVerdict($request, $changes, $this->shownAt($listed));
 
         // A request only while its head is current, because a push after the forge reads would leave the owner asked about a replaced head; the review comment it skips too is not missed, because the new head gets its own review.
-        return new OwnerAsk($changes, $cause, $step, $pending->asking($asks, $raisedBy instanceof AskAboutVerdict ? VerdictsBehindRequests::keyOf($raisedBy) : null)->onlyWhileCurrent(), $raisedBy);
+        return new OwnerAsk($changes, $cause, $step, $pending->asking($asks, $request->raisedBy)->onlyWhileCurrent(), $request->verdict);
     }
 
     // As the verdict arrives, about the head it judged and no other, because a class belongs to that head alone. Under the change's publication lock, which the caller holds.
@@ -124,18 +126,19 @@ final readonly class OwnerAsks
             return;
         }
 
-        $ask = $this->postedAbout($listed, $changes, $this->behind->ofTheRequestAbout($listed) ?? $verdict);
+        $ask = $this->postedAbout($listed, $changes, $this->behind->requestAbout($listed, $verdict));
         if ($ask instanceof OwnerAsk) {
             $this->record($round, $ask);
+            $this->rounds->lookAtOnce($this->rounds->latestJudgedAt($listed->project, $listed->change, $listed->head) ?? $round);
         }
     }
 
-    // For a head whose approval the forge shows without a request, also one the owner answered early, because an early approval can still be withdrawn and nothing else would then ask about the head or correct its status.
+    // For a head whose approval the forge shows without a request, also one the owner answered early, because an early approval can still be withdrawn and nothing else would then ask about the head or correct its status. Until a look ended the looks and not until the request's line, because a verdict's request is recorded without a word on the status an approval published before it.
     public function isStillOwedFor(ReviewRound $round): bool
     {
         return HeadStatus::Pending === $round->publishedStatus()
             && !$round->hasStaleVerdicts()
-            && true !== $this->askAbout($round)?->isRequest()
+            && $round->isLookedAtAgain()
             && !$this->later->endTheWaitOf($round);
     }
 
@@ -178,38 +181,38 @@ final readonly class OwnerAsks
      * @throws ForgeWriteFailed
      * @throws ReviewTextHoldsSecret
      */
-    private function postedAbout(ListedHead $listed, ProtectedChanges $changes, AskAboutVerdict $verdict): ?OwnerAsk
+    private function postedAbout(ListedHead $listed, ProtectedChanges $changes, HeadRequest $request): ?OwnerAsk
     {
-        $ask = $this->requestAbout($listed, $changes, $verdict);
+        $ask = $this->requestAbout($listed, $changes, $request);
         $change = new ChangeId($listed->change);
 
         try {
             return $this->forge->publishVerdict($listed->project, $change, $ask->verdict) ? $ask : null;
         } catch (ReviewTextHoldsSecret) {
-            $bare = $this->requestAbout($listed, $changes, $verdict->withoutReason());
+            $bare = $this->requestAbout($listed, $changes, $request->withoutReason());
 
             return $this->forge->publishVerdict($listed->project, $change, $bare->verdict) ? $bare : null;
         }
     }
 
-    // No status, because it judges nothing, and only while the head is current, because it names that head as the one to approve.
-    private function requestAbout(ListedHead $listed, ProtectedChanges $changes, AskAboutVerdict $verdict): OwnerAsk
+    // No status, because it judges nothing, and only while the head is current, because it names that head as the one to approve. In the words of the request at the end when no verdict raised it, because the posted one is that request and its missing parts must go on where its first one stopped.
+    private function requestAbout(ListedHead $listed, ProtectedChanges $changes, HeadRequest $request): OwnerAsk
     {
         // Encoded as a list, so no project or change name can end where another begins.
         $token = new ReviewToken('verdict-ask-'.hash('sha256', json_encode([$listed->project, strtolower(ChangeAddress::canonical($listed->change)), $listed->head], JSON_THROW_ON_ERROR)));
-        $request = new PublishedVerdict(
-            $verdict->head,
+        $published = new PublishedVerdict(
+            $request->head,
             HeadStatus::Pending,
             'Waiting for the owner.',
             null,
             $token,
-            $this->text->ofVerdict($verdict, $changes, $this->shownAt($listed)),
+            null === $request->raisedBy ? $this->requestFor($listed, $changes, OutcomeCause::ProtectedPaths) : $this->text->ofVerdict($request, $changes, $this->shownAt($listed)),
             statusPublication: StatusPublication::Never,
             headCondition: HeadCondition::MustBeCurrent,
-            raisedBy: VerdictsBehindRequests::keyOf($verdict),
+            raisedBy: $request->raisedBy,
         );
 
-        return new OwnerAsk($changes, OutcomeCause::ProtectedPaths, OwnerAskStep::Asking, $request, $verdict);
+        return new OwnerAsk($changes, OutcomeCause::ProtectedPaths, OwnerAskStep::Asking, $published, $request->verdict);
     }
 
     // The author asked only for a head without protected paths, because a protected head needs the owner whoever opened it, while a dependency bot's needs the owner whatever it shows.
@@ -288,6 +291,16 @@ final readonly class OwnerAsks
         };
     }
 
+    private function requestFor(ListedHead $listed, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
+    {
+        $head = new CommitId($listed->head);
+        if (OutcomeCause::DependencyBot === $cause) {
+            return $this->text->ofDependencyBot($head);
+        }
+
+        return $this->text->of($head, $changes, $this->shownAt($listed));
+    }
+
     // Null for a head whose decisions were never read, because that differs from one that shows none.
     /**
      * @return ?list<ShownDecision>
@@ -299,22 +312,12 @@ final readonly class OwnerAsks
         return null === $read ? null : array_map(ShownDecision::recorded(...), $read);
     }
 
-    private function requestFor(ListedHead $listed, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
-    {
-        $head = new CommitId($listed->head);
-        if (OutcomeCause::DependencyBot === $cause) {
-            return $this->text->ofDependencyBot($head);
-        }
-
-        return $this->text->of($head, $changes, $this->shownAt($listed));
-    }
-
     private function askAbout(ReviewRound $round): ?ProtectedAsk
     {
         return $this->heads->protectedAskAt($round->project(), $round->change(), $round->identity()->commits->head->hash);
     }
 
-    // Invalid UTF-8 substituted, because git allows any bytes in a file name and the line must still be written.
+    // Invalid UTF-8 substituted, because git allows any bytes in a file name and the line must still be written. The paths redacted, because a verdict's request is posted for a key-shaped name too and no ledger line is ever removed.
     private function payloadOf(ReviewRound $round, OwnerAsk $ask): string
     {
         return json_encode([
@@ -323,7 +326,7 @@ final readonly class OwnerAsks
             'head' => $ask->verdict->head->hash,
             // The raising verdict's, because a request found on the forge can be from an earlier round than the one that records it.
             'round' => $ask->raisedBy->roundId ?? $round->id()->toRfc4122(),
-            'paths' => [...$ask->changes->paths],
+            'paths' => [...$this->text->redacted($ask->changes)->paths],
             'unreadable' => $ask->changes->unreadable,
             'cause' => $ask->cause->value,
             // Without the judge's words, because no ledger line is ever removed and the stored round holds them.

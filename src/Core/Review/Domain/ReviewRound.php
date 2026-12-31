@@ -163,10 +163,23 @@ final class ReviewRound implements HasPlace
         $this->publicationRetries = self::RETRIES_ENDED;
     }
 
+    // Only for a round published as waiting, because any other one still has its own publication to come, and not once the retries ended, because the last look already showed what the head waits for.
+    public function bringPublicationRetryForward(DateTimeImmutable $now): void
+    {
+        if (HeadStatus::Pending === $this->publishedStatus() && $this->isLookedAtAgain()) {
+            $this->publicationRetryAt = $now;
+        }
+    }
+
+    public function isLookedAtAgain(): bool
+    {
+        return self::RETRIES_ENDED !== $this->publicationRetries;
+    }
+
     // Due again once the round itself is marked stale, because its own withdrawal is still to be published.
     public function publicationRetryIsDue(DateTimeImmutable $now): bool
     {
-        $ended = self::RETRIES_ENDED === $this->publicationRetries && !$this->verdictsStale;
+        $ended = !$this->isLookedAtAgain() && !$this->verdictsStale;
 
         return !$ended && (!$this->publicationRetryAt instanceof DateTimeImmutable || $this->publicationRetryAt <= $now);
     }

@@ -81,7 +81,7 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $text = new OwnerAskText(new HeldCredentialRedactor(new Redaction(), new HeldCredentials([])));
         $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), new DecisionReadings(new WatchedHeads($ledger), $this, $this, new ShownLandingBoard(), $ledger, new UnreadHeads(new ArrayAdapter(), new MockClock())), $this, new ChangePublications(new LockFactory(new InMemoryStore())), $text, $forge, $forge);
 
-        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, $text, $askLedger ?? $ledger, $early, $forge, new VerdictsBehindRequests($forge, $fixture->transactions(), self::needs()));
+        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, $text, $askLedger ?? $ledger, $early, $forge, new VerdictsBehindRequests($forge, $fixture->transactions(), self::needs()), $fixture->transactions());
     }
 
     public static function owedRequests(RoundFixture $fixture, OwnerAsks $asks): OwedVerdictRequests

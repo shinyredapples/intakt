@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\PostedOwnerRequest;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Override;
@@ -31,9 +32,11 @@ final readonly class RecordedAnswers implements PublishedAnswers
     }
 
     #[Override]
-    public function verdictAskedAbout(ChangeId $change, CommitId $head): ?string
+    public function requestPostedAbout(ChangeId $change, CommitId $head): ?PostedOwnerRequest
     {
-        return array_find($this->forge->published, static fn (array $published): bool => $published['change'] === $change->value && $published['verdict']->head->hash === $head->hash && null !== $published['verdict']->raisedBy)['verdict']->raisedBy ?? null;
+        $request = array_find($this->forge->published, static fn (array $published): bool => $published['change'] === $change->value && $published['verdict']->head->hash === $head->hash && null === $published['verdict']->askedDecision && [] !== [...$published['verdict']->ownerAsks]);
+
+        return null === $request ? null : new PostedOwnerRequest($request['verdict']->raisedBy);
     }
 
     /**

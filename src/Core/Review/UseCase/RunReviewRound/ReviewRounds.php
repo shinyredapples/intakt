@@ -272,6 +272,12 @@ final readonly class ReviewRounds
         $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->armPublicationRetry($this->clock->now()));
     }
 
+    // At the next watcher pass and not after the pause of the look before, because a verdict's request recorded since makes the published words untrue.
+    public function lookAtOnce(ReviewRound $round): void
+    {
+        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->bringPublicationRetryForward($this->clock->now()));
+    }
+
     // Stored and not worked out at each watcher pass, because whether the head needs the owner costs a read of its changes.
     public function lookNoMore(ReviewRound $round): void
     {

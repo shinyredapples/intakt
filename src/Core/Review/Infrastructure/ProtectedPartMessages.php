@@ -46,8 +46,7 @@ final readonly class ProtectedPartMessages
             return [];
         }
 
-        $text = $part->untrustedText();
-        if ($this->cut->cuts($text)) {
+        if ($part->isTooLongToShow($this->cut)) {
             return [$this->assembly->notice(self::TOO_LONG)];
         }
 
@@ -63,6 +62,6 @@ final readonly class ProtectedPartMessages
             default => self::PART_BESIDE_THE_CUT_DIFF,
         };
 
-        return [$this->assembly->user($intro, $this->fence->wrap(UntrustedSource::ProtectedPart, $text))];
+        return [$this->assembly->user($intro, $this->fence->wrap(UntrustedSource::ProtectedPart, $part->untrustedText()))];
     }
 }

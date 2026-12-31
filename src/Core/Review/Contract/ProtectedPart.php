@@ -16,6 +16,12 @@ final readonly class ProtectedPart
     ) {
     }
 
+    // One home for the note and for what counts beside it, because a class of a part the reviewer was told it cannot see must never pass as one of the whole part.
+    public function isTooLongToShow(PromptCut $cut): bool
+    {
+        return $cut->cuts($this->untrustedText());
+    }
+
     // The whole text a reviewer is given, because its paths are the author's too and can alone be longer than a prompt text may be. Empty when the paths could not be read and the reviewer is shown the whole diff.
     public function untrustedText(): string
     {
