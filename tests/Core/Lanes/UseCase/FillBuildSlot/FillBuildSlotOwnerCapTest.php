@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
@@ -19,7 +20,13 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
+use Intakt\Core\Review\Contract\HeldPush;
+use Intakt\Core\Review\Contract\HeldPushWaits;
 use Intakt\Core\Review\Contract\OwnerCapOnBuilds;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\BuildsBeforeTheOwner;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\Notifier\Contract\Delivery;
 use Intakt\Plugin\Notifier\Contract\Notice;
 use Intakt\Plugin\Notifier\Contract\NoticeKind;
@@ -33,6 +40,8 @@ use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Lanes\UnknownExpiringRoom;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\PrioritizedTasks;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
@@ -44,9 +53,10 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// The count of the owner's places scripted, because BuildsBeforeTheOwnerOnSqliteTest covers it and FinalAskOnMigratedInstallTest runs both together.
+// The owner's places scripted except in the one test of the recorded wait, because BuildsBeforeTheOwnerOnSqliteTest covers each kind of record.
 #[Group('persistence')]
 #[CoversClass(BuildHolds::class)]
+#[CoversClass(BuildsBeforeTheOwner::class)]
 #[CoversClass(FillBuildSlotHandler::class)]
 final class FillBuildSlotOwnerCapTest extends KernelTestCase
 {
@@ -63,6 +73,28 @@ final class FillBuildSlotOwnerCapTest extends KernelTestCase
     private ScriptedNotifier $phone;
 
     private LedgerNotices $notices;
+
+    private ?OwnerCapOnBuilds $recordedCap = null;
+
+    // The task's own waiting push is the record that it needs the owner, and the one place is another project's.
+    public function testARecordedWaitDefersARealFillUntilAnotherWaitFreesThePlace(): void
+    {
+        $fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
+        $tasks = new PrioritizedTasks();
+        $waits = new HeldPushWaits($fixture->ledger());
+        $places = new OwnerPlaces($fixture->ledger(), new LockFactory(new InMemoryStore()), $fixture->headsBeforeTheOwner(), $fixture->pushesBeforeTheOwner($tasks), $tasks, $tasks, 1);
+        $this->recordedCap = new BuildsBeforeTheOwner($fixture->ledger(), new TaskOfChange($fixture->ledger(), self::createStub(IssueReads::class)), $places);
+        $elsewhere = new HeldPush('beta', 90, str_repeat('f', 40));
+        $waits->begin($elsewhere);
+        $waits->begin(new HeldPush('demo', 7, str_repeat('a', 40)));
+
+        $this->fill($this->fresh(7));
+        $waiting = [$this->heldBySlots(), count($this->phone->pushed)];
+        $waits->end($elsewhere);
+        $this->fill($this->fresh(7));
+
+        self::assertSame([[[], 1], [7]], [$waiting, $this->heldBySlots()]);
+    }
 
     public function testATaskThatNeedsTheOwnerWaitsWithoutASlotAndWithOneNoticeHoweverOftenItIsOffered(): void
     {
@@ -188,7 +220,7 @@ final class FillBuildSlotOwnerCapTest extends KernelTestCase
             new HeadsInFlightCheck($source, $counts, new NullLogger(), new UnknownExpiringRoom(), $ledger, $slots),
             new QueuedBuilds($this->connection()),
             new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)),
-            new BuildHolds(new DoctrineHolds($this->manager(), $clock), $this->log, $this->ownerCap(), $this->notices),
+            new BuildHolds(new DoctrineHolds($this->manager(), $clock), $this->log, $this->recordedCap ?? $this->ownerCap(), $this->notices),
         )(new FillBuildSlot('demo', 1));
 
         return null;

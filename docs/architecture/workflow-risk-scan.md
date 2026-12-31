@@ -85,7 +85,7 @@ A failed post ends the wait only when the issue shows no request. While the issu
 
 The lock is taken before the head is resolved and held until the decision is recorded. So a run given a branch that comes late to the lock reads the branch's newest commit. It never asks about a commit that a newer run already replaced.
 
-**A task that ended.** When the task was closed or failed for good, no run looks at its push again. The next head that asks for a place then ends that wait ([The owner's places](handed-to-intakt.md#the-owners-places)).
+**A task that ended.** When the task was closed or failed for good, no run looks at its push again. The next head that asks for a place, or the next check of a [build that needs the owner](handed-to-intakt.md#the-owners-places), then ends that wait.
 
 ## A strict line reader
 

@@ -71,6 +71,14 @@ final readonly class PushesBeforeTheOwner
         return count(array_filter($this->waits->standing(), $this->isWaiting(...)));
     }
 
+    // One or none, the part of countWaiting() that is this task's.
+    public function countWaitingOf(string $project, int $issue): int
+    {
+        $standing = $this->waits->of($project, $issue);
+
+        return $standing instanceof HeldPush && $this->isWaiting($standing) ? 1 : 0;
+    }
+
     // Not of a project Intakt watches no longer, because nobody would ever end that wait, and not while its task is parked on a question, because the answer to that question comes first. The same for a queued push, which else holds its turn for good.
     public function isWaiting(HeldPush $push): bool
     {

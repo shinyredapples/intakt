@@ -34,7 +34,7 @@ final readonly class BuildsBeforeTheOwner implements OwnerCapOnBuilds
     {
         $shown = $this->requestShownBy($project, $issue);
 
-        return $shown instanceof QueuedRequest && $this->places->areFull() ? $shown->commit() : null;
+        return $shown instanceof QueuedRequest && $this->places->areFullFor($project, $issue) ? $shown->commit() : null;
     }
 
     // The newest record of the task decides, because a later head can drop what needed the owner.
@@ -64,13 +64,13 @@ final readonly class BuildsBeforeTheOwner implements OwnerCapOnBuilds
         };
     }
 
-    // Nothing once the push was answered or left the queue, because the next build is then the task's own rework of it, which has no pull request to be told by. An end that names another commit is late, because a newer one replaced it.
+    // Nothing once the push was answered or left the queue, because the next build is then the task's own rework of it, which has no pull request to be told by. An end is late when a newer commit or a pull request's record came after the push.
     private function afterAPushLine(RecordedEvent $line, QueuedRequest $request, ?QueuedRequest $before): ?QueuedRequest
     {
         if (LedgerEventKind::OwnerWaitQueued === $line->event->kind) {
             return $request;
         }
 
-        return $request->commit() === $before?->commit() ? null : $before;
+        return $before?->about instanceof HeldPush && $request->commit() === $before->commit() ? null : $before;
     }
 }

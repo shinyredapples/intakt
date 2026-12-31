@@ -122,7 +122,7 @@ A request the forge refused gives the place back. When the answer was lost, Inta
 
 The ledger tells it all: `owner_wait_queued`, `owner_place_taken`, `owner_place_returned` and `owner_wait_ended` ([Ledger](ledger.md)). Not built yet: held CI changes that wait in the queue themselves.
 
-**Builds at the cap** (issue #6323). `BuildsBeforeTheOwner` tells the build lane, through `Review/Contract/OwnerCapOnBuilds`, whether a task's fresh build must wait. It waits while no place is free, counting the queued requests that still come to ask, and only when the task's newest record needs the owner: a pull request of the task that showed a decision or was asked about, or a held push that waits or is queued.
+**Builds at the cap** (issue #6323). `BuildsBeforeTheOwner` tells the build lane, through `Review/Contract/OwnerCapOnBuilds`, whether a task's fresh build must wait. It waits while no place is free, counting the queued requests that still come to ask but never the task's own held push, and only when the task's newest record needs the owner: a pull request of the task that showed a decision or was asked about, or a held push that waits or is queued.
 
 A later head that shows no decision, or an answered push, clears it. The build lane passes the task over and sends one notice per commit that showed the need. A rework of an open pull request is never asked about. The check reserves no place. Tests: `BuildsBeforeTheOwnerOnSqliteTest`, `FillBuildSlotOwnerCapTest`.
 
@@ -138,7 +138,7 @@ A push of a project Intakt no longer watches does not count, and neither does on
 
 A push that gets the place is recorded as `push_approval_asked` under the lock, and that one line reserves the place and counts the wait. A queued push gets an `owner_wait_queued` line, and an `owner_wait_ended` line when it leaves without a request; both name its `issue` instead of a `change`. A revised commit gives the place of the earlier one back and joins the queue anew.
 
-A queued push holds nobody back when its task is parked on a question or its project is no longer watched. Once its task ended, the next `take()` takes it out of the queue.
+A queued push holds nobody back when its task is parked on a question or its project is no longer watched. Once its task ended, the next `take()`, or the next check of a build that needs the owner, takes it out of the queue.
 
 A handed-over head without protected paths needs the owner when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97). A head whose dependency change waits for the owner or was not read needs the owner too (`dependency_change`).
 

@@ -2720,7 +2720,9 @@ An early question and a request a review raised are asked at any time. An early 
 
 A [risky CI change held for your approval](#holding-a-risky-ci-change-for-your-approval) takes one of the three places too, until you approve its push or send it back and Intakt looks at it again. It is asked about at any time, even when all three are taken.
 
-To give such a change up, close its issue: its place is free the next time a pull request asks for one. Taking the label off the open issue does not free it.
+To give such a change up, close its issue: its place is free the next time a pull request asks for one, or a build that needs you checks for one. Taking the label off the open issue does not free it.
+
+While the three places are taken, a new build of a task that Intakt knows needs you waits, and you get one notice. Other tasks still start, and so does the rework of an open pull request.
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 

@@ -70,6 +70,12 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
             $test->waits->begin(self::push('d'));
             $test->line(LedgerEventKind::PushApprovalEnded, ['project' => 'alpha', 'issue' => 7, 'head' => self::commit('c')]);
         }, 'd'];
+        yield 'a late end of its push leaves the newer decision of its pull request at the same commit' => [static function (self $test): void {
+            $test->opened(4, 7);
+            $test->waits->begin(self::push('c'));
+            $test->shownAt(4, 'c', ['protected_paths:x']);
+            $test->waits->end(self::push('c'));
+        }, 'c'];
         yield 'nothing' => [static function (): void {}, null];
         yield 'a later head of its pull request needs the owner no more' => [static function (self $test): void {
             $test->opened(4, 7);
@@ -144,26 +150,55 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         self::assertSame([false, self::commit('a'), self::commit('a'), null], $answers);
     }
 
+    public function testATasksOwnWaitingPushTakesNoPlaceFromItsBuild(): void
+    {
+        $this->waits->begin(self::push('c'));
+
+        self::assertNull($this->builds()->commitThatDefers('alpha', 7));
+    }
+
+    public function testATasksOwnQueuedPushTakesNoPlaceFromItsBuild(): void
+    {
+        $elsewhere = $this->waitsElsewhere(90);
+        self::assertFalse($this->places()->take(self::push('c')));
+        $this->waits->end($elsewhere);
+
+        self::assertNull($this->builds()->commitThatDefers('alpha', 7));
+    }
+
     // Asked with no other request on its way, because only a request cleared such places away before.
-    public function testAPlaceAndAQueuedTurnOfEndedTasksHoldNoBuildBack(): void
+    public function testAPlaceAndAQueuedTurnOfEndedTasksHoldNoBuildBackAlsoAfterTheTasksReopen(): void
     {
         $this->opened(4, 7);
         $this->askedAt(4, 'a');
         $this->waitsElsewhere(90);
         self::assertFalse($this->places()->take(new HeldPush('beta', 91, self::commit('e'))));
         $this->tasks->ended = ['beta 90', 'beta 91'];
+        $ended = $this->builds()->commitThatDefers('alpha', 7);
+        $this->tasks->ended = [];
 
-        self::assertNull($this->builds()->commitThatDefers('alpha', 7));
+        self::assertSame([null, null], [$ended, $this->builds()->commitThatDefers('alpha', 7)]);
     }
 
-    public function testATaskStaysDeferredWhileTheLedgerRefusesToEndTheWaitOfAnEndedTask(): void
+    /**
+     * @return iterable<string, array{LedgerEventKind}>
+     */
+    public static function endsOfWaits(): iterable
+    {
+        yield 'a waiting push' => [LedgerEventKind::PushApprovalEnded];
+        yield 'a queued turn' => [LedgerEventKind::OwnerWaitEnded];
+    }
+
+    #[DataProvider('endsOfWaits')]
+    public function testATaskStaysDeferredWhileTheLedgerRefusesToEndTheWaitOfAnEndedTask(LedgerEventKind $refused): void
     {
         $this->opened(4, 7);
         $this->askedAt(4, 'a');
         $this->waitsElsewhere(90);
-        $this->tasks->ended = ['beta 90'];
+        self::assertFalse($this->places()->take(new HeldPush('beta', 91, self::commit('e'))));
+        $this->tasks->ended = ['beta 90', 'beta 91'];
         $ledger = new KindRefusingLedger($this->fixture->ledger());
-        $ledger->refused = LedgerEventKind::PushApprovalEnded;
+        $ledger->refused = $refused;
 
         self::assertSame([self::commit('a'), null], [$this->builds($ledger)->commitThatDefers('alpha', 7), $this->builds()->commitThatDefers('alpha', 7)]);
     }
