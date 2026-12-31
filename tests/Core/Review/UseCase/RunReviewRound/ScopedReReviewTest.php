@@ -408,7 +408,7 @@ final class ScopedReReviewTest extends KernelTestCase
     {
         $messages = RemembersNothing::prompt()->messagesFor(new ReviewerConversation(self::ROLES[0], new UuidV7()), $brief, new Checkout($this->repository->path));
 
-        return array_values(array_map(static fn (object $message): string => $message instanceof UserMessage ? (string) $message->asText() : '', $messages->getMessages()));
+        return array_map(static fn (object $message): string => $message instanceof UserMessage ? (string) $message->asText() : '', $messages->getMessages());
     }
 
     /**
