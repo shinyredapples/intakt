@@ -1061,9 +1061,19 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([0, []], $this->shown());
     }
 
-    public function testAClassCarriesToNoReworkWhileTheApprovalOfTheProtectedDiffDoes(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function approvedPaths(): iterable
     {
-        $this->openPullOf('bin/check');
+        yield 'a protected diff' => ['bin/check'];
+        yield 'a floor' => ['gates/rule'];
+    }
+
+    #[DataProvider('approvedPaths')]
+    public function testAClassCarriesToNoReworkWhileTheApprovalOfTheProtectedDiffDoes(string $path): void
+    {
+        $this->openPullOf($path);
         $this->pull->ciConclusion = null;
         $this->passAt('+0 minutes');
         [, $reviewers] = $this->started();
@@ -1110,6 +1120,135 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([['bin/check'], ['bin/check']], array_values(array_map(static fn (ReviewBrief $brief): array => [...$brief->protected->changes->paths ?? []], $vendor->briefs)));
         self::assertSame([], $this->verdictRequests());
         self::assertSame([ProtectedAskState::Approved, 1], [$this->answerAtTheHead(), $this->shown()[0]]);
+    }
+
+    public function testAnApprovedFloorCarriesToAReworkThatLeavesEveryFloorFileAsItWas(): void
+    {
+        $first = $this->openedWithAnApprovedFloor();
+        $this->push('src/Thing.php', "reworked\n");
+
+        $this->passAt('+20 minutes');
+
+        self::assertSame(ProtectedAskState::Approved, $this->answerAtTheHead());
+        self::assertSame([1, ['owner_asked first', 'owner_approved_head first']], [$this->shown()[0], $this->ownerLines(['first' => $first, 'rework' => $this->head])]);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(string): void}>
+     */
+    public static function reworksOfAnApprovedFloor(): iterable
+    {
+        yield 'other bytes' => [static function (string $tree): void {
+            file_put_contents($tree.'/gates/rule', "changed again\n");
+        }];
+        yield 'the executable bit' => [static function (string $tree): void {
+            chmod($tree.'/gates/rule', 0o755);
+        }];
+        yield 'the file deleted' => [static function (string $tree): void {
+            unlink($tree.'/gates/rule');
+        }];
+        yield 'the file renamed' => [static function (string $tree): void {
+            rename($tree.'/gates/rule', $tree.'/gates/other');
+        }];
+        yield 'another path of the floor' => [static function (string $tree): void {
+            file_put_contents($tree.'/gates/more', "changed\n");
+        }];
+        yield 'a path of the other floor' => [static function (string $tree): void {
+            new Filesystem()->dumpFile($tree.'/.github/workflows/ci.yml', "on: push\n");
+        }];
+    }
+
+    /**
+     * @param Closure(string): void $change
+     */
+    #[DataProvider('reworksOfAnApprovedFloor')]
+    public function testAReworkThatChangesAFloorEntryOrPathAsksTheOwnerAgain(Closure $change): void
+    {
+        $first = $this->openedWithAnApprovedFloor();
+        $this->pushOf($change);
+
+        $this->passAt('+20 minutes');
+
+        self::assertSame(ProtectedAskState::Open, $this->answerAtTheHead());
+        self::assertSame(['owner_asked first', 'owner_approved_head first', 'owner_asked rework'], $this->ownerLines(['first' => $first, 'rework' => $this->head]));
+    }
+
+    public function testTheQuestionNamesEachFloorAndEachPathThatHitsIt(): void
+    {
+        $this->openPullOf('gates/rule');
+        $this->push('.github/workflows/ci.yml', "on: push\n");
+        $this->pull->ciConclusion = null;
+
+        $this->passAt('+0 minutes');
+
+        self::assertStringContainsString("Floor paths:\n- approval system floor: <code>gates/rule</code>\n- secrets and permissions floor: <code>.github/workflows/ci.yml</code>", $this->lastAsk());
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function decisionsBesideAnApprovedFloor(): iterable
+    {
+        yield 'another protected path' => ['bin/check', "changed\n", '<code>bin/check</code>'];
+        yield 'a dependency change' => ['composer.json', '{"require": {"acme/tool": "^1.0"}}', '<code>acme/tool</code>'];
+    }
+
+    #[DataProvider('decisionsBesideAnApprovedFloor')]
+    public function testAnotherDecisionBesideAnApprovedFloorIsAskedAboutAlone(string $path, string $content, string $named): void
+    {
+        $this->openedWithAnApprovedFloor();
+        $this->push($path, $content);
+
+        $this->passAt('+20 minutes');
+
+        self::assertSame([ProtectedAskState::Open, 2], [$this->answerAtTheHead(), $this->shown()[0]]);
+        self::assertStringContainsString($named, $this->lastAsk());
+        self::assertStringNotContainsString('gates/rule', $this->lastAsk());
+    }
+
+    public function testAFloorApprovalWithdrawnAfterTheReworkAppearedMakesTheReworkWaitAgain(): void
+    {
+        $first = $this->openedWithAnApprovedFloor();
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        self::reviewAt('2026-11-25T10:24:00Z', 'DISMISSED')($this->pull->owner, $first);
+
+        $this->passAt('+30 minutes');
+
+        self::assertSame([ProtectedAskState::Open, 1], [$this->answerAtTheHead(), $this->shown()[0]]);
+    }
+
+    // The floor path stays as it was, because a push approval names one commit: the push runs whatever that commit's workflow runs.
+    public function testAPushApprovalAndAFloorApprovalNeverCarryToARevisedHeldCommit(): void
+    {
+        $this->openedWithAnApprovedFloor('.github/workflows/ci.yml');
+        $held = $this->holdAPush();
+        $this->lookAtTheHeldPush();
+        $approved = $this->ownerAnswersTheHeldPush('approve');
+        $this->scenario->work->checkout('intakt/ci');
+        $revised = $this->scenario->work->commitFile('src/note.txt', "revised\n");
+        $this->scenario->work->checkout('main');
+
+        $looked = $this->lookAtTheHeldPush();
+
+        self::assertSame(['push: approved by the owner for '.$held, 'push: held, the owner was asked on issue #7 to approve '.$revised], [$approved, $looked]);
+    }
+
+    public function testAPushApprovalNeverAnswersForTheMergeOfThePushedHead(): void
+    {
+        $held = $this->holdAPush();
+        // Already there for the look at the held push, because one client answers for the issue and the pull request.
+        $this->pull = new RecordedHandedOverPull(new RecordedTrust($this->clock), $held);
+        $this->lookAtTheHeldPush();
+        $this->ownerAnswersTheHeldPush('approve');
+        $this->scenario->push('intakt/task', $held);
+        $this->openPullAt($held);
+        $this->pull->ciConclusion = null;
+
+        $this->passAt('+0 minutes');
+
+        self::assertSame(ProtectedAskState::Open, $this->answerAtTheHead());
+        self::assertSame(['owner_asked pushed'], $this->ownerLines(['pushed' => $held]));
     }
 
     public function testAVerdictAfterTheOwnersApprovalOfItsHeadAsksNothing(): void
@@ -2024,9 +2163,39 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return new WatchedHeads($this->fixture->ledger())->protectedAskStateAt('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
     }
 
+    // Asked on the first head and approved there while CI runs, so only the decision can carry it on.
+    private function openedWithAnApprovedFloor(string $path = 'gates/rule'): string
+    {
+        $this->openPullOf($path);
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        self::reviewAt('2026-11-25T10:04:00Z', 'APPROVED')($this->pull->owner, $this->head);
+        $this->passAt('+10 minutes');
+
+        return $this->head;
+    }
+
+    // Committed with a file beside it, because a deletion, a rename or a mode has no content of its own to push.
+    /**
+     * @param Closure(string): void $change
+     */
+    private function pushOf(Closure $change): void
+    {
+        $this->scenario->work->checkout('intakt/task');
+        $change($this->scenario->work->path);
+        $this->head = $this->scenario->unsignedCommitOn('intakt/task', 'src/Thing.php', "reworked\n");
+        $this->scenario->fetchIntoTheMirror('intakt/task');
+        $this->pull->pushed($this->head);
+    }
+
     private function openPullOf(string $path, string $content = "changed\n"): void
     {
-        $this->head = $this->scenario->branch('intakt/task', $path, $content);
+        $this->openPullAt($this->scenario->branch('intakt/task', $path, $content));
+    }
+
+    private function openPullAt(string $head): void
+    {
+        $this->head = $head;
         $this->scenario->fetchIntoTheMirror('intakt/task');
         $this->pull = new RecordedHandedOverPull(new RecordedTrust($this->clock), $this->head);
         $this->pull->mainInHead = $this->scenario->tipOf('main');

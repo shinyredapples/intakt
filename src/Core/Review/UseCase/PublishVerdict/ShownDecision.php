@@ -6,6 +6,9 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Closure;
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Git\Contract\ApprovalFloor;
+use Intakt\Core\Git\Contract\FloorDecision;
+use Intakt\Core\Git\Contract\FloorHit;
 use Intakt\Core\Git\Contract\HeadDecisionContent;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -18,21 +21,31 @@ final readonly class ShownDecision
 {
     /**
      * @param list<DependencyFinding> $findings
+     * @param list<FloorHit>          $floors
      */
     private function __construct(
         public OutcomeCause $cause,
         public string $identity,
         public Paths $paths,
         public array $findings,
+        public array $floors = [],
     ) {
     }
 
+    // The floor paths apart from the other protected ones, because their approval holds for another change of the head.
     /**
      * @return list<self>
      */
     public static function shownBy(HeadDecisionContent $content): array
     {
         $decisions = [];
+        $floor = $content->protected->floor;
+        if ($floor instanceof FloorDecision) {
+            $paths = new Paths(...array_unique(array_map(static fn (FloorHit $hit): string => $hit->path, $floor->hits)));
+            // Still a protected decision by its cause, because a verdict may ask about a head that shows one.
+            $decisions[] = new self(OutcomeCause::ProtectedPaths, self::named(OutcomeCause::ProtectedPaths, 'floors:'.$floor->identity), $paths, [], $floor->hits);
+        }
+
         if (!$content->protected->paths->isEmpty()) {
             $decisions[] = new self(OutcomeCause::ProtectedPaths, self::named(OutcomeCause::ProtectedPaths, $content->protected->digest), $content->protected->paths, []);
         }
@@ -52,6 +65,7 @@ final readonly class ShownDecision
             $entry->text('decision') ?? '',
             new Paths(...array_map(static fn (PayloadFields $path): string => $path->text('path') ?? '', $entry->each('paths'))),
             array_map(static fn (PayloadFields $finding): DependencyFinding => new DependencyFinding($finding->text('subject') ?? '', $finding->text('reason') ?? ''), $entry->each('findings')),
+            array_map(static fn (PayloadFields $hit): FloorHit => new FloorHit(ApprovalFloor::from($hit->text('floor') ?? ''), $hit->text('path') ?? ''), $entry->each('floors')),
         );
     }
 
@@ -64,19 +78,23 @@ final readonly class ShownDecision
         return clone($this, [
             'paths' => new Paths(...array_map($redact, iterator_to_array($this->paths, false))),
             'findings' => array_map(static fn (DependencyFinding $finding): DependencyFinding => new DependencyFinding($redact($finding->subject), $redact($finding->reason)), $this->findings),
+            'floors' => array_map(static fn (FloorHit $hit): FloorHit => new FloorHit($hit->floor, $redact($hit->path)), $this->floors),
         ]);
     }
 
     /**
-     * @return array{decision: string, cause: string, paths: list<array{path: string}>, findings: list<array{subject: string, reason: string}>}
+     * @return array{decision: string, cause: string, paths: list<array{path: string}>, findings: list<array{subject: string, reason: string}>, floors?: non-empty-list<array{floor: string, path: string}>}
      */
     public function fields(): array
     {
+        $floors = array_map(static fn (FloorHit $hit): array => ['floor' => $hit->floor->value, 'path' => $hit->path], $this->floors);
+
         return [
             'decision' => $this->identity,
             'cause' => $this->cause->value,
             'paths' => array_map(static fn (string $path): array => ['path' => $path], iterator_to_array($this->paths, false)),
             'findings' => array_map(static fn (DependencyFinding $finding): array => ['subject' => $finding->subject, 'reason' => $finding->reason], $this->findings),
+            ...[] === $floors ? [] : ['floors' => $floors],
         ];
     }
 

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
+use Intakt\Core\Git\Contract\ApprovalFloor;
+use Intakt\Core\Git\Contract\FloorHit;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -25,6 +27,8 @@ final readonly class OwnerAskText
     private const string DEPENDENCY_TOO = 'It also changes dependencies in a way the dependency policy sends to the owner; an approval of this head covers both.';
     private const string DEPENDENCY_UNREAD = 'Intakt could not read whether this head\'s dependency change is routine, so it merges only once the owner has approved this head.';
     private const string DEPENDENCY_UNREAD_TOO = 'Intakt could not read whether this head also changes dependencies in a way only the owner decides; an approval of this head covers that too.';
+    private const string FLOOR = 'This head changes files on a hard floor, so it merges only once the owner has approved it. The approval carries to a rework that hits the same floors on the same paths and leaves each of those files as it is here.';
+    private const string FLOORS_LISTED = 'Floor paths:';
     private const string EARLY = 'Intakt asks on the first head that shows a change, while CI and the reviews go on. Answer on this head, also after a later push, or on a later head that keeps the change: with an approving review of it or a comment `approve` followed by its full commit id. The answer covers this change and carries to later heads that keep it unchanged; a head that changes it is asked about again.';
     private const string FOUND = 'Found by the dependency policy:';
     private const string UNREADABLE = 'Intakt could not read which paths this head changes, so it counts as protected.';
@@ -88,12 +92,14 @@ final readonly class OwnerAskText
     // Apart from the request at the end, because a question names one decision and carries to later heads.
     public function question(CommitId $head, ShownDecision $decision): CommentBodies
     {
-        $isDependency = OutcomeCause::DependencyChange === $decision->cause;
-        $lines = [sprintf(self::HEADING, $head->hash), '', $isDependency ? self::DEPENDENCY : self::PROTECTED, '', self::EARLY];
+        [$intro, $listed] = match (true) {
+            OutcomeCause::DependencyChange === $decision->cause => [self::DEPENDENCY, self::FOUND],
+            [] !== $decision->floors => [self::FLOOR, self::FLOORS_LISTED],
+            default => [self::PROTECTED, self::LISTED],
+        };
+        $entries = self::DEPENDENCY === $intro ? array_map($this->findingLineOf(...), $decision->findings) : $this->pathLines($decision->paths, $decision->floors);
 
-        $entries = $isDependency ? array_map($this->findingLineOf(...), $decision->findings) : array_map($this->pathLineOf(...), [...$decision->paths]);
-
-        return $this->listing($head, $lines, $this->under($isDependency ? self::FOUND : self::LISTED, $entries));
+        return $this->listing($head, [sprintf(self::HEADING, $head->hash), '', $intro, '', self::EARLY], $this->under($listed, $entries));
     }
 
     /**
@@ -137,8 +143,10 @@ final readonly class OwnerAskText
      */
     private function entriesOf(ProtectedChanges $changes, ?array $shown): array
     {
+        $floors = array_merge([], ...array_map(static fn (ShownDecision $decision): array => $decision->floors, $shown ?? []));
+
         return [
-            ...$this->under(self::LISTED, array_map($this->pathLineOf(...), [...$changes->paths])),
+            ...$this->under(self::LISTED, $this->pathLines($changes->paths, $floors)),
             ...$this->under(self::FOUND, array_map($this->findingLineOf(...), $this->dependenciesIn($shown)->findings ?? [])),
         ];
     }
@@ -163,9 +171,27 @@ final readonly class OwnerAskText
         return '- '.$this->spelled($finding->subject).': '.$this->escaped($finding->reason);
     }
 
-    private function pathLineOf(string $path): string
+    // Each path with the floors it hit in plain words, because a bare path does not say what the owner decides.
+    /**
+     * @param list<FloorHit> $floors
+     *
+     * @return list<string>
+     */
+    private function pathLines(Paths $paths, array $floors): array
     {
-        return '- '.$this->spelled($path);
+        return array_map(function (string $path) use ($floors): string {
+            // Compared as redacted, because the floors are read from the ledger, which holds no key-shaped name.
+            $redacted = $this->redactor->redact($path);
+            $hit = array_map(
+                static fn (FloorHit $hit): string => match ($hit->floor) {
+                    ApprovalFloor::ApprovalSystem => 'approval system floor',
+                    ApprovalFloor::Permissions => 'secrets and permissions floor',
+                },
+                array_filter($floors, static fn (FloorHit $hit): bool => $redacted === $hit->path),
+            );
+
+            return '- '.([] === $hit ? '' : implode(' and ', $hit).': ').$this->spelled($path);
+        }, [...$paths]);
     }
 
     // In one piece with the first entry, so no part ends on a heading.
