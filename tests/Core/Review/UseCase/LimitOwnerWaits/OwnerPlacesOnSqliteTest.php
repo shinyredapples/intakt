@@ -316,15 +316,16 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         }
 
         $asked = [];
+        // The last in the queue looks first each time, because only the order may decide.
+        $left = array_keys(array_reverse($queue));
         $this->ownerDecides(OwnerDecisionKind::Approval, 1);
-        foreach ($queue as $ignored) {
-            // The last in the queue looks first each time, because only the order may decide.
-            $taken = array_keys(array_filter(array_reverse($queue), fn (ListedHead|HeldPush $waiting): bool => $this->places()->take($waiting)));
-            $asked = [...$asked, ...$taken];
+        for ($round = 0; $round < 4; ++$round) {
+            $taken = array_filter($left, fn (string $name): bool => $this->places()->take($queue[$name]));
             foreach ($taken as $name) {
+                $asked[] = $name;
                 $this->answered($queue[$name]);
-                unset($queue[$name]);
             }
+            $left = array_diff($left, $taken);
         }
 
         self::assertSame(['high push', 'high merge', 'normal push', 'merge'], $asked);
@@ -531,7 +532,7 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         return new HeldPush('alpha', $issue, str_repeat($commit, 40));
     }
 
-    // As each kind of request gives its place back: a merge request with the owner's answer on the pull request, a push with the end of its recorded wait.
+    // Apart for the two kinds, because a merge request frees its place once its pull request is gone and a push only with the end of its recorded wait.
     private function answered(ListedHead|HeldPush $waiting): void
     {
         if ($waiting instanceof HeldPush) {

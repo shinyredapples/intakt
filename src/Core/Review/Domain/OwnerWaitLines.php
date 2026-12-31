@@ -36,7 +36,7 @@ final readonly class OwnerWaitLines
             ++$position;
 
             // An end that names another commit is late, because a newer one has joined since.
-            if (null === $before && in_array($line->event->kind, [LedgerEventKind::OwnerWaitEnded, LedgerEventKind::PushApprovalEnded], true)) {
+            if (!$before instanceof StandingOwnerWait && in_array($line->event->kind, [LedgerEventKind::OwnerWaitEnded, LedgerEventKind::PushApprovalEnded], true)) {
                 continue;
             }
 
@@ -58,7 +58,7 @@ final readonly class OwnerWaitLines
         return $standing?->request->commit() === $request->commit() && !$standing->hasEnded() ? $standing : null;
     }
 
-    // Whichever commit is queued.
+    // Whichever commit is queued, because the one that leaves may be a revision nobody holds any more.
     public function queuedInPlaceOf(QueuedRequest $request): ?StandingOwnerWait
     {
         $standing = $this->byKey[$request->key()] ?? null;

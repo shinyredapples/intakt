@@ -140,7 +140,7 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(HeldPushNotRecorded::of(self::push('alpha', 7, 'd'), 'Another head is taking a place in the owner\'s queue.'));
 
-        (void) new HeldPushQueue($this->places(locks: $locks))->take(self::push('alpha', 7, 'd'));
+        new HeldPushQueue($this->places(locks: $locks))->take(self::push('alpha', 7, 'd'));
     }
 
     // Under the failure's own words and not wrapped in a second one, because the owner's console prints them.
@@ -151,7 +151,7 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
 
         $this->expectExceptionObject(HeldPushNotRecorded::of(self::push('alpha', 7, 'd'), 'the ledger is down'));
 
-        (void) new HeldPushQueue($this->places($ledger))->take(self::push('alpha', 7, 'd'));
+        new HeldPushQueue($this->places($ledger))->take(self::push('alpha', 7, 'd'));
     }
 
     public function testAPushWhoseLeaveTheLedgerRefusesIsTriedAgain(): void
