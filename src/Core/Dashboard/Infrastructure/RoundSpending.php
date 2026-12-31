@@ -9,8 +9,8 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
-use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\RoundCosts;
+use Intakt\Core\Review\Contract\RoundUsage;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
 
@@ -153,21 +153,28 @@ final readonly class RoundSpending
     {
         $tokens = new LedgerTokens();
         $rounds = [];
+        $starts = [];
+        $endings = [];
 
         foreach ($rows as $row) {
             $usage = $this->payloads->usageOf($row);
 
-            if (null !== $usage) {
-                $tokens->add($usage);
+            if (null === $usage) {
+                continue;
             }
 
-            if ($usage instanceof UsageStarted && null !== $usage->round) {
+            $tokens->add($usage);
+
+            if (!$usage instanceof UsageStarted) {
+                $endings[] = $usage;
+            } elseif (null !== $usage->round) {
+                $starts[] = $usage;
                 $rounds[$usage->round] = true;
             }
         }
 
         $rounds = array_map(strval(...), array_keys($rounds));
-        $costs = $this->costs->costsIn(new RecordedEvents($rows), ...$rounds);
+        $costs = $this->costs->costsIn(new RoundUsage($starts, $endings), ...$rounds);
 
         foreach ($rounds as $round) {
             [$tokensSoFar, $costSoFar] = $spent[$round] ?? [TokenFigures::none(), Cost::none()];

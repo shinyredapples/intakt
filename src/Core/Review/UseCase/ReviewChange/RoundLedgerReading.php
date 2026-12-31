@@ -32,6 +32,7 @@ use Intakt\Core\Review\Contract\RoundCost;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundTokens;
+use Intakt\Core\Review\Contract\RoundUsage;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -133,11 +134,11 @@ final readonly class RoundLedgerReading implements RoundCosts
 
     public function tokensOf(string $roundId): RoundTokens
     {
-        $recorded = $this->usageRows->of($roundId);
+        $usage = $this->usageRows->of($roundId);
 
-        $starts = $this->startsFor($roundId, $recorded);
+        $starts = $this->startsFor($roundId, $usage->starts);
 
-        return $this->tokensOfCalls($starts, $this->usagesByCall($recorded, $starts));
+        return $this->tokensOfCalls($starts, $this->usagesByCall($usage->endings, $starts));
     }
 
     /**
@@ -148,9 +149,9 @@ final readonly class RoundLedgerReading implements RoundCosts
     // The round's usage rows and its reviewer rows are read once for all of its reviewers, because a read per reviewer scanned the ledger again for each.
     public function figuresOfReviewers(string $roundId, array $reviewerIds): array
     {
-        $recorded = $this->usageRows->of($roundId);
-        $starts = $this->startsFor($roundId, $recorded);
-        $usages = $this->usagesByCall($recorded, $starts);
+        $usage = $this->usageRows->of($roundId);
+        $starts = $this->startsFor($roundId, $usage->starts);
+        $usages = $this->usagesByCall($usage->endings, $starts);
         $moments = $this->momentsOfReviewers($roundId);
         $figures = [];
 
@@ -174,18 +175,21 @@ final readonly class RoundLedgerReading implements RoundCosts
     // The usage rows of all the rounds are read together, because a review page with several rounds read the ledger once more for each. Priced per call by the model its tier resolved to, because a round's reviewers and its judge may each run on another model, and the vendor's answer names none (Claude Code, Codex) or a dated snapshot. A call without usages, or without an ending row yet, is still priced, because its model's price may be unknown, and that must not read as zero. A usage without input tokens makes the cost unknown, because the output alone would read as the whole cost.
     public function costsOf(string ...$roundIds): RoundCostList
     {
-        return $this->costsIn(new RecordedEvents($this->usageRows->of(...$roundIds)), ...$roundIds);
+        return $this->costsIn($this->usageRows->of(...$roundIds), ...$roundIds);
     }
 
-    public function costsIn(RecordedEvents $usage, string ...$roundIds): RoundCostList
+    public function costsIn(RoundUsage|RecordedEvents $usage, string ...$roundIds): RoundCostList
     {
-        $recorded = iterator_to_array($usage, false);
-        $started = $this->startedByRound($roundIds, $recorded);
+        if ($usage instanceof RecordedEvents) {
+            $usage = RoundUsage::from(iterator_to_array($usage, false), $this->payloads);
+        }
+
+        $started = $this->startedByRound($roundIds, $usage->starts);
         $models = $this->roundsByCall($started);
         $costs = array_fill_keys($roundIds, Cost::none());
         $endedCalls = [];
 
-        foreach ($this->endingsOf($recorded, $models) as $ended) {
+        foreach ($this->endingsOf($usage->endings, $models) as $ended) {
             $endedCalls[$ended->call] = true;
             $this->addCall($costs, $models[$ended->call], fn (?string $model): Cost => $this->costOfEnding($ended, $model));
         }
@@ -198,19 +202,17 @@ final readonly class RoundLedgerReading implements RoundCosts
     }
 
     /**
-     * @param list<RecordedEvent> $recorded
+     * @param iterable<UsageStarted> $recorded
      *
      * @return array<string, UsageStarted>
      */
     // Keyed by call id, because only the started row names the round, the reviewer and the model, so the settled or unsettled row that carries the tokens is tied to it by its call id.
-    private function startsFor(string $roundId, array $recorded): array
+    private function startsFor(string $roundId, iterable $recorded): array
     {
         $starts = [];
 
-        foreach ($recorded as $row) {
-            $started = $this->payloads->of($row, UsageStarted::class);
-
-            if ('started' === $started?->phase && $roundId === $started->round) {
+        foreach ($recorded as $started) {
+            if ($roundId === $started->round) {
                 $starts[$started->call] = $started;
             }
         }
@@ -220,20 +222,18 @@ final readonly class RoundLedgerReading implements RoundCosts
 
     /**
      * @param array<array-key, string> $roundIds
-     * @param list<RecordedEvent>      $recorded
+     * @param iterable<UsageStarted>   $recorded
      *
      * @return array<array-key, array<array-key, string|null>>
      */
     // By round and then call id, as startsFor() keys a round's calls, so each round keeps its own start order and a call id started in two rounds still counts in each.
-    private function startedByRound(array $roundIds, array $recorded): array
+    private function startedByRound(array $roundIds, iterable $recorded): array
     {
         $asked = array_flip($roundIds);
         $models = [];
 
-        foreach ($recorded as $row) {
-            $started = $this->payloads->of($row, UsageStarted::class);
-
-            if ('started' === $started?->phase && null !== $started->round && array_key_exists($started->round, $asked)) {
+        foreach ($recorded as $started) {
+            if (null !== $started->round && array_key_exists($started->round, $asked)) {
                 $models[$started->round][$started->call] = $started->model;
             }
         }
@@ -260,17 +260,17 @@ final readonly class RoundLedgerReading implements RoundCosts
     }
 
     /**
-     * @param list<RecordedEvent>         $recorded
-     * @param array<string, UsageStarted> $calls
+     * @param iterable<UsageSettled|UsageUnsettled> $endings
+     * @param array<string, UsageStarted>           $calls
      *
      * @return array<string, list<TokenUsageRow>>
      */
     // Only the round's calls are kept, because the ledger holds the usage of every round and the rest would only be held in memory.
-    private function usagesByCall(array $recorded, array $calls): array
+    private function usagesByCall(iterable $endings, array $calls): array
     {
         $usages = [];
 
-        foreach ($this->endingsOf($recorded, $calls) as $ended) {
+        foreach ($this->endingsOf($endings, $calls) as $ended) {
             $usages[$ended->call] = [...$usages[$ended->call] ?? [], ...$ended->usages];
         }
 
@@ -278,18 +278,16 @@ final readonly class RoundLedgerReading implements RoundCosts
     }
 
     /**
-     * @param list<RecordedEvent>     $recorded
-     * @param array<array-key, mixed> $calls
+     * @param iterable<UsageSettled|UsageUnsettled> $endings
+     * @param array<array-key, mixed>               $calls
      *
      * @return Generator<int, UsageSettled|UsageUnsettled>
      */
     // One decoded ending at a time, and only of the given calls, because the ledger holds the usage of every round and keeping the rest would grow with the ledger.
-    private function endingsOf(array $recorded, array $calls): Generator
+    private function endingsOf(iterable $endings, array $calls): Generator
     {
-        foreach ($recorded as $row) {
-            $ended = $this->endingOf($row);
-
-            if (null !== $ended && array_key_exists($ended->call, $calls)) {
+        foreach ($endings as $ended) {
+            if (array_key_exists($ended->call, $calls)) {
                 yield $ended;
             }
         }
@@ -370,20 +368,6 @@ final readonly class RoundLedgerReading implements RoundCosts
         $models = array_filter(array_map(static fn (UsageStarted $started): ?string => $started->model, $calls), static fn (?string $model): bool => null !== $model);
 
         return new ModelNames(...array_values(array_unique($models)));
-    }
-
-    // Tried as settled first, because an unsettled row also reads into UsageSettled and only its phase tells the two apart.
-    private function endingOf(RecordedEvent $row): UsageSettled|UsageUnsettled|null
-    {
-        $settled = $this->payloads->of($row, UsageSettled::class);
-
-        if ('settled' === $settled?->phase) {
-            return $settled;
-        }
-
-        $unsettled = $this->payloads->of($row, UsageUnsettled::class);
-
-        return 'unsettled' === $unsettled?->phase ? $unsettled : null;
     }
 
     private function costOfEnding(UsageSettled|UsageUnsettled $ended, ?string $model): Cost

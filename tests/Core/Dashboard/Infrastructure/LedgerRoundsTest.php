@@ -28,7 +28,6 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
-use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\CountedQuotes;
@@ -54,6 +53,7 @@ use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundEnds;
+use Intakt\Core\Review\Contract\RoundUsage;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictReceived;
@@ -121,6 +121,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(QuorumPolicy::class)]
 #[UsesClass(RoundEnding::class)]
 #[UsesClass(RoundCostList::class)]
+#[UsesClass(RoundUsage::class)]
 #[UsesClass(RoundCost::class)]
 final class LedgerRoundsTest extends TestCase
 {
@@ -886,7 +887,7 @@ final class LedgerRoundsTest extends TestCase
         $costs = $this->createMock(RoundCosts::class);
         $costs->expects($this->never())->method('costOf');
         $costs->expects($this->never())->method('costsOf');
-        $costs->expects($this->once())->method('costsIn')->with(self::isInstanceOf(RecordedEvents::class), 'r1', 'r2')->willReturn(new RoundCostList([new RoundCost('r1', Cost::inUsd(0.5)), new RoundCost('r2', Cost::inUsd(0.25))]));
+        $costs->expects($this->once())->method('costsIn')->with(self::isInstanceOf(RoundUsage::class), 'r1', 'r2')->willReturn(new RoundCostList([new RoundCost('r1', Cost::inUsd(0.5)), new RoundCost('r2', Cost::inUsd(0.25))]));
         $this->costs = $costs;
 
         $review = $this->reviewOf(

@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Support;
 
 use Intakt\Core\Budget\Contract\Cost;
-use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\RoundCost;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
+use Intakt\Core\Review\Contract\RoundUsage;
 
 // Every round at one figure, so a dashboard test can tell a round's cost reached the page without pricing any call.
 final readonly class FixedRoundCosts implements RoundCosts
@@ -27,7 +27,7 @@ final readonly class FixedRoundCosts implements RoundCosts
         return new RoundCostList(array_map(fn (string $roundId): RoundCost => new RoundCost($roundId, $this->cost), array_values($roundIds)));
     }
 
-    public function costsIn(RecordedEvents $usage, string ...$roundIds): RoundCostList
+    public function costsIn(RoundUsage $usage, string ...$roundIds): RoundCostList
     {
         return $this->costsOf(...$roundIds);
     }
