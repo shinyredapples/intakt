@@ -34,10 +34,35 @@ final readonly class PushesBeforeTheOwner
      */
     public function endThoseOfEndedTasks(): void
     {
-        foreach (array_filter($this->waits->standing(), $this->isWaiting(...)) as $push) {
-            if ($this->work->hasEnded($push->project, $push->issue)) {
-                $this->waits->end($push);
-            }
+        foreach (array_filter($this->waits->standing(), $this->isOfAnEndedTask(...)) as $push) {
+            $this->waits->end($push);
+        }
+    }
+
+    // Can reach the forge, so never under the lock.
+    public function isOfAnEndedTask(HeldPush $push): bool
+    {
+        return $this->isWaiting($push) && $this->work->hasEnded($push->project, $push->issue);
+    }
+
+    // The one line that both reserves the place and counts the wait, so no crash between two lines can leave one without the other.
+    /**
+     * @throws HeldPushNotRecorded
+     */
+    public function begin(HeldPush $push): void
+    {
+        $this->waits->begin($push);
+    }
+
+    // The place of a revised change is free for whoever goes first, because a newer commit must not pass an older request.
+    /**
+     * @throws HeldPushNotRecorded
+     */
+    public function endTheEarlierWaitOf(HeldPush $push): void
+    {
+        $standing = $this->waits->of($push->project, $push->issue);
+        if ($standing instanceof HeldPush && $standing->commit !== $push->commit) {
+            $this->waits->end($standing);
         }
     }
 
@@ -46,8 +71,8 @@ final readonly class PushesBeforeTheOwner
         return count(array_filter($this->waits->standing(), $this->isWaiting(...)));
     }
 
-    // Not of a project Intakt watches no longer, because nobody would ever end that wait, and not while its task is parked on a question, because the answer to that question comes first.
-    private function isWaiting(HeldPush $push): bool
+    // Not of a project Intakt watches no longer, because nobody would ever end that wait, and not while its task is parked on a question, because the answer to that question comes first. The same for a queued push, which else holds its turn for good.
+    public function isWaiting(HeldPush $push): bool
     {
         return array_key_exists($push->project, $this->projects)
             && !array_any($this->questions->tasksOf($push->project), static fn (ParkedTask $parked): bool => $parked->number === $push->issue);

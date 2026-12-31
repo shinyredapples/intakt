@@ -126,7 +126,13 @@ A push of a project Intakt no longer watches does not count, and neither does on
 
 `OwnerPlaces::take()` first ends the wait of each push whose task ended (`PushesBeforeTheOwner::endThoseOfEndedTasks()`, a `push_approval_ended` line). It asks `WorkSource::hasEnded()`: the task was closed or failed for good. This can read the forge, so it runs before the lock. While the listing comes back short, the push keeps its place.
 
-A push is asked about without a place, so it can lift the number of waits above the cap; no merge request then goes out until enough places are free.
+`PushGate` still asks about a push without a place, so it can lift the number of waits above the cap; no merge request then goes out until enough places are free.
+
+**Held pushes in the queue** (issue #6322, part 1). `OwnerPlaces::take()` also takes a `HeldPush`, in the same order and under the same lock as a head. `Review/Contract/HeldPushPlaces` is its door for the forge, which does not call it yet.
+
+A push that gets the place is recorded as `push_approval_asked` under the lock, and that one line reserves the place and counts the wait. A queued push gets an `owner_wait_queued` line that names its `issue` instead of a `change`. A revised commit gives the place of the earlier one back and joins the queue anew.
+
+A queued push holds nobody back when its task is parked on a question or its project is no longer watched. Once its task ended, the next `take()` takes it out of the queue.
 
 A handed-over head without protected paths needs the owner when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97). A head whose dependency change waits for the owner or was not read needs the owner too (`dependency_change`).
 

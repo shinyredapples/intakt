@@ -7,17 +7,16 @@ namespace Intakt\Core\Review\Domain;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
-use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 
-// The owner's queue as its ledger lines tell it, in append order, because the place of a head's first line is its age.
+// The owner's queue as its ledger lines tell it, in append order, because the place of a commit's first line is its age. With the waits of the held pushes, because the start of one is what takes its push out of the queue.
 final readonly class OwnerWaitLines
 {
-    public const array KINDS = [LedgerEventKind::OwnerWaitQueued, LedgerEventKind::OwnerPlaceTaken, LedgerEventKind::OwnerPlaceReturned, LedgerEventKind::OwnerWaitEnded];
+    public const array KINDS = [LedgerEventKind::OwnerWaitQueued, LedgerEventKind::OwnerPlaceTaken, LedgerEventKind::OwnerPlaceReturned, LedgerEventKind::OwnerWaitEnded, LedgerEventKind::PushApprovalAsked, LedgerEventKind::PushApprovalEnded];
 
     /** @var array<string, StandingOwnerWait> */
-    private array $byChange;
+    private array $byKey;
 
     private int $next;
 
@@ -26,90 +25,89 @@ final readonly class OwnerWaitLines
      */
     public function __construct(iterable $lines)
     {
-        $byChange = [];
+        $byKey = [];
         $position = 0;
 
         foreach ($lines as $line) {
             $fields = PayloadFields::of($line);
-            $head = new ListedHead($fields->text('project') ?? '', $fields->text('change') ?? '', $fields->text('head') ?? '');
-            $before = $byChange[self::keyOf($head)] ?? null;
+            $request = QueuedRequest::ofLine($fields);
+            $newest = $byKey[$request->key()] ?? null;
+            $before = $newest?->request->commit() === $request->commit() ? $newest : null;
             ++$position;
 
-            // An end that names another head is late, because the pull request's newer head has joined since.
-            if (LedgerEventKind::OwnerWaitEnded === $line->event->kind && $before?->head->head !== $head->head) {
+            // An end that names another commit is late, because a newer one has joined since.
+            if (null === $before && in_array($line->event->kind, [LedgerEventKind::OwnerWaitEnded, LedgerEventKind::PushApprovalEnded], true)) {
                 continue;
             }
 
-            $priority = TaskPriority::tryFrom($fields->text('priority') ?? '') ?? TaskPriority::Normal;
+            // The one before when the line names none, because the lines of a held push's wait hold no priority.
+            $priority = TaskPriority::tryFrom($fields->text('priority') ?? '') ?? $before->priority ?? TaskPriority::Normal;
             // Its first place also after it left, because a head that was unready for a moment must not lose its turn to a younger one.
-            $byChange[self::keyOf($head)] = new StandingOwnerWait($head, $priority, $line->event->kind, $before?->head->head === $head->head ? $before->since : $position);
+            $byKey[$request->key()] = new StandingOwnerWait($request, $priority, $line->event->kind, $before->since ?? $position);
         }
 
-        $this->byChange = $byChange;
+        $this->byKey = $byKey;
         $this->next = $position + 1;
     }
 
-    // Null also once the pull request has a newer head, because the older one's place ends with it.
-    public function of(ListedHead $head): ?StandingOwnerWait
+    // Null also once the pull request or the task has a newer commit, because the older one's place ends with it.
+    public function of(QueuedRequest $request): ?StandingOwnerWait
     {
-        $standing = $this->byChange[self::keyOf($head)] ?? null;
+        $standing = $this->byKey[$request->key()] ?? null;
 
-        return $standing instanceof StandingOwnerWait && $standing->head->head === $head->head && !$standing->hasEnded() ? $standing : null;
+        return $standing?->request->commit() === $request->commit() && !$standing->hasEnded() ? $standing : null;
     }
 
-    // Behind every head of its priority unless it joined before, because a newcomer must not pass an older one.
-    public function joining(ListedHead $head, TaskPriority $priority): StandingOwnerWait
+    // Whichever commit is queued.
+    public function queuedInPlaceOf(QueuedRequest $request): ?StandingOwnerWait
     {
-        $before = $this->byChange[self::keyOf($head)] ?? null;
+        $standing = $this->byKey[$request->key()] ?? null;
 
-        return new StandingOwnerWait($head, $priority, LedgerEventKind::OwnerWaitQueued, $before?->head->head === $head->head ? $before->since : $this->next);
+        return true === $standing?->isQueued() ? $standing : null;
     }
 
+    // Behind every request of its priority unless it joined before, because a newcomer must not pass an older one.
+    public function joining(QueuedRequest $request, TaskPriority $priority): StandingOwnerWait
+    {
+        $before = $this->byKey[$request->key()] ?? null;
+
+        return new StandingOwnerWait($request, $priority, LedgerEventKind::OwnerWaitQueued, $before?->request->commit() === $request->commit() ? $before->since : $this->next);
+    }
+
+    // Without the held pushes, because their places are counted from their recorded waits.
     /**
      * @return list<ListedHead>
      */
-    public function holdingAPlace(): array
+    public function headsHoldingAPlace(): array
     {
-        return $this->headsOf(array_filter($this->byChange, static fn (StandingOwnerWait $standing): bool => $standing->holdsAPlace()));
+        $holding = array_filter($this->byKey, static fn (StandingOwnerWait $standing): bool => $standing->holdsAPlace());
+
+        return array_values(array_filter(array_map(static fn (StandingOwnerWait $standing): object => $standing->request->about, $holding), static fn (object $about): bool => $about instanceof ListedHead));
     }
 
-    // Without the head's own entry, because a head whose priority fell would otherwise wait behind itself.
+    // Without the request's own entry, because one whose priority fell would otherwise wait behind itself.
     /**
      * @return array<string, StandingOwnerWait>
      */
-    public function queuedBesides(ListedHead $head): array
+    public function queuedBesides(QueuedRequest $request): array
     {
-        return array_diff_key(array_filter($this->byChange, static fn (StandingOwnerWait $standing): bool => $standing->isQueued()), [self::keyOf($head) => true]);
+        return array_diff_key(array_filter($this->byKey, static fn (StandingOwnerWait $standing): bool => $standing->isQueued()), [$request->key() => true]);
     }
 
-    // By the priorities of now, under the keys of queuedBesides(), because a queued head's line holds the one of its last look.
+    // By the priorities of now, under the keys of queuedBesides(), because a queued line holds the one of its last look.
     /**
      * @param array<string, TaskPriority> $priorities
      *
-     * @return list<ListedHead>
+     * @return list<QueuedRequest>
      */
     public function queuedBefore(StandingOwnerWait $joining, array $priorities): array
     {
-        return $this->headsOf(array_filter(
-            $this->queuedBesides($joining->head),
-            static fn (StandingOwnerWait $standing, string $change): bool => $standing->withPriority($priorities[$change] ?? $standing->priority)->goesBefore($joining),
+        $before = array_filter(
+            $this->queuedBesides($joining->request),
+            static fn (StandingOwnerWait $standing, string $key): bool => $standing->withPriority($priorities[$key] ?? $standing->priority)->goesBefore($joining),
             ARRAY_FILTER_USE_BOTH,
-        ));
-    }
+        );
 
-    /**
-     * @param array<string, StandingOwnerWait> $standing
-     *
-     * @return list<ListedHead>
-     */
-    private function headsOf(array $standing): array
-    {
-        return array_values(array_map(static fn (StandingOwnerWait $wait): ListedHead => $wait->head, $standing));
-    }
-
-    // Encoded as a list, so no project name can end where the address begins.
-    private static function keyOf(ListedHead $head): string
-    {
-        return json_encode([$head->project, ChangeAddress::canonical($head->change)], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        return array_values(array_map(static fn (StandingOwnerWait $standing): QueuedRequest => $standing->request, $before));
     }
 }

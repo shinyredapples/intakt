@@ -7,20 +7,25 @@ namespace Intakt\Tests\Core\Review\UseCase\LimitOwnerWaits;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\HeldPush;
 use Intakt\Core\Review\Contract\HeldPushWaits;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Domain\OwnerWaitCapMustBePositive;
 use Intakt\Core\Review\Domain\OwnerWaitLines;
+use Intakt\Core\Review\Domain\QueuedRequest;
 use Intakt\Core\Review\Domain\StandingOwnerWait;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\HeadsBeforeTheOwner;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaceNotDecided;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\PushesBeforeTheOwner;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\CiOfAskedHeads;
 use Intakt\Core\Watcher\Contract\ListedHead;
@@ -42,6 +47,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Uid\Uuid;
 
 // The heads are pull requests 1 to 9 of one project, each with a judged and published approval, because only such a head can wait for the owner.
 #[Group('persistence')]
@@ -50,6 +56,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(OwnerPlaceNotDecided::class)]
 #[CoversClass(OwnerWaitLines::class)]
 #[CoversClass(StandingOwnerWait::class)]
+#[CoversClass(QueuedRequest::class)]
+#[CoversClass(PushesBeforeTheOwner::class)]
 #[CoversClass(OwnerWaitCapMustBePositive::class)]
 #[CoversClass(CiOfAskedHeads::class)]
 #[CoversClass(CiLine::class)]
@@ -270,21 +278,206 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
     {
         array_map($this->ready(...), [4, 5]);
 
-        self::assertSame([true, 'Another head is taking a place in the owner\'s queue.', false], $this->competeForOnePlace());
+        self::assertSame([true, 'Another head is taking a place in the owner\'s queue.', false], $this->competeForOnePlace($this->head(4), $this->head(5)));
         self::assertSame(['owner_place_taken 4', 'owner_wait_queued 5'], $this->lines());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): (ListedHead|HeldPush), Closure(self): (ListedHead|HeldPush), list<string>}>
+     */
+    public static function competitors(): iterable
+    {
+        yield 'the push reserves while the merge request looks' => [static fn (): HeldPush => self::push(), static fn (self $test): ListedHead => $test->head(4), ['push_approval_asked c', 'owner_wait_queued 4']];
+        yield 'the merge request reserves while the push looks' => [static fn (self $test): ListedHead => $test->head(4), static fn (): HeldPush => self::push(), ['owner_place_taken 4', 'owner_wait_queued c']];
+    }
+
+    /**
+     * @param Closure(self): (ListedHead|HeldPush) $first
+     * @param Closure(self): (ListedHead|HeldPush) $second
+     * @param list<string>                         $lines
+     */
+    #[DataProvider('competitors')]
+    public function testAHeldPushAndAMergeRequestNeverTakeTheSameLastPlace(Closure $first, Closure $second, array $lines): void
+    {
+        $this->ready(4);
+
+        self::assertSame([true, 'Another head is taking a place in the owner\'s queue.', false], $this->competeForOnePlace($first($this), $second($this)));
+        self::assertSame($lines, $this->lines());
+    }
+
+    public function testAFreedPlaceGoesByPriorityThenAgeToAPushOrAMergeRequestWhoeverLooksFirst(): void
+    {
+        $this->tasks->priorities = [6 => TaskPriority::High, 7 => TaskPriority::High, 8 => TaskPriority::Normal];
+        $this->waitingForTheOwner(1);
+        array_map($this->ready(...), [4, 6]);
+        $queue = ['normal push' => self::push('d', 8), 'merge' => $this->head(4), 'high push' => self::push(), 'high merge' => $this->head(6)];
+        foreach ($queue as $waiting) {
+            $this->places()->take($waiting);
+        }
+
+        $asked = [];
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+        foreach ($queue as $ignored) {
+            // The last in the queue looks first each time, because only the order may decide.
+            $taken = array_keys(array_filter(array_reverse($queue), fn (ListedHead|HeldPush $waiting): bool => $this->places()->take($waiting)));
+            $asked = [...$asked, ...$taken];
+            foreach ($taken as $name) {
+                $this->answered($queue[$name]);
+                unset($queue[$name]);
+            }
+        }
+
+        self::assertSame(['high push', 'high merge', 'normal push', 'merge'], $asked);
+    }
+
+    /**
+     * @return iterable<string, array{array<int, TaskPriority>, array<int, TaskPriority>, bool}>
+     */
+    public static function changedPrioritiesOfAPush(): iterable
+    {
+        yield 'raised while it was queued' => [[7 => TaskPriority::Normal], [7 => TaskPriority::Urgent], true];
+        yield 'lowered while it was queued' => [[7 => TaskPriority::Urgent], [7 => TaskPriority::Normal], false];
+        yield 'raised before and not readable now' => [[7 => TaskPriority::Urgent], [], true];
+    }
+
+    // The older merge request looks first and the push has not looked since, because the priority it was queued with is then no longer its task's.
+    /**
+     * @param array<int, TaskPriority> $queuedWith
+     * @param array<int, TaskPriority> $now
+     */
+    #[DataProvider('changedPrioritiesOfAPush')]
+    public function testAQueuedPushIsOrderedByThePriorityItsTaskHasNow(array $queuedWith, array $now, bool $first): void
+    {
+        $this->tasks->priorities = $queuedWith;
+        $this->waitingForTheOwner(1);
+        $this->ready(4);
+        array_map($this->places()->take(...), [$this->head(4), self::push()]);
+        $this->tasks->priorities = $now;
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+
+        self::assertSame([!$first, $first], [$this->places()->take($this->head(4)), $this->places()->take(self::push())]);
+    }
+
+    public function testAQueuedPushOfATaskThatEndedHoldsNobodyBackForGood(): void
+    {
+        $this->waitingForTheOwner(1);
+        $this->ready(4);
+        array_map($this->places()->take(...), [self::push(), $this->head(4)]);
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+        $before = $this->places()->take($this->head(4));
+        $this->tasks->ended = ['alpha 7'];
+        $this->places()->take($this->head(4));
+        // The task cannot be read any more, because the end must stand on the ledger and not be read anew each time.
+        $this->tasks->ended = [];
+
+        self::assertSame([false, true], [$before, $this->places()->take($this->head(4))]);
+        self::assertSame(['owner_wait_queued c', 'owner_wait_queued 4', 'owner_wait_ended c', 'owner_place_taken 4'], $this->lines());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): HeldPush}>
+     */
+    public static function pushesThatDoNotCome(): iterable
+    {
+        yield 'of a project nobody watches' => [static fn (): HeldPush => new HeldPush('gamma', 7, str_repeat('c', 40))];
+        yield 'of a task parked on a question' => [static function (self $test): HeldPush {
+            $record = new ParkedTaskRecord('alpha', 7, BuildQuestion::fromHandedBack('{"question":"Keep?","choices":["a","b"],"recommendation":"a"}'), new DateTimeImmutable('2026-12-20T10:00:00+00:00'), Uuid::v7()->toRfc4122());
+            $test->entities()->getConnection()->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
+
+            return self::push();
+        }];
+    }
+
+    /**
+     * @param Closure(self): HeldPush $given
+     */
+    #[DataProvider('pushesThatDoNotCome')]
+    public function testAQueuedPushTheOwnerCannotActOnHoldsNobodyBack(Closure $given): void
+    {
+        $this->waitingForTheOwner(1);
+        $this->ready(4);
+        array_map($this->places()->take(...), [$given($this), $this->head(4)]);
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+
+        self::assertTrue($this->places()->take($this->head(4)));
+    }
+
+    public function testARevisedPushJoinsTheQueueAnew(): void
+    {
+        $this->waitingForTheOwner(1);
+        $this->ready(4);
+        array_map($this->places()->take(...), [self::push(), $this->head(4), self::push('d')]);
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+
+        self::assertSame([false, true], [$this->places()->take(self::push('d')), $this->places()->take($this->head(4))]);
+    }
+
+    /**
+     * @return iterable<string, array{bool, list<string>}>
+     */
+    public static function placesOfARevisedPush(): iterable
+    {
+        yield 'to itself while nobody is queued' => [false, ['push_approval_asked c', 'push_approval_ended c', 'push_approval_asked d']];
+        yield 'to the request queued before the revision' => [true, ['push_approval_asked c', 'owner_wait_queued 4', 'push_approval_ended c', 'owner_wait_queued d', 'owner_place_taken 4']];
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    #[DataProvider('placesOfARevisedPush')]
+    public function testThePlaceOfAnEarlierCommitGoesToWhoeverIsFirst(bool $isMergeQueued, array $lines): void
+    {
+        $this->places()->take(self::push());
+        if ($isMergeQueued) {
+            $this->ready(4);
+            $this->places()->take($this->head(4));
+        }
+
+        $revised = $this->places()->take(self::push('d'));
+
+        self::assertSame([$isMergeQueued, !$isMergeQueued], [$isMergeQueued && $this->places()->take($this->head(4)), $revised]);
+        self::assertSame($lines, $this->lines());
+    }
+
+    // The other commit of the task, because a queued revision the task no longer holds must go too.
+    public function testAPushThatNeedsNoRequestLeavesTheQueueWhicheverCommitStandsThere(): void
+    {
+        $this->waitingForTheOwner(1);
+        $this->ready(4);
+        array_map($this->places()->take(...), [self::push(), $this->head(4)]);
+        $this->places()->leaveQueue(self::push('d'));
+        $this->places()->leaveQueue(self::push('d'));
+        $this->ownerDecides(OwnerDecisionKind::Approval, 1);
+
+        self::assertTrue($this->places()->take($this->head(4)));
+        self::assertSame(['owner_wait_queued c', 'owner_wait_queued 4', 'owner_wait_ended c', 'owner_place_taken 4'], $this->lines());
+    }
+
+    // By age alone, because a request the forge keeps refusing must not hold the queue and yet must not lose its turn.
+    public function testAPushWhoseRequestFailedHoldsNobodyBackAndKeepsItsAge(): void
+    {
+        array_map($this->ready(...), [4, 5]);
+        $waits = new HeldPushWaits($this->fixture->ledger());
+        $this->places()->take(self::push());
+        $waits->end(self::push());
+        $next = $this->places()->take($this->head(4));
+        array_map($this->places()->take(...), [$this->head(5), self::push()]);
+        $this->request(4);
+        $this->ownerDecides(OwnerDecisionKind::Approval, 4);
+
+        self::assertSame([true, false, true], [$next, $this->places()->take($this->head(5)), $this->places()->take(self::push())]);
     }
 
     public function testTwoWorkersNeverTakeTheSamePlaceAHeldPushGaveBack(): void
     {
         array_map($this->ready(...), [4, 5]);
         $waits = new HeldPushWaits($this->fixture->ledger());
-        $push = new HeldPush('alpha', 7, str_repeat('c', 40));
-        $waits->begin($push);
+        $waits->begin(self::push());
         $full = [$this->places()->take($this->head(4)), $this->places()->take($this->head(5))];
-        $waits->end($push);
+        $waits->end(self::push());
 
-        self::assertSame([[false, false], [true, 'Another head is taking a place in the owner\'s queue.', false]], [$full, $this->competeForOnePlace()]);
-        self::assertSame(['owner_wait_queued 4', 'owner_wait_queued 5', 'owner_place_taken 4'], $this->lines());
+        self::assertSame([[false, false], [true, 'Another head is taking a place in the owner\'s queue.', false]], [$full, $this->competeForOnePlace($this->head(4), $this->head(5))]);
+        self::assertSame(['push_approval_asked c', 'owner_wait_queued 4', 'owner_wait_queued 5', 'push_approval_ended c', 'owner_place_taken 4'], $this->lines());
     }
 
     // The request's line forced between the two reads of the count, because the publisher appends it without the lock of the places.
@@ -311,23 +504,43 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
     /**
      * @return array{bool, string, bool}
      */
-    private function competeForOnePlace(): array
+    private function competeForOnePlace(ListedHead|HeldPush $first, ListedHead|HeldPush $second): array
     {
         $during = 'not tried';
-        $first = $this->places(new BeforeFirstAppendOf($this->fixture->ledger(), LedgerEventKind::OwnerPlaceTaken, function () use (&$during): void {
+        $reservation = $first instanceof HeldPush ? LedgerEventKind::PushApprovalAsked : LedgerEventKind::OwnerPlaceTaken;
+        $places = $this->places(new BeforeFirstAppendOf($this->fixture->ledger(), $reservation, function () use (&$during, $second): void {
             try {
-                $during = $this->places()->take($this->head(5)) ? 'taken' : 'queued';
+                $during = $this->places()->take($second) ? 'taken' : 'queued';
             } catch (OwnerPlaceNotDecided $busy) {
                 $during = $busy->getMessage();
             }
         }));
 
-        return [$first->take($this->head(4)), $during, $this->places()->take($this->head(5))];
+        return [$places->take($first), $during, $this->places()->take($second)];
     }
 
     private function places(?Ledger $ledger = null): OwnerPlaces
     {
-        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), $this->locks, $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner(), $this->tasks, $this->tasks, $this->cap);
+        $ledger ??= $this->fixture->ledger();
+
+        return new OwnerPlaces($ledger, $this->locks, $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, $this->cap);
+    }
+
+    private static function push(string $commit = 'c', int $issue = 7): HeldPush
+    {
+        return new HeldPush('alpha', $issue, str_repeat($commit, 40));
+    }
+
+    // As each kind of request gives its place back: a merge request with the owner's answer on the pull request, a push with the end of its recorded wait.
+    private function answered(ListedHead|HeldPush $waiting): void
+    {
+        if ($waiting instanceof HeldPush) {
+            new HeldPushWaits($this->fixture->ledger())->end($waiting);
+
+            return;
+        }
+
+        $this->close((int) ChangeAddress::pullRequestNumber($waiting->change));
     }
 
     private function waitingForTheOwner(int $number): void

@@ -12,7 +12,9 @@ use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\HeldPush;
+use Intakt\Core\Review\Contract\HeldPushNotRecorded;
 use Intakt\Core\Review\Contract\HeldPushWaits;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\HeldPushQueue;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaceNotDecided;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\PushesBeforeTheOwner;
@@ -33,6 +35,8 @@ use Symfony\Component\Uid\Uuid;
 #[Group('persistence')]
 #[CoversClass(PushesBeforeTheOwner::class)]
 #[CoversClass(OwnerPlaces::class)]
+#[CoversClass(OwnerPlaceNotDecided::class)]
+#[CoversClass(HeldPushQueue::class)]
 final class HeldPushPlacesOnSqliteTest extends KernelTestCase
 {
     private RoundFixture $fixture;
@@ -116,6 +120,53 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
         $this->places($ledger)->take(self::ready());
     }
 
+    public function testAPushPastTheCapIsQueuedAndTakesThePlaceThatFrees(): void
+    {
+        $this->fillThePlaces();
+        $queue = new HeldPushQueue($this->places());
+        $tries = [$queue->take(self::push('beta', 9, 'd')), $queue->take(self::push('beta', 9, 'd'))];
+        $this->waits->end(self::push('alpha', 3, 'c'));
+        $tries[] = $queue->take(self::push('beta', 9, 'd'));
+
+        self::assertSame([false, false, true], $tries);
+        self::assertEquals(self::push('beta', 9, 'd'), $this->waits->of('beta', 9));
+    }
+
+    public function testAPushThatMeetsAnotherRequestBeingDecidedSaysSo(): void
+    {
+        $locks = new LockFactory(new InMemoryStore());
+        $busy = $locks->createLock('owner-places');
+        $busy->acquire();
+
+        $this->expectExceptionObject(HeldPushNotRecorded::of(self::push('alpha', 7, 'd'), 'Another head is taking a place in the owner\'s queue.'));
+
+        (void) new HeldPushQueue($this->places(locks: $locks))->take(self::push('alpha', 7, 'd'));
+    }
+
+    // Under the failure's own words and not wrapped in a second one, because the owner's console prints them.
+    public function testAPlaceTheLedgerRefusesIsNotTakenAndNamesThePush(): void
+    {
+        $ledger = new KindRefusingLedger($this->fixture->ledger());
+        $ledger->refused = LedgerEventKind::PushApprovalAsked;
+
+        $this->expectExceptionObject(HeldPushNotRecorded::of(self::push('alpha', 7, 'd'), 'the ledger is down'));
+
+        (void) new HeldPushQueue($this->places($ledger))->take(self::push('alpha', 7, 'd'));
+    }
+
+    public function testAPushWhoseLeaveTheLedgerRefusesIsTriedAgain(): void
+    {
+        $this->fillThePlaces();
+        $ledger = new KindRefusingLedger($this->fixture->ledger());
+        $queue = new HeldPushQueue($this->places($ledger));
+        self::assertFalse($queue->take(self::push('alpha', 7, 'd')));
+        $ledger->refused = LedgerEventKind::OwnerWaitEnded;
+
+        $this->expectException(HeldPushNotRecorded::class);
+
+        $queue->leaveQueue(self::push('alpha', 7, 'd'));
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
@@ -123,9 +174,9 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
         $this->waits = new HeldPushWaits($this->fixture->ledger());
     }
 
-    private function places(?Ledger $ledger = null): OwnerPlaces
+    private function places(?Ledger $ledger = null, LockFactory $locks = new LockFactory(new InMemoryStore())): OwnerPlaces
     {
-        return new OwnerPlaces($this->fixture->ledger(), new LockFactory(new InMemoryStore()), $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, 3);
+        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), $locks, $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, 3);
     }
 
     private function fillThePlaces(): void
