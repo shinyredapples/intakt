@@ -60,7 +60,7 @@ final class ScriptedIssue
     // From the first post on, because a request whose answer is lost and an issue nobody can read leave open whether the owner was asked.
     public ?int $refusalAfterAPost = null;
 
-    // The comments, by node id, GitHub edited in the second of their posting, which only its GraphQL answer shows.
+    // By node id, because an edit in the second of the posting leaves both listed times equal and shows only in the GraphQL answer.
     /** @var list<string> */
     public array $editedUnseen = [];
 
@@ -197,18 +197,18 @@ final class ScriptedIssue
             return new MockResponse('{"message":"Refused"}', ['http_code' => $this->refusal]);
         }
 
+        $body = $options['body'] ?? '';
+        $payload = is_string($body) && '' !== $body ? (array) json_decode($body, true, flags: JSON_THROW_ON_ERROR) : [];
+        if (str_ends_with($url, '/graphql')) {
+            return $this->editsOf((array) ($payload['variables'] ?? []));
+        }
+
         if ('PATCH' === $method) {
             return $this->changed($options);
         }
 
         if ('GET' === $method) {
             return $this->read($url, 0 === ($options['max_redirects'] ?? null));
-        }
-
-        $body = $options['body'] ?? '';
-        $payload = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
-        if (str_ends_with($url, '/graphql')) {
-            return $this->editsOf((array) ($payload['variables'] ?? []));
         }
 
         $this->refusal = $this->refusalAfterAPost;

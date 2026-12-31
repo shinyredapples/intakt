@@ -641,9 +641,12 @@ final class PushApprovalCommandTest extends TestCase
         return new KindRefusingLedger(new ReadBackLedger(new InMemoryLedger()));
     }
 
-    private function waits(): HeldPushWaits
+    /**
+     * @return list<string>
+     */
+    private function lines(): array
     {
-        return new HeldPushWaits($this->ledger);
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.PayloadFields::of($line)->text('head'), iterator_to_array($this->ledger->readInOrder(), false));
     }
 
     private function held(string $commit): HeldPush
@@ -651,12 +654,9 @@ final class PushApprovalCommandTest extends TestCase
         return new HeldPush(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER, $commit);
     }
 
-    /**
-     * @return list<string>
-     */
-    private function lines(): array
+    private function waits(): HeldPushWaits
     {
-        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.PayloadFields::of($line)->text('head'), iterator_to_array($this->ledger->readInOrder(), false));
+        return new HeldPushWaits($this->ledger);
     }
 
     private function execute(string $head = 'head'): CommandTester

@@ -14,7 +14,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCommentEdits;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\Attribute\Lazy;
 
-// The owner's newest word on the issue about exactly one commit, by the rules that read an answer on a pull request (GitHubOwnerApprovals).
+// The owner's newest word on the issue about exactly one commit, by the rules of an answer on a pull request (GitHubOwnerApprovals), because the same words must decide wherever the owner writes them.
 final readonly class OwnerPushAnswer
 {
     public function __construct(
