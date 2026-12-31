@@ -11,7 +11,7 @@ final readonly class GitHubGateSteps
 {
     // The step of .github/workflows/ci.yml that runs `bin/check`, because a summary printed by any other step or job is no gate's verdict.
     public const string NAME = 'Run the gates';
-    // The jobs of that workflow whose work is the gate step. An earlier run has only the first of them.
+    // The jobs of that workflow that run the gate step, because one of them that ends without it passed nothing. An earlier run has only the first.
     public const array JOBS = [GitHubCiJobs::CHECK_JOB, 'static', 'gate-tests'];
 
     public function __construct(
