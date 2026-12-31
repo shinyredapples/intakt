@@ -175,7 +175,7 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         $this->waitsElsewhere(90);
         $reads = 0;
         $questions = self::createStub(ParkedQuestions::class);
-        // The count of the pushes is the second look at the waits, after the one that ends those of ended tasks.
+        // On the second question, because the count asks it after its read and the first belongs to the look for ended tasks.
         $questions->method('tasksOf')->willReturnCallback(function () use (&$reads): array {
             if (2 === ++$reads) {
                 $this->waits->begin(self::push('c'));
