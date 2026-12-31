@@ -27,7 +27,7 @@ final class FrontPageWordingTest extends TestCase
     {
         $html = (string) file_get_contents(self::PAGES.'/index.html');
 
-        self::assertSame(1, substr_count($html, 'href="https://github.com/shinyredapples/intakt#found-and-fixed-upstream"'));
+        self::assertSame(1, substr_count($html, '<a href="upstream/">20 pull requests'));
         self::assertStringNotContainsString('href="highlights/"', $html);
     }
 }

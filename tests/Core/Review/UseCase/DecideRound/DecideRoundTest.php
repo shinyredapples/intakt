@@ -11,6 +11,7 @@ use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
 use Intakt\Core\Platform\Infrastructure\HeldCredentials;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\DecidedFindings;
@@ -876,9 +877,113 @@ final class DecideRoundTest extends KernelTestCase
     }
 
     #[DataProvider('blockingSeverities')]
-    public function testABlockingFindingQuotingOnlyAnUnchangedLineIsStillDropped(Severity $severity): void
+    public function testAnAgreedBlockingFindingQuotingAnUnchangedLineIsJudgedAndActedOn(Severity $severity): void
     {
-        $this->checkOutHead(['src/Order.php' => "ghostTotal();\n"]);
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "return \$this->ghostTotal();\n"]);
+        $shared = new Verdict(Decision::Changes, [$this->unchanged('A', $severity)], [], []);
+        $round = $this->roundOfTwo($shared, $shared);
+        $model = new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Act), new DecidedFinding('F2', Mark::Act)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(1, $model->calls);
+        self::assertSame(['F1', 'F2'], $this->askedAsUnchangedLines($model));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2'], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
+    }
+
+    #[DataProvider('blockingSeverities')]
+    public function testAnOldBlockingDefectInAnUnchangedLineBecomesAFollowUpAndDoesNotBlock(Severity $severity): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "return \$this->ghostTotal();\n"]);
+        $shared = new Verdict(Decision::Changes, [$this->unchanged('A', $severity)], [], [])->provedBy(ApprovalProof::CheckoutRead);
+        $round = $this->roundOfTwo($shared, $shared);
+        $model = new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => ['F1', 'F2']]], $this->judgeCalls());
+        self::assertSame(['approve', 'approve'], $this->recordedVotes());
+    }
+
+    // Without the proof an approval needs, because a reviewer that read nothing must never count as approving.
+    public function testAReviewerWithoutAReadProofWhoseBlockingFindingIsDeferredVotesBlocked(): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "return \$this->ghostTotal();\n"]);
+        $shared = new Verdict(Decision::Changes, [$this->unchanged('A', Severity::P2)], [], []);
+        $round = $this->roundOfTwo($shared, $shared);
+        $model = new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => ['F1', 'F2']]], $this->judgeCalls());
+        self::assertSame(['blocked', 'blocked'], $this->recordedVotes());
+    }
+
+    public function testASharedBlockerActsInPlainCodeWhileOneAboutAnUnchangedLineSharingANameIsJudged(): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "return \$this->total();\n", 'src/Order.php' => "return \$this->ghostTotal();\n"]);
+        $local = $this->quoting('A', Severity::P1, '`$this->total()` skips the discount.');
+        $old = new Finding('B', Severity::P2, 'src/Order.php', 1, null, '`$this->ghostTotal()` still reads the old total.', FixableBy::Builder, false, null, null);
+        $shared = new Verdict(Decision::Changes, [$local, $old], [], [])->provedBy(ApprovalProof::CheckoutRead);
+        $round = $this->roundOfTwo($shared, $shared, "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1 @@\n-return 0;\n+return \$this->total();\n");
+        $model = new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F2', Mark::Defer), new DecidedFinding('F4', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(['F2', 'F4'], array_column($this->askedOf($model), 0));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F3'], 'follow_ups' => ['F2', 'F4']]], $this->judgeCalls());
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
+    }
+
+    /**
+     * @return iterable<string, array{Severity, string}>
+     */
+    public static function blockersAboutAddedCodeOnAnUntouchedFile(): iterable
+    {
+        yield 'a P1 whose quote shares one name with the file' => [Severity::P1, '`Cart::applyDiscount()` has no test.'];
+        yield 'a P2 whose quote shares one name with the file' => [Severity::P2, '`Cart::applyDiscount()` has no test.'];
+        yield 'a P2 that also quotes the file whole' => [Severity::P2, '`CartTest` has no case for `Cart::applyDiscount()`.'];
+        yield 'a P2 whose quote of the added code plain code cannot read for sure' => [Severity::P2, '`CartTest` has no case for ` applyDiscount() `.'];
+    }
+
+    // The change adds the quoted code, so the finding is about the change and must keep its veto, although the untouched test file it names holds the name of the class.
+    #[DataProvider('blockersAboutAddedCodeOnAnUntouchedFile')]
+    public function testAnAgreedBlockerAboutCodeTheChangeAddsKeepsItsVetoWhenItNamesAnUntouchedFile(Severity $severity, string $text): void
+    {
+        $this->checkOutHead(['src/Cart.php' => "public function applyDiscount(): void\n", 'tests/CartTest.php' => "final class CartTest { public function testATotal(): void { new Cart(); } }\n"]);
+        $shared = new Verdict(Decision::Changes, [new Finding('A', $severity, 'tests/CartTest.php', 1, null, $text, FixableBy::Builder, false, null, null)], [], [])->provedBy(ApprovalProof::CheckoutRead);
+        $round = $this->roundOfTwo($shared, $shared, "diff --git a/src/Cart.php b/src/Cart.php\n@@ -0,0 +1 @@\n+public function applyDiscount(): void\n");
+        $model = new ScriptedDecision(new VerdictStepCall([new DecidedFinding('F1', Mark::Defer), new DecidedFinding('F2', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(0, $model->calls);
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2'], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
+    }
+
+    // The change holds none of its names, so nothing but the named file speaks for the finding, and one name there is enough, as for a P3.
+    #[DataProvider('blockingSeverities')]
+    public function testABlockingFindingTheChangeSaysNothingAboutIsJudgedWhenTheNamedFileHoldsOneOfItsNames(Severity $severity): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "public function ghostTotal(int \$rate): int\n"]);
+
+        $this->assertJudgedWithMarkers(['F1'], $this->unchanged('A', $severity));
+    }
+
+    #[DataProvider('blockingSeverities')]
+    public function testABlockingFindingWhoseQuoteIsNeitherInTheChangeNorInTheNamedFileIsStillDropped(Severity $severity): void
+    {
+        $this->checkOutHead(['src/Order.php' => "return 0;\n", 'src/Other.php' => "ghostTotal();\n"]);
+
+        $this->assertDroppedForItsQuote($this->unchanged('A', $severity));
+    }
+
+    #[DataProvider('blockingSeverities')]
+    public function testABlockingFindingWhoseQuoteIsInNoFileOfTheHeadIsDropped(Severity $severity): void
+    {
+        $this->checkOutHead(['src/Thing.php' => "new\n", 'src/Order.php' => "return 0;\n"]);
 
         $this->assertDroppedForItsQuote($this->unchanged('A', $severity));
     }

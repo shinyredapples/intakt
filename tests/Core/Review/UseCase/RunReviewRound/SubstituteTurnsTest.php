@@ -30,8 +30,10 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\Vendor;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -60,6 +62,8 @@ final class SubstituteTurnsTest extends KernelTestCase
     private const string THIRD = 'Look at part 3.';
 
     private RoundFixture $fixture;
+
+    private ?TemporaryRepository $checkout = null;
 
     public function testAReviewerOutBesideARejectionEndsBlockedWithoutASubstitute(): void
     {
@@ -261,6 +265,42 @@ final class SubstituteTurnsTest extends KernelTestCase
         self::assertSame([self::SECOND], $vendor->substituted);
     }
 
+    // The verdict step may defer it, although the change holds one of its names, so the rejection is not certain.
+    public function testAP2AboutAnUnchangedLineKeepsTheSubstitute(): void
+    {
+        $this->checkOutHead("new Ghost();\n");
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => self::aboutAnUnchangedLine()]);
+        $this->waitOf(1, $vendor);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+
+        self::assertSame([self::SECOND], $vendor->substituted);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function namedFilesWithoutTheWholeQuote(): iterable
+    {
+        yield 'holding none of its names' => ["return 0;\n"];
+        yield 'holding one of its names' => ["new Order();\n"];
+    }
+
+    #[DataProvider('namedFilesWithoutTheWholeQuote')]
+    public function testAP2WhoseQuoteTheNamedFileLacksButTheChangeHoldsStaysACertainRejection(string $order): void
+    {
+        $this->checkOutHead($order);
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => self::aboutAnUnchangedLine()]);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+    }
+
     public function testAP1ThatQuotesOnlyCodeOutsideTheChangeKeepsTheSubstituteAMajorityNeeds(): void
     {
         $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
@@ -398,6 +438,25 @@ final class SubstituteTurnsTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    protected function tearDown(): void
+    {
+        $this->checkout?->remove();
+        parent::tearDown();
+    }
+
+    private function checkOutHead(string $order): void
+    {
+        $this->checkout = new TemporaryRepository();
+        $this->checkout->commitFile('src/Order.php', $order);
+        $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]), $this->checkout->path);
+    }
+
+    // On an untouched file and sharing the name `new` with the diff, because the quote check alone would keep it as certain.
+    private static function aboutAnUnchangedLine(): Verdict
+    {
+        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Order.php', 1, null, '`new Ghost()` still skips the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null)], [], []);
     }
 
     // Names a requirement, because without one a finding new on a later head is lowered to a P3.

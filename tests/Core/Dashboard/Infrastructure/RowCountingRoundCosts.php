@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Budget\Contract\Cost;
-use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
+use Intakt\Core\Review\Contract\RoundUsage;
 
 // Prices as the real reading does and keeps the most rows one pricing was given, so a test can show the pricing work stays bounded however many calls the ledger holds.
 final class RowCountingRoundCosts implements RoundCosts
@@ -28,10 +28,12 @@ final class RowCountingRoundCosts implements RoundCosts
         return $this->costs->costsOf(...$roundIds);
     }
 
-    public function costsIn(RecordedEvents $usage, string ...$roundIds): RoundCostList
+    public function costsIn(RoundUsage $usage, string ...$roundIds): RoundCostList
     {
-        $this->mostRows = max($this->mostRows, count([...$usage]));
+        $starts = [...$usage->starts];
+        $endings = [...$usage->endings];
+        $this->mostRows = max($this->mostRows, count($starts) + count($endings));
 
-        return $this->costs->costsIn($usage, ...$roundIds);
+        return $this->costs->costsIn(new RoundUsage($starts, $endings), ...$roundIds);
     }
 }

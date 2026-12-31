@@ -540,6 +540,44 @@ final class QuotesInChangeTest extends TestCase
         self::assertSame(sprintf('none of its %d quoted code fragments is in the change', count($quotes)), $reason);
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function quotesTheFileHoldsWhole(): iterable
+    {
+        yield 'word for word' => ['`orderLog(customerName)` is stale.', 'See orderLog(customerName).'];
+        yield 'wrapped onto the next line' => ['`the customerName is logged` is stale.', "Today the customerName\n  is logged."];
+        yield 'starting inside an expression' => ['`->orderLog()` is stale.', 'return $this->orderLog();'];
+        yield 'beside a quote neither text holds' => ['`customerName` is stale, use `grepName`.', 'customerName'];
+        yield 'beside a file name' => ['`customerName` in `orders.log` is stale.', 'customerName'];
+    }
+
+    #[DataProvider('quotesTheFileHoldsWhole')]
+    public function testAQuoteTheOtherFileHoldsWholeIsNotOnlyInTheChange(string $text, string $file): void
+    {
+        self::assertFalse(new QuotesInChange()->quotesTheChangeBeyond($this->finding($text), self::CHANGE, $file));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function quotesTheFileHoldsInPart(): iterable
+    {
+        yield 'one of its names' => ['`orderLog(customerName)` is untested.', 'customerName'];
+        yield 'all its names apart' => ['`orderLog(customerName)` is untested.', 'orderLog(id); customerName;'];
+        yield 'as the start of a longer name' => ['`orderLog` is untested.', 'orderLogTest'];
+        yield 'as the end of a longer name' => ['`orderLog` is untested.', 'testorderLog'];
+        yield 'one quote of two' => ['`suite` never calls `orderLog`.', 'suite'];
+        yield 'none of it' => ['`orderLog` is untested.', ''];
+        yield 'a quote plain code cannot read for sure' => ['`suite` never calls ` orderLog `.', 'suite'];
+    }
+
+    #[DataProvider('quotesTheFileHoldsInPart')]
+    public function testAQuoteOfTheChangeTheOtherFileHoldsOnlyInPartIsBeyondThatFile(string $text, string $file): void
+    {
+        self::assertTrue(new QuotesInChange()->quotesTheChangeBeyond($this->finding($text), self::CHANGE, $file));
+    }
+
     private function finding(string $text, ?string $symbol = null): Finding
     {
         return new Finding('F1', Severity::P1, 'src/orders.js', 2, $symbol, $text, FixableBy::Builder, false, null, null);

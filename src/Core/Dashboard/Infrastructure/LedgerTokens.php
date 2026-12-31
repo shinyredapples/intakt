@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Generator;
+use Intakt\Core\Review\Contract\RoundCostList;
+use Intakt\Core\Review\Contract\RoundCosts;
+use Intakt\Core\Review\Contract\RoundUsage;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
@@ -29,6 +33,23 @@ final class LedgerTokens
         }
 
         $this->countUsages($usage);
+    }
+
+    // Count as the rows are priced because retaining all the decoded endings would grow with the ledger.
+    public function priced(RoundUsage $usage, RoundCosts $costs, string ...$rounds): RoundCostList
+    {
+        $starts = $this->counting($usage->starts);
+        $endings = $this->counting($usage->endings);
+        $prices = $costs->costsIn(new RoundUsage($starts, $endings), ...$rounds);
+
+        // Finish both counts because a fixed price need not read any rows.
+        foreach ([$starts, $endings] as $rows) {
+            while ($rows->valid()) {
+                $rows->next();
+            }
+        }
+
+        return $prices;
     }
 
     public function ofRound(string $round): TokenFigures
@@ -66,6 +87,22 @@ final class LedgerTokens
     {
         foreach ($ended->usages as $row) {
             $this->usedByCall[$ended->call] = ($this->usedByCall[$ended->call] ?? TokenFigures::none())->plus($row->figures());
+        }
+    }
+
+    /**
+     * @template T of UsageStarted|UsageSettled|UsageUnsettled
+     *
+     * @param iterable<T> $rows
+     *
+     * @return Generator<int, T>
+     */
+    private function counting(iterable $rows): Generator
+    {
+        foreach ($rows as $row) {
+            $this->add($row);
+
+            yield $row;
         }
     }
 }

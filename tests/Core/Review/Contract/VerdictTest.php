@@ -227,13 +227,15 @@ final class VerdictTest extends TestCase
         self::assertSame(Decision::Changes, new Verdict(Decision::Changes, [$this->finding()], [], [])->asRecorded()->verdict);
     }
 
-    public function testOnlyChangesOfUntaggedP2AndP3FindingsMayConverge(): void
+    public function testEveryChangesVerdictWithFindingsNeedsAReadProofAndNothingElseDoes(): void
     {
         $tagged = new Verdict(Decision::Changes, [new Finding('A', Severity::P2, null, null, null, 'Text.', FixableBy::Builder, false, null, null, kind: FindingKind::Security)], [], []);
+        $withoutFindings = new Verdict(Decision::Changes, [], [], []);
+        $approval = new Verdict(Decision::Approve, [], [], []);
 
         self::assertSame(
             [true, true, true, false, false, false],
-            [$this->changes(Severity::P2)->mayConverge(), $this->changes(Severity::P3, Severity::P2)->mayConverge(), $this->changes(Severity::P3)->mayConverge(), $this->changes(Severity::P2, Severity::P1)->mayConverge(), $tagged->mayConverge(), Verdict::unreadApproval()->mayConverge()],
+            [$this->changes(Severity::P1)->needsReadProof(), $this->changes(Severity::P3)->needsReadProof(), $tagged->needsReadProof(), $withoutFindings->needsReadProof(), $approval->needsReadProof(), Verdict::unreadApproval()->needsReadProof()],
         );
     }
 

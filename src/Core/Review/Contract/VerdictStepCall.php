@@ -17,6 +17,9 @@ final readonly class VerdictStepCall
     // Private because the answer schema reads public properties, so a model cannot claim the plain code path.
     private VerdictPath $path;
 
+    // Private and set only by plain code, which alone knows where a finding's quotes stand, so no model can claim that a blocking finding is about an unchanged line.
+    private FindingIds $unchangedLines;
+
     /**
      * @param list<DecidedFinding> $marks
      */
@@ -26,6 +29,7 @@ final readonly class VerdictStepCall
     ) {
         $this->fallback = false;
         $this->path = VerdictPath::Model;
+        $this->unchangedLines = new FindingIds();
     }
 
     // Every blocking finding is act, because a verdict step answer that cannot be read must never drop one; a P3 gets no mark and so never reaches the builder.
@@ -57,6 +61,17 @@ final readonly class VerdictStepCall
     public function path(): VerdictPath
     {
         return $this->path;
+    }
+
+    public function isAboutUnchangedLine(string $id): bool
+    {
+        return $this->unchangedLines->contains($id);
+    }
+
+    // The findings about an unchanged line of a file the change does not touch, so their marks count whatever their severity.
+    public function withUnchangedLines(FindingIds $ids): self
+    {
+        return clone ($this, ['unchangedLines' => $ids]);
     }
 
     // Keeps whether this is the fallback, because a check that rewrites the marks must not turn the fallback into the verdict step's answer.

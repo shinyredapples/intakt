@@ -39,6 +39,15 @@ final class JobVerdictTest extends TestCase
         self::assertSame([Decision::Changes, ApprovalProof::CheckoutRead], [$counted->verdict, $counted->proof()]);
     }
 
+    public function testAReadCliDissentWithAP1CarriesAProofBecauseItsFindingsMayBeSetAside(): void
+    {
+        $dissent = new Verdict(Decision::Changes, [new Finding('F1', Severity::P1, 'src/A.php', 3, null, 'Broken.', FixableBy::Developer, false, null, null)], [], []);
+
+        $counted = new JobVerdict($dissent, true, [], null)->counted($dissent, Provider::ClaudeCode);
+
+        self::assertSame(ApprovalProof::CheckoutRead, $counted->proof());
+    }
+
     private function dissent(): Verdict
     {
         return new Verdict(Decision::Changes, [new Finding('F1', Severity::P2, 'src/A.php', 3, null, 'Broken.', FixableBy::Developer, false, 'A task requirement.', null)], [], []);

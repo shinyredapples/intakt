@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\RoundUsage;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
 
 // Only the usage rows of the asked rounds' calls, in two reads, because reading the whole kind grew with every round the install ever ran until a worker ran out of memory starting a reviewer (#5269).
@@ -21,36 +22,51 @@ final readonly class RoundUsageRows
     }
 
     // A call's ending rows name only the call, because only its started row names the round, so the calls are found first.
-    /**
-     * @return list<RecordedEvent>
-     */
-    public function of(string ...$roundIds): array
+    public function of(string ...$roundIds): RoundUsage
     {
-        $calls = $this->callsStartedIn($roundIds);
+        $starts = $this->startsIn($roundIds);
+        $calls = array_unique(array_map(static fn (UsageStarted $start): string => $start->call, array_filter($starts)));
 
-        return [] === $calls ? [] : iterator_to_array($this->ledger->readOfKindsMentioning($this->quoted($calls), LedgerEventKind::UsageRecorded), false);
+        if ([] === $calls) {
+            return new RoundUsage([], []);
+        }
+
+        $rows = [];
+
+        foreach ($this->ledger->readOfKindsMentioning($this->quoted($calls), LedgerEventKind::UsageRecorded) as $row) {
+            $id = $row->id->toRfc4122();
+            $read = array_key_exists($id, $starts) ? $starts[$id] : $row;
+
+            if (null !== $read) {
+                $rows[] = $read;
+            }
+        }
+
+        return RoundUsage::from($rows, $this->payloads);
     }
 
     /**
      * @param array<array-key, string> $roundIds
      *
-     * @return list<string>
+     * @return array<string, UsageStarted|null>
      */
-    // The match is on the payload text, so each started row is decoded and its round checked again before its call counts.
-    private function callsStartedIn(array $roundIds): array
+    // Keep each start by row id because the second read finds it again and two starts can share a call id.
+    private function startsIn(array $roundIds): array
     {
         $asked = array_flip($roundIds);
-        $calls = [];
+        $starts = [];
 
         foreach ($this->ledger->readOfKindsMentioning($this->quoted($roundIds), LedgerEventKind::UsageRecorded) as $row) {
-            $started = $this->payloads->of($row, UsageStarted::class);
+            $started = RoundUsage::readStart($row, $this->payloads);
 
-            if ('started' === $started?->phase && null !== $started->round && array_key_exists($started->round, $asked)) {
-                $calls[] = $started->call;
+            if ($started instanceof RecordedEvent) {
+                continue;
             }
+
+            $starts[$row->id->toRfc4122()] = null !== $started?->round && isset($asked[$started->round]) ? $started : null;
         }
 
-        return array_values(array_unique($calls));
+        return $starts;
     }
 
     /**

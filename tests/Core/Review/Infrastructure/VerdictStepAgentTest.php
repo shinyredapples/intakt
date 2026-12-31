@@ -126,9 +126,17 @@ final class VerdictStepAgentTest extends KernelTestCase
     {
         $this->decide(['F1' => Severity::P3], '{"marks":[{"id":"F1","mark":"defer"}]}');
 
-        self::assertMatchesRegularExpression('/marked \[P3, unchanged line\] quotes code of a file that the change does not touch\.[^:]+:\\\\n- act: only when the change makes that line wrong[^\\\\]+\\\\n- defer: [^\\\\]+the change does not affect[^\\\\]+unsure[^\\\\]+\\\\n- reject: /', $this->sent[0]);
+        self::assertMatchesRegularExpression('/marked \[P1, unchanged line\], \[P2, unchanged line\] or \[P3, unchanged line\] quotes code of a file that the change does not touch\.[^:]+:\\\\n- act: only when the change makes that line wrong[^\\\\]+\\\\n- defer: [^\\\\]+the change does not affect[^\\\\]+unsure[^\\\\]+\\\\n- reject: [^\\\\]+\\\\nWhen you mark a P1 or P2 finding with this marker defer or reject, give your reason as note/', $this->sent[0]);
         $schema = new ReflectionProperty(DecidedFinding::class, 'mark')->getAttributes(Schema::class)[0]->newInstance();
-        self::assertStringContainsString('A P3 finding marked as about an unchanged line is act only when the change makes that line wrong; it is defer when it is an old defect the change does not affect, and also when you are unsure whether the change makes the line wrong.', (string) $schema->description);
+        self::assertStringContainsString('A finding marked as about an unchanged line, of any severity, is act only when the change makes that line wrong; it is defer when it is an old defect the change does not affect, and also when you are unsure whether the change makes the line wrong.', (string) $schema->description);
+    }
+
+    public function testThePromptSaysThatOnlyAnUnmarkedP1OrP2StaysOnTheActListWhateverTheMark(): void
+    {
+        $this->decide(['F1' => Severity::P2], '{"marks":[{"id":"F1","mark":"act"}]}');
+
+        self::assertStringContainsString('whatever you mark it: your mark cannot remove it, unless the finding is marked as about an unchanged line', $this->sent[0]);
+        self::assertStringContainsString('it stays on the act list either way, unless it is marked as about an unchanged line.', $this->sent[0]);
     }
 
     public function testAMarkOutsideActDeferAndRejectMakesEveryBlockingFindingAct(): void
