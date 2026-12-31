@@ -1716,9 +1716,22 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
+    /**
+     * @return list<string>
+     */
+    private function placeLines(): array
+    {
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(...OwnerWaitLines::KINDS), false));
+    }
+
     private function ownerAnswersInAnotherProject(int $number): void
     {
         new WatcherLedger($this->fixture->ledger())->ownerDecided('beta', $this->listedInAnotherProject($number), new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-25T10:12:00+00:00')));
+    }
+
+    private function freshTask(int $number): Task
+    {
+        return new Task($number, 'Task '.$number, null, null);
     }
 
     // The picks and the phone alone scripted, because the slot, the owner's places and the notices are the install's own. Before anything reads the work source, because a service the container already made cannot be replaced.
@@ -1738,9 +1751,10 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return $notifier;
     }
 
-    private function freshTask(int $number): Task
+    // The step's own line, because it is the only record that ties a pull request to its task.
+    private function openedByABuildOf(int $task, string $change): void
     {
-        return new Task($number, 'Task '.$number, null, null);
+        $this->append(LedgerEventKind::BuildStepEnded, ['project' => 'alpha', 'task' => (string) $task, 'step' => BuildStep::PullRequest->value, 'outcome' => BuildStepOutcome::Passed->value, 'change' => $change]);
     }
 
     private function fillTheSlot(): void
@@ -1758,10 +1772,12 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return array_values(array_filter($tasks, static fn (int $task): bool => null !== $slots->holding('alpha', $task)));
     }
 
-    // The step's own line, because it is the only record that ties a pull request to its task.
-    private function openedByABuildOf(int $task, string $change): void
+    /**
+     * @return list<string>
+     */
+    private function placeAndNoticeLines(): array
     {
-        $this->append(LedgerEventKind::BuildStepEnded, ['project' => 'alpha', 'task' => (string) $task, 'step' => BuildStep::PullRequest->value, 'outcome' => BuildStepOutcome::Passed->value, 'change' => $change]);
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDelivered, LedgerEventKind::NoticeDeliveryFailed, ...OwnerWaitLines::KINDS), false));
     }
 
     private function needsTheOwner(int $task, string $change): void
@@ -1776,22 +1792,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function append(LedgerEventKind $kind, array $payload): void
     {
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function placeAndNoticeLines(): array
-    {
-        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDelivered, LedgerEventKind::NoticeDeliveryFailed, ...OwnerWaitLines::KINDS), false));
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function placeLines(): array
-    {
-        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(...OwnerWaitLines::KINDS), false));
     }
 
     // Committed and never pushed, because a held change stays local.
