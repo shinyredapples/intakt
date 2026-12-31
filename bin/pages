@@ -7,10 +7,13 @@ use Intakt\Tests\JourneyPage\HighlightStatuses;
 use Intakt\Tests\JourneyPage\IssueStates;
 use Intakt\Tests\JourneyPage\PageLinks;
 use Intakt\Tests\JourneyPage\PageLinksFailed;
+use Intakt\Tests\JourneyPage\UpstreamPage;
 use Symfony\Component\Process\Process;
 
 const USAGE = "usage: bin/pages <folder> [--recorded=<folder with the recorded API answers>]\n";
+const LAYOUT = '_layouts/default.html';
 const JOURNEY_LINK = "How Intakt was built, with its merges, token use and issue flow: [the journey](../journey/).\n";
+const PICTURE = '/<picture><source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)"><img src="([^"]+)"([^>]*)><\/picture>/';
 const SETTLED_RULE = "A feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n";
 
 $autoload = __DIR__.'/../vendor/autoload.php';
@@ -175,7 +178,10 @@ foreach ($generated as $output) {
 
 // The front page, the other pages beside it and their assets have no front matter, so Jekyll copies them unchanged and runs no Liquid on them.
 $pages = array_values(array_unique([$root.'/docs/pages/index.html', ...$listed($root.'/docs/pages', 'html')]));
-$sources = $pages;
+// The Markdown pages lie one folder down and share this Jekyll layout, which links the assets as the pages beside it do.
+$layout = $root.'/docs/pages/'.LAYOUT;
+$upstream = $root.'/upstream/README.md';
+$sources = [...$pages, $layout];
 
 if (is_dir($root.'/docs/pages/assets')) {
     // Walks every subfolder of assets/, so each file keeps its relative path under the site's assets/.
@@ -192,7 +198,7 @@ foreach ($sources as $file) {
 
 $links = new PageLinks($site);
 
-foreach ($pages as $page) {
+foreach ([...$pages, $layout] as $page) {
     $path = substr($page, strlen($root.'/docs/pages/'));
 
     try {
@@ -204,6 +210,9 @@ foreach ($pages as $page) {
     }
 }
 
+$site[LAYOUT] = str_replace('"assets/', '"../assets/', $site[LAYOUT]);
+$site['upstream/index.md'] = new UpstreamPage()->markdown($readSource($upstream));
+$sources[] = $upstream;
 $recordedStates = null === $recorded ? [] : [substr($recorded, strlen('--recorded=')).'/'.IssueStates::FILE];
 // Checked from the first part as given: from / for an absolute folder, else from the working directory.
 $top = str_starts_with($folder, '/') ? '' : null;
@@ -270,7 +279,8 @@ $highlights = explode("\n", [] === $states ? $highlightsText : new HighlightStat
 $files = [
     'highlights/index.md' => $highlights[0]."\n\n".JOURNEY_LINK.([] === $states ? '' : "\n".SETTLED_RULE).($highlights[1] ?? ''),
     // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it), and names pages/ only in the quoted paths of its pictures (JourneyPicturesTest pins it).
-    'journey/index.md' => str_replace(['](journey/', '"pages/assets/'], ['](', '"../assets/'], $journey),
+    // The page's theme button, not the system, decides between the light and the dark picture.
+    'journey/index.md' => str_replace(['](journey/', '"pages/assets/'], ['](', '"../assets/'], (string) preg_replace(PICTURE, '<img class="dk" src="$1"$3><img class="lt" src="$2"$3>', $journey)),
     ...$site,
 ];
 

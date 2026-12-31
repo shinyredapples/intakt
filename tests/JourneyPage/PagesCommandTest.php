@@ -22,6 +22,7 @@ final class PagesCommandTest extends TestCase
     private const array FRONT_PAGE = [
         'index.html' => "<!doctype html>\n<title>Front</title>\n".self::HEAD,
         'team.html' => "<!doctype html>\n<title>Team</title>\n".self::HEAD,
+        '_layouts/default.html' => "<!doctype html>\n<title>{{ page.title }}</title>\n".self::HEAD.'{{ content }}',
         'assets/site.css' => "body { color: #111; }\n",
         'assets/theme.js' => "document.documentElement.dataset.theme = 'light';\n",
         'assets/favicon-32.png' => "png\n",
@@ -75,11 +76,14 @@ final class PagesCommandTest extends TestCase
     {
         $site = self::fixtureBuild()['site'];
 
-        preg_match_all('/(?:src|srcset)="([^"]*)"/', $site['journey/index.md'], $pictures);
+        // The theme button chooses the picture by its class, so a picture the system's setting chooses would not follow it.
+        preg_match_all('/<img class="(dk|lt)" src="([^"]*)"/', $site['journey/index.md'], $pictures);
 
-        self::assertSame(['../assets/cook-dark.webp', '../assets/cook-light.webp'], $pictures[1]);
+        self::assertSame(['dk', 'lt'], $pictures[1]);
+        self::assertSame(['../assets/cook-dark.webp', '../assets/cook-light.webp'], $pictures[2]);
+        self::assertStringNotContainsString('<picture>', $site['journey/index.md']);
 
-        foreach ($pictures[1] as $picture) {
+        foreach ($pictures[2] as $picture) {
             self::assertArrayHasKey(substr($picture, strlen('../')), $site, $picture);
         }
     }
@@ -127,6 +131,20 @@ final class PagesCommandTest extends TestCase
         }
     }
 
+    public function testTheLayoutOfTheMarkdownPagesLinksTheAssetsOneFolderUpWithTheirVersion(): void
+    {
+        $site = self::fixtureBuild()['site'];
+
+        self::assertStringContainsString('<script src="../assets/theme.js?v='.substr(hash('sha256', $site['assets/theme.js']), 0, 8).'"></script>', $site['_layouts/default.html']);
+        self::assertStringContainsString('<link rel="stylesheet" href="../assets/site.css?v='.substr(hash('sha256', $site['assets/site.css']), 0, 8).'">', $site['_layouts/default.html']);
+        self::assertStringNotContainsString('"assets/', $site['_layouts/default.html']);
+    }
+
+    public function testTheUpstreamPageHoldsTheTableOfTheReproductionsAsCards(): void
+    {
+        self::assertStringContainsString('[Quote breaks search](https://github.com/shinyredapples/intakt/tree/main/upstream/quote/)', self::fixtureBuild()['site']['upstream/index.md']);
+    }
+
     public function testThePageSourcesKeepTheirPlainLinks(): void
     {
         $build = self::fixtureBuild();
@@ -140,7 +158,7 @@ final class PagesCommandTest extends TestCase
     {
         $build = self::fixtureBuild();
 
-        $expected = [...array_keys(self::FRONT_PAGE), 'highlights/index.md', 'journey/index.md', ...array_map(static fn (string $name): string => 'journey/'.$name.'.svg', self::DRAWINGS)];
+        $expected = [...array_keys(self::FRONT_PAGE), 'highlights/index.md', 'journey/index.md', 'upstream/index.md', ...array_map(static fn (string $name): string => 'journey/'.$name.'.svg', self::DRAWINGS)];
         sort($expected);
 
         self::assertSame($expected, array_keys($build['site']));
@@ -708,6 +726,7 @@ final class PagesCommandTest extends TestCase
         $files->copy(self::FIXTURES.'/journey.md', $root.'/docs/journey.md');
         $files->copy(self::FIXTURES.'/usage.jsonl', $root.'/docs/journey/usage.jsonl');
         $files->dumpFile($root.'/docs/highlights.d/layout.md', "# Highlights\n\n## Tooling\n\n| Feature | Status |\n|---|---|\n");
+        $files->dumpFile($root.'/upstream/README.md', "| symfony/ai | [Quote breaks search](quote/) | `symfony/ai#1` Intakt's, merged |\n");
         $files->dumpFile($root.'/docs/highlights.d/1-clock.md', "## Tooling\n| Clock | done |\n");
 
         return $root;
@@ -823,7 +842,7 @@ final class PagesCommandTest extends TestCase
      */
     private static function siteFilesIn(string $root): array
     {
-        $paths = [...(array) glob($root.'/site/*.*'), ...(array) glob($root.'/site/assets/*'), ...(array) glob($root.'/site/highlights/*'), ...(array) glob($root.'/site/journey/*')];
+        $paths = [...(array) glob($root.'/site/*.*'), ...(array) glob($root.'/site/_layouts/*'), ...(array) glob($root.'/site/assets/*'), ...(array) glob($root.'/site/highlights/*'), ...(array) glob($root.'/site/journey/*'), ...(array) glob($root.'/site/upstream/*')];
         $files = array_map(static fn (string $path): string => substr($path, strlen($root.'/site/')), array_filter($paths, is_string(...)));
         sort($files);
 

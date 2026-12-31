@@ -1219,10 +1219,11 @@ It exits 1 with a message and writes nothing on:
 
 A file it cannot write exits 1 before the page is written; an unknown option exits 2. The technical description is [The journey page](../architecture/journey-page.md).
 
-`bin/pages <folder> [--recorded=<folder>]` builds the whole GitHub Pages site into a folder. It runs `bin/highlights` and `bin/journey` (passing `--recorded` on); if either command fails, it exits 1 and writes nothing into the folder. Then it writes two pages:
+`bin/pages <folder> [--recorded=<folder>]` builds the whole GitHub Pages site into a folder. It runs `bin/highlights` and `bin/journey` (passing `--recorded` on); if either command fails, it exits 1 and writes nothing into the folder. Then it writes three pages, which share the look, top bar and theme button of the front page:
 
 - `highlights/index.md`: the highlights page, with a link to the journey page.
 - `journey/index.md`: the journey page, with its charts beside it. The chapter pictures are shown from the site's `assets/` folder.
+- `upstream/index.md`: the bugs found in other projects, one card each, from the table in `upstream/README.md`.
 
 When `issue-states.json` in the `--recorded` folder supplies usable states (at least one issue number with the state `open` or `closed`), the highlights page shows a feature row written `in progress` or `done` as `done` when every issue and pull request its Where cell names is closed, as `in progress` when one is open, and says so in one sentence under the journey link.
 

@@ -21,6 +21,7 @@ final class HighlightsWorkflowTest extends TestCase
     private const string WORKFLOW = __DIR__.'/../../.github/workflows/highlights.yml';
     private const string PAGES = 'bin/pages /page --recorded=/workspace/_journey-api';
     private const string RECORD = 'bin/journey-record _journey-api';
+    private const array ESCAPED = ['highlights/index.md', 'journey/index.md', 'upstream/index.md'];
     private const string JOURNEY = 'bin/journey';
     private const string ASSEMBLE = 'Assemble the page';
     private const string MAIN_ONLY = "github.repository == 'shinyredapples/intakt' && github.ref == 'refs/heads/main'";
@@ -30,7 +31,7 @@ final class HighlightsWorkflowTest extends TestCase
         $workflow = $this->workflow();
 
         self::assertSame(['push', 'schedule', 'workflow_dispatch'], array_keys($workflow['on']));
-        self::assertSame(['branches' => ['main'], 'paths' => ['docs/highlights.d/**', 'docs/journey.md', 'docs/journey/**', 'docs/pages/**', 'bin/highlights', self::JOURNEY, 'config/gates/src/Highlight*.php', '.github/workflows/highlights.yml']], $workflow['on']['push']);
+        self::assertSame(['branches' => ['main'], 'paths' => ['docs/highlights.d/**', 'docs/journey.md', 'docs/journey/**', 'docs/pages/**', 'upstream/README.md', 'bin/highlights', self::JOURNEY, 'config/gates/src/Highlight*.php', '.github/workflows/highlights.yml']], $workflow['on']['push']);
         self::assertSame([['cron' => '17 4 * * *']], $workflow['on']['schedule']);
     }
 
@@ -74,14 +75,14 @@ final class HighlightsWorkflowTest extends TestCase
     {
         $escaped = "# Highlights\n\nA code span `{{ \"{{\" }} x }}`, `{{ \"{%\" }} if y %}` and `{{ \"{{\" }}{{ \"{%\" }}`.\n";
 
-        self::assertSame(['highlights/index.md' => $escaped, 'journey/index.md' => $escaped], $this->assembledPages("# Highlights\n\nA code span `{{ x }}`, `{% if y %}` and `{{{%`.\n"));
+        self::assertSame(array_fill_keys(self::ESCAPED, $escaped), $this->assembledPages("# Highlights\n\nA code span `{{ x }}`, `{% if y %}` and `{{{%`.\n"));
     }
 
     public function testTheAssembledPageIsTheHighlightsUnchangedWhenTheyHoldNoLiquidOpening(): void
     {
         $highlights = "# Highlights\n\nBraces `{ x }`, closings `}}` and `%}`, a percent `%{`.";
 
-        self::assertSame(['highlights/index.md' => $highlights, 'journey/index.md' => $highlights], $this->assembledPages($highlights));
+        self::assertSame(array_fill_keys(self::ESCAPED, $highlights), $this->assembledPages($highlights));
     }
 
     public function testTheAssembledPageRunsBinPagesOnTheRecordedAnswersBeforeItEscapesThePages(): void
@@ -141,16 +142,18 @@ final class HighlightsWorkflowTest extends TestCase
     {
         $workspace = sys_get_temp_dir().'/intakt highlights '.bin2hex(random_bytes(6));
         $filesystem = new Filesystem();
-        $filesystem->dumpFile($workspace.'/page/highlights/index.md', $highlights);
-        $filesystem->dumpFile($workspace.'/page/journey/index.md', $highlights);
+
+        foreach (self::ESCAPED as $page) {
+            $filesystem->dumpFile($workspace.'/page/'.$page, $highlights);
+        }
 
         try {
             $write = substr($this->pageCommand(), strlen(self::PAGES.' && '));
-            $process = new Process(['sh', '-c', $prelude.str_replace([' /page/highlights/index.md', ' /page/journey/index.md'], [' '.escapeshellarg($workspace.'/page/highlights/index.md'), ' '.escapeshellarg($workspace.'/page/journey/index.md')], $write)], $workspace);
+            $process = new Process(['sh', '-c', $prelude.str_replace(' /page/', ' '.escapeshellarg($workspace.'/page').'/', $write)], $workspace);
             $process->run();
 
             $pages = [];
-            foreach (['highlights/index.md', 'journey/index.md'] as $page) {
+            foreach (self::ESCAPED as $page) {
                 $pages[$page] = is_file($workspace.'/page/'.$page) ? (string) file_get_contents($workspace.'/page/'.$page) : '';
             }
 
