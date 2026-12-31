@@ -37,8 +37,6 @@ final class BuildScriptTest extends TestCase
     private const int WATCHDOG_DEADLINE = 5;
     // The script's own bound on git bundle create, repeated here because the script is shell and holds it as a literal.
     private const int BUNDLE_TIME_LIMIT = 30;
-
-    private const int SHORT_BUNDLE_TIME_LIMIT = 1;
     // The script's fixed system folders, repeated here because the script is shell and holds them as a literal.
     private const string SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
@@ -57,8 +55,6 @@ final class BuildScriptTest extends TestCase
     private string|false $inheritedTimeout = false;
     // Seconds the script may run, so a git waiting on a pipe fails its test instead of holding the suite.
     private int $timeout = 20;
-    // The branch ref test keeps the shipped limit because it checks both the timeout arguments and the logged duration.
-    private int $bundleTimeLimit = self::BUNDLE_TIME_LIMIT;
     private ?string $startFolder = null;
     private ?string $pathHead = null;
     // Set by a test that names the work area through a link in TMPDIR and HOME, because the script must then know the work area by its real path; null names it by its own path.
@@ -1691,17 +1687,7 @@ final class BuildScriptTest extends TestCase
 
     public function testABranchRefTheCliTurnsIntoAPipeEndsTheJobWithinTheBundleLimitWithNoBundleAndTheLoggedReason(): void
     {
-        // Record the arguments because the log alone cannot prove which limit the script passed to timeout.
-        $timeout = escapeshellarg((string) new ExecutableFinder()->find('timeout'));
-        $seconds = self::SHORT_BUNDLE_TIME_LIMIT;
-        $this->givenTheTimeout(<<<SH
-            if [ "\$5" = bundle ] && [ "\$6" = create ]; then
-                echo "\$1 \$2 \$3" >> "\$RECORD/bundle-timeout"
-                shift 3
-                set -- -k 5 {$seconds} "\$@"
-            fi
-            exec {$timeout} "\$@"
-            SH);
+        $this->givenAShortTimeoutForGitBundle();
         // Git reads the branch's ref to bundle it, so a pipe nobody writes into would hold the bundle until the job is timed out.
         $this->givenTheCli(<<<'SH'
             echo 'built' > built.txt
@@ -1717,12 +1703,12 @@ final class BuildScriptTest extends TestCase
             $this->releaseThePipe($this->work.'/clone/.git/refs/heads/task');
         }
 
-        self::assertSame('-k 5 '.self::BUNDLE_TIME_LIMIT."\n", file_get_contents($this->history->folder.'/bundle-timeout'));
         $this->thenTheBundleWasCut($run);
     }
 
     public function testAPackedRefsFileTheCliTurnsIntoAPipeEndsTheJobWithinTheBundleLimitWithNoBundleAndTheLoggedReason(): void
     {
+        $this->givenAShortTimeoutForGitBundle();
         // The branch is packed first, so git has to read packed-refs to find it.
         $this->givenTheCli(<<<'SH'
             echo 'built' > built.txt
@@ -1732,7 +1718,6 @@ final class BuildScriptTest extends TestCase
             rm -f .git/packed-refs
             mkfifo .git/packed-refs
             SH);
-        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -1745,6 +1730,7 @@ final class BuildScriptTest extends TestCase
 
     public function testAShallowFileTheCliTurnsIntoAPipeEndsTheJobWithinTheBundleLimitWithNoBundleAndTheLoggedReason(): void
     {
+        $this->givenAShortTimeoutForGitBundle();
         $this->givenTheCli(<<<'SH'
             echo 'built' > built.txt
             git add built.txt
@@ -1752,7 +1738,6 @@ final class BuildScriptTest extends TestCase
             rm -f .git/shallow
             mkfifo .git/shallow
             SH);
-        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -2254,8 +2239,7 @@ final class BuildScriptTest extends TestCase
     public function testATimeoutThatReportsTheStatusOfTheGitItEndedStillLogsTheCut(): void
     {
         // The cut must be logged for this timeout too, because it ends with 143, the status of a git ended by TERM, and not with its own 124.
-        $timeout = (string) new ExecutableFinder()->find('timeout');
-        $this->givenTheTimeout("exec '{$timeout}' --preserve-status \"\$@\"");
+        $this->givenAShortTimeoutForGitBundle('--preserve-status');
         $this->givenTheCli(<<<'SH'
             echo 'built' > built.txt
             git add built.txt
@@ -2263,7 +2247,6 @@ final class BuildScriptTest extends TestCase
             rm -f .git/shallow
             mkfifo .git/shallow
             SH);
-        $this->bundleTimeLimit = self::SHORT_BUNDLE_TIME_LIMIT;
 
         try {
             $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
@@ -3341,13 +3324,28 @@ final class BuildScriptTest extends TestCase
         return is_string($state) && '' !== $state && 'Z' !== substr($state, (int) strrpos($state, ')') + 2, 1);
     }
 
+    // Only the blocked Git gets one second because the preflight and the filters share the script's limit.
+    private function givenAShortTimeoutForGitBundle(string $option = ''): void
+    {
+        $timeout = escapeshellarg((string) new ExecutableFinder()->find('timeout'));
+        $this->givenTheTimeout(<<<SH
+            if [ "\${4##*/}" = git ] && [ "\$5" = bundle ] && [ "\$6" = create ]; then
+                echo "\$1 \$2 \$3" >> "\$RECORD/bundle-timeout"
+                shift 3
+                set -- {$option} -k 5 1 "\$@"
+            fi
+            exec {$timeout} "\$@"
+            SH);
+    }
+
     private function thenTheBundleWasCut(Process $run): void
     {
         self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame('-k 5 '.self::BUNDLE_TIME_LIMIT."\n", file_get_contents($this->history->folder.'/bundle-timeout'));
         self::assertFileDoesNotExist($this->output.'/handback.bundle');
         self::assertFileDoesNotExist($this->output.'/handback.bundle.lock');
         self::assertStringContainsString(
-            sprintf("no bundle is handed back: git bundle create was cut after %d seconds\n", $this->bundleTimeLimit),
+            sprintf("no bundle is handed back: git bundle create was cut after %d seconds\n", self::BUNDLE_TIME_LIMIT),
             $this->outputFile('build.log'),
         );
     }
@@ -3411,9 +3409,9 @@ final class BuildScriptTest extends TestCase
         $pause = "\n            sleep 10\n        done\n";
         self::assertSame(1, substr_count($script, $pause), 'the script no longer pauses its progress reporter in the form the test replaces');
         $limit = "\nbundle_time_limit=".self::BUNDLE_TIME_LIMIT."\n";
-        self::assertSame(1, substr_count($script, $limit), 'the script no longer sets its bundle time limit in the form the test replaces');
+        self::assertSame(1, substr_count($script, $limit), 'the script no longer sets the expected bundle time limit');
 
-        return str_replace([$line, $pause, $limit], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep {$this->reportInterval}\n        done\n", "\nbundle_time_limit={$this->bundleTimeLimit}\n"], $script);
+        return str_replace([$line, $pause], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep {$this->reportInterval}\n        done\n"], $script);
     }
 
     /**
