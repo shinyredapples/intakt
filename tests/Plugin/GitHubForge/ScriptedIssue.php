@@ -166,31 +166,11 @@ final class ScriptedIssue
         return new IssueReopenings(new PartIssueCalls($calls, $tokens, new NextLinks()), new GitHubMoments());
     }
 
-    /**
-     * @return array{GitHubCalls, CheckedInstallationTokens}
-     */
-    private function calls(): array
-    {
-        $clock = new MockClock('2026-11-25 10:00:00 UTC');
-        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
-        $jwt = new AppJwt(self::APP_ID, AppKey::generate()->private, $clock);
-        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
-        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
-        $readings = FreshReadings::at($clock);
-        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
-
-        return [new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens)];
-    }
-
-    private function repositories(): WatchedRepositories
-    {
-        return new WatchedRepositories([self::PROJECT => ['github' => 'acme/widget']]);
-    }
-
+    // Public, because an install's own adapters ask one client for everything and a test hands on what is about this issue.
     /**
      * @param array<mixed> $options
      */
-    private function answer(string $method, string $url, array $options): ResponseInterface
+    public function answer(string $method, string $url, array $options): ResponseInterface
     {
         $this->requests[] = $method.' '.$url;
         if (null !== $this->refusal) {
@@ -224,6 +204,27 @@ final class ScriptedIssue
         }
 
         return new MockResponse(json_encode($stored, JSON_THROW_ON_ERROR), ['http_code' => 201]);
+    }
+
+    /**
+     * @return array{GitHubCalls, CheckedInstallationTokens}
+     */
+    private function calls(): array
+    {
+        $clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
+        $jwt = new AppJwt(self::APP_ID, AppKey::generate()->private, $clock);
+        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
+        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
+        $readings = FreshReadings::at($clock);
+        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
+
+        return [new GitHubCalls(new MockHttpClient($this->answer(...), 'https://api.github.com'), $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens)];
+    }
+
+    private function repositories(): WatchedRepositories
+    {
+        return new WatchedRepositories([self::PROJECT => ['github' => 'acme/widget']]);
     }
 
     /**

@@ -28,6 +28,10 @@ services:
     intakt.test.task_parts:
         alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskParts
         public: true
+    # Public, so the final ask test tells an open task from a closed one through GitHub's listing, because the test environment binds the issue reads to a recording.
+    intakt.test.issue_reads:
+        alias: Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueReads
+        public: true
     # Public, so the marking test reaches the blocker marks as the container wires them, because the container keeps them private.
     intakt.test.blocker_marks:
         alias: Intakt\Plugin\Forge\Contract\BlockerMarks

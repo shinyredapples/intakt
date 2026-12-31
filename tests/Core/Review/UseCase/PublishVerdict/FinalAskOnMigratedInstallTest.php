@@ -41,6 +41,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\PushesBeforeTheOwner;
 use Intakt\Core\Review\UseCase\PublishVerdict\AskAboutVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
@@ -81,9 +82,12 @@ use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
+use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushApprovalCommand;
+use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushGate;
 use Intakt\Plugin\Language\Contract\Language;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
 use Intakt\Tests\Application\MigratedDatabase;
+use Intakt\Tests\Core\Build\RecordedIssues;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot\BuildOnASlot;
@@ -95,6 +99,7 @@ use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\StandingQueryBus;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedOwnerDecisions;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
+use Intakt\Tests\Plugin\GitHubForge\ScriptedIssue;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\PinnableClock;
@@ -103,10 +108,13 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\NullLogger;
 use RuntimeException;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -114,6 +122,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Contracts\HttpClient\ResponseInterface;
 
 // On the tables the migrations build, with the container's watcher, publisher and GitHub adapters over recorded answers and the protected paths read from a real mirror, because tests of the single parts cannot prove that they meet on an install.
 #[Group('persistence')]
@@ -125,6 +134,9 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(DecisionHeadsOfMirrors::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(OwnerPlaces::class)]
+#[CoversClass(PushesBeforeTheOwner::class)]
+#[CoversClass(PushApprovalCommand::class)]
+#[CoversClass(PushGate::class)]
 #[CoversClass(PublishVerdictHandler::class)]
 #[CoversClass(RecoverVerdictPublication::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
@@ -159,6 +171,8 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private PinnableClock $clock;
 
     private RecordedHandedOverPull $pull;
+
+    private ?ScriptedIssue $heldTask = null;
 
     private string $head = '';
 
@@ -221,6 +235,50 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([0, ['status:in-review'], [self::QUEUED], true, ['owner_wait_queued']], $queued);
         self::assertSame([1, ['status:waiting-on-you'], [self::QUEUED, self::WAITS]], [$this->shown()[0], $this->pull->conversation->labels, $this->statuses()]);
         self::assertSame(['owner_wait_queued', 'owner_place_taken'], $this->placeLines());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): string, string}>
+     */
+    public static function endsOfAHeldPush(): iterable
+    {
+        yield 'the owner approves the push' => [static fn (self $test): string => $test->ownerAnswersTheHeldPush('approve'), 'push: approved by the owner for %s'];
+        yield 'the owner sends it back' => [static fn (self $test): string => $test->ownerAnswersTheHeldPush('changes'), 'push: held, the owner sent %s back on issue #7'];
+        yield 'its task is closed and nobody looks at the push again' => [static function (self $test): string {
+            $test->taskOfTheHeldPush()->state = 'closed';
+
+            return '';
+        }, ''];
+    }
+
+    // Through the command that asks about a push and the watcher that asks about a head, because only both on one ledger prove that they share the places.
+    /**
+     * @param Closure(self): string $end
+     */
+    #[DataProvider('endsOfAHeldPush')]
+    public function testAHeldPushInTheLastPlaceQueuesAReadyHeadUntilItsWaitEnds(Closure $end, string $said): void
+    {
+        array_map($this->waitsInAnotherProject(...), [1, 2]);
+        $slots = self::getContainer()->get(BuildSlots::class);
+        $slots->open(1);
+        $this->openPullOf('bin/check');
+        $this->pull->mainInHead = str_repeat('9', 40);
+        $held = $this->holdAPush();
+        $asked = $this->lookAtTheHeldPush();
+        $this->reviewed(self::neutral());
+        $this->passAt('+0 minutes');
+        $this->passAt('+10 minutes');
+        $queued = [$this->shown()[0], $this->pull->conversation->labels, $this->statuses(), $slots->isFree(1), $this->placeAndPushLines()];
+
+        $answer = $end($this);
+        $this->passAt('+20 minutes');
+        $this->passAt('+7 days');
+
+        self::assertSame(['push: held, the owner was asked on issue #7 to approve '.$held, sprintf($said, $held)], [$asked, $answer]);
+        self::assertSame([0, ['status:in-review'], [self::QUEUED], true, ['push_approval_asked', 'owner_wait_queued']], $queued);
+        self::assertSame([1, ['status:waiting-on-you'], [self::QUEUED, self::WAITS]], [$this->shown()[0], $this->pull->conversation->labels, $this->statuses()]);
+        self::assertSame(['push_approval_asked', 'owner_wait_queued', 'push_approval_ended', 'owner_place_taken'], $this->placeAndPushLines());
+        self::assertCount(1, $this->taskOfTheHeldPush()->posted());
     }
 
     public function testAnEarlyQuestionGoesOutAtTheCapAndTakesNoPlace(): void
@@ -1579,6 +1637,46 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(...OwnerWaitLines::KINDS), false));
     }
 
+    // Committed and never pushed, because a held change stays local.
+    private function holdAPush(): string
+    {
+        $this->heldTask = new ScriptedIssue();
+        $this->scenario->work->checkoutNewBranch('intakt/ci');
+        $held = $this->scenario->work->commitFile('.github/workflows/deploy.yml', (string) file_get_contents(dirname(__DIR__, 4).'/Plugin/GitHubForge/Fixtures/workflows/risky.yml'));
+        $this->scenario->work->checkout('main');
+
+        return $held;
+    }
+
+    private function ownerAnswersTheHeldPush(string $command): string
+    {
+        $this->taskOfTheHeldPush()->byPerson($command.' '.$this->scenario->work->objectAt('intakt/ci'), RecordedOwnerDecisions::OWNER);
+
+        return $this->lookAtTheHeldPush();
+    }
+
+    // The last line, because the ones before it name each finding of the scan.
+    private function lookAtTheHeldPush(): string
+    {
+        $tester = new CommandTester(new Application(self::$kernel ?? self::fail('The kernel is booted before the push is looked at.'))->find('intakt:forge:push-approval'));
+        $tester->execute(['repository' => $this->scenario->work->path.'/.git', 'head' => 'intakt/ci', '--project' => 'alpha', '--issue' => ScriptedIssue::NUMBER]);
+
+        return array_last(explode("\n", trim($tester->getDisplay()))) ?? '';
+    }
+
+    private function taskOfTheHeldPush(): ScriptedIssue
+    {
+        return $this->heldTask ?? self::fail('No push is held.');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function placeAndPushLines(): array
+    {
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::PushApprovalAsked, LedgerEventKind::PushApprovalEnded, ...OwnerWaitLines::KINDS), false));
+    }
+
     private function listedInAnotherProject(int $number): OpenChange
     {
         return new OpenChange(new ChangeId('https://github.com/acme/gadget/pull/'.$number), new CommitId(str_repeat((string) $number, 40)), new DateTimeImmutable('2026-11-25T09:00:00+00:00'));
@@ -1956,9 +2054,10 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function answerFromRecordings(): void
     {
         $container = self::getContainer();
-        $github = new MockHttpClient(fn (string $method, string $url, array $options) => $this->pull->answer($method, $url, $options), 'https://api.github.com');
+        $github = new MockHttpClient(fn (string $method, string $url, array $options) => $this->answerAboutTheHeldTask($method, $url, $options) ?? $this->pull->answer($method, $url, $options), 'https://api.github.com');
         $container->set('http_client', $github);
         $container->set('github.client', $github);
+        $container->set(RecordedIssues::class, $container->get('intakt.test.issue_reads'));
         $container->set(PushedHeadSizing::class, new WithinTheSizeLimit());
         $container->set(ProtectedHeadsOfMirrors::class, new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/check']]));
         $changed = new ChangedPaths(new HardenedGit());
@@ -1966,5 +2065,22 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $reads = $container->get(GitHubWatchReads::class);
         $container->set(FindChangedPullRequests::class, new FindChangedPullRequests($reads, $container->get(SeenListings::class), new NullLogger()));
         $container->set(FinalAskReadiness::class, new FinalAskReadiness($container->get(LaterRounds::class), $reads, $container->get(GitHubPullRequestBranches::class), new NullLogger()));
+    }
+
+    // The listing holds the issue while it is open, because GitHub lists open issues alone and Intakt tells a closed task by its absence.
+    /**
+     * @param array<mixed> $options
+     */
+    private function answerAboutTheHeldTask(string $method, string $url, array $options): ?ResponseInterface
+    {
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $open = ['number' => ScriptedIssue::NUMBER, 'title' => 'Deploy from CI', 'body' => '', 'labels' => [], 'user' => ['login' => RecordedOwnerDecisions::OWNER], 'updated_at' => '2026-11-25T09:00:00Z'];
+
+        return match (true) {
+            !$this->heldTask instanceof ScriptedIssue => null,
+            '/repos/acme/widget/issues' === $path => new MockResponse(json_encode('open' === $this->heldTask->state ? [$open] : [], JSON_THROW_ON_ERROR)),
+            '/graphql' === $path, str_starts_with($path, '/repos/acme/widget/issues/'.ScriptedIssue::NUMBER.'/') => $this->heldTask->answer($method, $url, $options),
+            default => null,
+        };
     }
 }

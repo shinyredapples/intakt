@@ -8,6 +8,7 @@ use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\HeldPushNotRecorded;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Domain\OwnerWaitCapMustBePositive;
 use Intakt\Core\Review\Domain\OwnerWaitLines;
@@ -53,7 +54,8 @@ final readonly class OwnerPlaces
 
         $priority = $this->priorityOf($head) ?? $before->priority ?? TaskPriority::Normal;
         $others = $this->prioritiesBesides($head, $lines);
-        $lock = $this->locks->createLock(self::LOCK);
+        $this->freeThePlacesOfEndedTasks($head);
+        $lock =$this->locks->createLock(self::LOCK);
         if (!$lock->acquire()) {
             throw OwnerPlaceNotDecided::whileAnotherHeadIsDecided();
         }
@@ -112,6 +114,18 @@ final readonly class OwnerPlaces
         $priorities = array_map(fn (StandingOwnerWait $queued): ?TaskPriority => $this->priorityOf($queued->head), $asking);
 
         return array_filter($priorities, static fn (?TaskPriority $priority): bool => $priority instanceof TaskPriority);
+    }
+
+    /**
+     * @throws OwnerPlaceNotDecided
+     */
+    private function freeThePlacesOfEndedTasks(ListedHead $head): void
+    {
+        try {
+            $this->pushes->endThoseOfEndedTasks();
+        } catch (HeldPushNotRecorded $refused) {
+            throw OwnerPlaceNotDecided::notRecorded($head->head, $refused->getMessage());
+        }
     }
 
     // Behind the heads that go first and not only behind a full cap, because a newer head that looks first would otherwise take the place an older one is about to take.

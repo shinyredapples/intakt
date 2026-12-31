@@ -22,6 +22,10 @@ use Override;
 // A task only behind the pull requests a test names by number, because most heads of these tests need no priority.
 final class PrioritizedTasks implements IssueOfChange, WorkSource
 {
+    // With the project before the number, because two projects have tasks of the same number.
+    /** @var list<string> */
+    public array $ended = [];
+
     /**
      * @param array<int, TaskPriority> $priorities
      */
@@ -41,6 +45,12 @@ final class PrioritizedTasks implements IssueOfChange, WorkSource
     public function priorityOf(string $project, int $number): ?TaskPriority
     {
         return $this->priorities[$number] ?? null;
+    }
+
+    #[Override]
+    public function hasEnded(string $project, int $number): bool
+    {
+        return in_array($project.' '.$number, $this->ended, true);
     }
 
     #[Override]

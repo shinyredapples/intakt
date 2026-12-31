@@ -9,17 +9,24 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\HeldPush;
 use Intakt\Core\Review\Contract\HeldPushWaits;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaceNotDecided;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\PushesBeforeTheOwner;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\PrioritizedTasks;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Uid\Uuid;
 
 // Two held pushes of two projects beside the case's own, because the cap of three then says whether that one counts.
@@ -29,6 +36,8 @@ use Symfony\Component\Uid\Uuid;
 final class HeldPushPlacesOnSqliteTest extends KernelTestCase
 {
     private RoundFixture $fixture;
+
+    private PrioritizedTasks $tasks;
 
     private HeldPushWaits $waits;
 
@@ -51,6 +60,14 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
             $test->waits->begin(self::push('alpha', 7, 'c'));
             $test->park('beta', 7);
         }, true];
+        yield 'of a task that ended' => [static function (self $test): void {
+            $test->waits->begin(self::push('alpha', 7, 'c'));
+            $test->tasks->ended = ['alpha 7'];
+        }, false];
+        yield 'while a task of the same number ended in another project' => [static function (self $test): void {
+            $test->waits->begin(self::push('alpha', 7, 'c'));
+            $test->tasks->ended = ['beta 7'];
+        }, true];
     }
 
     /**
@@ -63,25 +80,59 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
         $this->waits->begin(self::push('beta', 1, 'b'));
         $given($this);
 
-        self::assertSame($counts, !$this->fixture->ownerPlaces()->take(self::ready()));
+        self::assertSame($counts, !$this->places()->take(self::ready()));
     }
 
     public function testTheQueuedMergeRequestTakesThePlaceAHeldPushGivesBack(): void
     {
-        foreach (['a', 'b', 'c'] as $issue => $commit) {
-            $this->waits->begin(self::push('alpha', $issue + 1, $commit));
-        }
+        $this->fillThePlaces();
 
-        $queued = $this->fixture->ownerPlaces()->take(self::ready());
+        $queued = $this->places()->take(self::ready());
         $this->waits->end(self::push('alpha', 3, 'c'));
 
-        self::assertSame([false, true], [$queued, $this->fixture->ownerPlaces()->take(self::ready())]);
+        self::assertSame([false, true], [$queued, $this->places()->take(self::ready())]);
+    }
+
+    // On the ledger, because the place must stay free when the next look cannot read the task any more.
+    public function testThePushOfATaskThatEndedIsRecordedAsWaitingNoLonger(): void
+    {
+        $this->fillThePlaces();
+        $this->tasks->ended = ['alpha 3'];
+        $this->places()->take(self::ready());
+        $this->tasks->ended = [];
+
+        self::assertEquals([self::push('alpha', 1, 'a'), self::push('alpha', 2, 'b')], $this->waits->standing());
+    }
+
+    public function testAnEndTheLedgerRefusesLeavesThePlaceTakenAndTheHeadIsTriedAgain(): void
+    {
+        $this->fillThePlaces();
+        $this->tasks->ended = ['alpha 3'];
+        $ledger = new KindRefusingLedger($this->fixture->ledger());
+        $ledger->refused = LedgerEventKind::PushApprovalEnded;
+
+        $this->expectExceptionObject(OwnerPlaceNotDecided::notRecorded(self::ready()->head, 'The wait for the push approval of '.str_repeat('c', 40).' could not be recorded: the ledger is down'));
+
+        $this->places($ledger)->take(self::ready());
     }
 
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
+        $this->tasks = new PrioritizedTasks();
         $this->waits = new HeldPushWaits($this->fixture->ledger());
+    }
+
+    private function places(?Ledger $ledger = null): OwnerPlaces
+    {
+        return new OwnerPlaces($this->fixture->ledger(), new LockFactory(new InMemoryStore()), $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, 3);
+    }
+
+    private function fillThePlaces(): void
+    {
+        foreach (['a', 'b', 'c'] as $issue => $commit) {
+            $this->waits->begin(self::push('alpha', $issue + 1, $commit));
+        }
     }
 
     private static function push(string $project, int $issue, string $commit): HeldPush

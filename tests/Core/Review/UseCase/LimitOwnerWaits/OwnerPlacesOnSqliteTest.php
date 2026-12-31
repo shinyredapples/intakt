@@ -12,6 +12,8 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\HeldPush;
+use Intakt\Core\Review\Contract\HeldPushWaits;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Domain\OwnerWaitCapMustBePositive;
 use Intakt\Core\Review\Domain\OwnerWaitLines;
@@ -267,20 +269,22 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
     public function testTwoWorkersNeverTakeTheSameLastPlace(): void
     {
         array_map($this->ready(...), [4, 5]);
-        $during = 'not tried';
-        $first = $this->places(new BeforeFirstAppendOf($this->fixture->ledger(), LedgerEventKind::OwnerPlaceTaken, function () use (&$during): void {
-            try {
-                $during = $this->places()->take($this->head(5)) ? 'taken' : 'queued';
-            } catch (OwnerPlaceNotDecided $busy) {
-                $during = $busy->getMessage();
-            }
-        }));
 
-        $taken = $first->take($this->head(4));
-        $after = $this->places()->take($this->head(5));
-
-        self::assertSame([true, 'Another head is taking a place in the owner\'s queue.', false], [$taken, $during, $after]);
+        self::assertSame([true, 'Another head is taking a place in the owner\'s queue.', false], $this->competeForOnePlace());
         self::assertSame(['owner_place_taken 4', 'owner_wait_queued 5'], $this->lines());
+    }
+
+    public function testTwoWorkersNeverTakeTheSamePlaceAHeldPushGaveBack(): void
+    {
+        array_map($this->ready(...), [4, 5]);
+        $waits = new HeldPushWaits($this->fixture->ledger());
+        $push = new HeldPush('alpha', 7, str_repeat('c', 40));
+        $waits->begin($push);
+        $full = [$this->places()->take($this->head(4)), $this->places()->take($this->head(5))];
+        $waits->end($push);
+
+        self::assertSame([[false, false], [true, 'Another head is taking a place in the owner\'s queue.', false]], [$full, $this->competeForOnePlace()]);
+        self::assertSame(['owner_wait_queued 4', 'owner_wait_queued 5', 'owner_place_taken 4'], $this->lines());
     }
 
     // The request's line forced between the two reads of the count, because the publisher appends it without the lock of the places.
@@ -301,6 +305,24 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
         $this->locks = new LockFactory(new InMemoryStore());
         $this->tasks = new PrioritizedTasks();
+    }
+
+    // What the first worker got, what the second got in the middle of it, and what the second got afterwards.
+    /**
+     * @return array{bool, string, bool}
+     */
+    private function competeForOnePlace(): array
+    {
+        $during = 'not tried';
+        $first = $this->places(new BeforeFirstAppendOf($this->fixture->ledger(), LedgerEventKind::OwnerPlaceTaken, function () use (&$during): void {
+            try {
+                $during = $this->places()->take($this->head(5)) ? 'taken' : 'queued';
+            } catch (OwnerPlaceNotDecided $busy) {
+                $during = $busy->getMessage();
+            }
+        }));
+
+        return [$first->take($this->head(4)), $during, $this->places()->take($this->head(5))];
     }
 
     private function places(?Ledger $ledger = null): OwnerPlaces

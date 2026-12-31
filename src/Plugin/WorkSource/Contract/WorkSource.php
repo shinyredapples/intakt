@@ -31,6 +31,9 @@ interface WorkSource
     // As an account with write access set it, because a triage account can set labels too. Null for a task the listing does not hold and for a listing that came back short.
     public function priorityOf(string $project, int $number): ?TaskPriority;
 
+    // Closed or failed for good, so nobody works on it again. False when the listing came back short, because nothing then says that it ended.
+    public function hasEnded(string $project, int $number): bool;
+
     // Holds the tasks that wait on this one with the reason, because building on a missing base wastes the build.
     public function failedForGood(string $project, int $number, string $reason): void;
 

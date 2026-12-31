@@ -911,6 +911,25 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame([TaskPriority::Normal, TaskPriority::Urgent, null], [$source->priorityOf('alpha', 7), $source->priorityOf('alpha', 8), $source->priorityOf('alpha', 9)]);
     }
 
+    // The one without the label is open, because taking a label off settles nothing about a task's change.
+    public function testATaskHasEndedOnceItIsClosedOrFailedForGood(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8), Issues::task(9, [])]);
+        $source = $this->source();
+        $source->nextWork('alpha', WorkerState::Free);
+        $source->failedForGood('alpha', 8, 'the build broke');
+
+        self::assertSame([7 => false, 8 => true, 9 => false, 10 => true], array_map(static fn (int $number): bool => $source->hasEnded('alpha', $number), [7 => 7, 8 => 8, 9 => 9, 10 => 10]));
+    }
+
+    public function testNoTaskHasEndedWhileTheListingComesBackShort(): void
+    {
+        $this->reads->lists([Issues::task(7)]);
+        $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
+
+        self::assertFalse($this->source()->hasEnded('alpha', 10));
+    }
+
     public function testAnUrgentReworkThatCannotBeRankedPicksNothing(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent']), Issues::pullRequest(12, 'Closes #8')]);
