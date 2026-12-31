@@ -44,6 +44,7 @@ final readonly class SlowCheckDetails
         $pass = match ($report->gatesPass) {
             GatesTestPass::Ran => 'The gates test pass ran.',
             GatesTestPass::Skipped => 'The gates test pass was skipped.',
+            GatesTestPass::InAnotherJob => 'The gates test pass runs in the `gate-tests` job.',
             GatesTestPass::Unknown => 'The log does not say whether the gates test pass ran.',
         };
 

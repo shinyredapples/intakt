@@ -53,8 +53,8 @@ jobs:
           echo "main=true" >> "$GITHUB_OUTPUT"
   # A push to main whose commit already passed ci as the head of a pull request into main from this repository, in a run
   # that tested exactly the pushed commit's tree (.github/ci/pr-run-passed.sh), skips every other job. A pull request run
-  # tests GitHub's merge of the head into main; its check job records that tree, and only that tree counts, usually the
-  # head's own after a fast-forward land. This job then only saves the Composer and CI image caches that pull requests
+  # tests GitHub's merge of the head into main; its tested-tree job records that tree, and only that tree counts, usually
+  # the head's own after a fast-forward land. This job then only saves the Composer and CI image caches that pull requests
   # restore. Any other push (a direct push, a release commit) runs all, and a failure of this job before it decides skips
   # no job that needs it. What a pull-request filter skips is then left to the nightly full run on main.
   main:

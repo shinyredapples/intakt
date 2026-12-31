@@ -23,7 +23,7 @@ Both kinds read the findings in the form the check prints them: the file, the li
 
 ## What failed in a red pull request check
 
-Automation cannot read the `check` job's log, so a failed pull request `check` gets the artifact `check-result-<head commit>` (30 days) and a summary table: run, attempt, the head commit and its tree (not GitHub's test merge), up to 5 gates and 20 test ids, `truncated` and `unparsed`, never other text ([details](../architecture/quality-gates.md#the-check-result-for-ci)).
+Automation cannot read the logs of the gate jobs (`check`, `static` and `gate-tests`), so a pull request on which any of them failed gets the artifact `check-result-<head commit>` (30 days) and a summary table: run, attempt, the head commit and its tree (not GitHub's test merge), up to 5 gates and 20 test ids, `truncated` and `unparsed`, never other text ([details](../architecture/quality-gates.md#the-check-result-for-ci)).
 
 Main's copy of the workflow runs, so a pull request cannot change it; zizmor's warning about its trigger is off because it runs no pull request code, holds no secrets and only reads.
 

@@ -9,5 +9,6 @@ enum GatesTestPass: string
 {
     case Ran = 'ran';
     case Skipped = 'skipped';
+    case InAnotherJob = 'in_another_job';
     case Unknown = 'unknown';
 }

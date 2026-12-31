@@ -162,6 +162,16 @@ final readonly class GitHubCiJobs
         return $this->positive($entry, 'id');
     }
 
+    /**
+     * @param array<mixed> $job
+     *
+     * @throws ForgeReadFailed
+     */
+    public function nameOf(array $job): string
+    {
+        return $this->text($job, 'name');
+    }
+
     // Named by the workflow's ID, as the head's CI state names it, because two workflows may share a display name.
     /**
      * @param array<mixed> $run
@@ -208,7 +218,7 @@ final readonly class GitHubCiJobs
     public function checkJobOf(RepositoryAddress $repository, MainCiRun $run): ?array
     {
         $jobs = $this->ofAttempt($this->listed($repository->path().'/actions/runs/'.$run->id.'/attempts/'.$run->attempt.'/jobs', ['per_page' => GitHubWatchReads::PAGE_SIZE], 'jobs'), $run->id, $run->attempt);
-        $checks = array_values(array_filter($jobs, fn (array $job): bool => self::CHECK_JOB === $this->text($job, 'name')));
+        $checks = array_values(array_filter($jobs, fn (array $job): bool => self::CHECK_JOB === $this->nameOf($job)));
 
         return count($checks) > 1 ? throw new ForgeReadFailed(sprintf('GitHub listed more than one "%s" job for attempt %d of run %d.', self::CHECK_JOB, $run->attempt, $run->id)) : $checks[0] ?? null;
     }

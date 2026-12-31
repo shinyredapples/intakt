@@ -11,6 +11,8 @@ final readonly class GitHubGateSteps
 {
     // The step of .github/workflows/ci.yml that runs `bin/check`, because a summary printed by any other step or job is no gate's verdict.
     public const string NAME = 'Run the gates';
+    // The jobs of that workflow whose work is the gate step. An earlier run has only the first of them.
+    public const array JOBS = [GitHubCiJobs::CHECK_JOB, 'static', 'gate-tests'];
 
     public function __construct(
         private GitHubCiJobs $ci,
@@ -72,7 +74,7 @@ final readonly class GitHubGateSteps
         return is_string($conclusion) && '' !== $conclusion ? $conclusion : throw new ForgeReadFailed(sprintf('GitHub listed the completed entry %d without its conclusion.', $this->ci->idOf($entry)));
     }
 
-    // An unfinished job may not have reached its gate step yet, and GitHub lists no steps for one cancelled before it started, so what either would have shown is unknown.
+    // An unfinished job may not have reached its gate step yet, GitHub lists no steps for one cancelled before it started, and a gate job that failed while it was set up lists only that step, so what each would have shown is unknown.
     /**
      * @param array<mixed> $job
      *
@@ -81,8 +83,13 @@ final readonly class GitHubGateSteps
     private function mayHideAGateStep(array $job): bool
     {
         $conclusion = $this->conclusionOf($job);
+        if (in_array($conclusion, [null, 'skipped'], true)) {
+            return null === $conclusion;
+        }
 
-        return null === $conclusion || ([] === $this->stepsOf($job) && 'skipped' !== $conclusion);
+        $steps = array_column($this->stepsOf($job), 'name');
+
+        return [] === $steps || (in_array($this->ci->nameOf($job), self::JOBS, true) && !in_array(self::NAME, $steps, true));
     }
 
     /**

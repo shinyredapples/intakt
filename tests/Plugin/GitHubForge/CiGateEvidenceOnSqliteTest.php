@@ -423,13 +423,28 @@ final class CiGateEvidenceOnSqliteTest extends KernelTestCase
     {
         $step = static fn (?string $conclusion): array => ['name' => 'Run the gates', 'number' => 12, 'status' => null === $conclusion ? 'in_progress' : 'completed', 'conclusion' => $conclusion, 'started_at' => self::GATE_STEP_START, 'completed_at' => null];
 
+        $setUp = ['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'failure'];
+
         yield 'failed' => [['conclusion' => 'failure', 'steps' => [$step('failure')]]];
         yield 'stopped before the gates' => [['conclusion' => 'failure', 'steps' => [$step('skipped')]]];
         yield 'cancelled during the gates' => [['conclusion' => 'cancelled', 'steps' => [$step('cancelled')]]];
+        yield 'failed while the first part was set up' => [['conclusion' => 'failure', 'steps' => [$setUp]]];
+        yield 'failed while another part was set up' => [['name' => 'static', 'conclusion' => 'failure', 'steps' => [$setUp]]];
+        yield 'cancelled while the last part was set up' => [['name' => 'gate-tests', 'conclusion' => 'cancelled', 'steps' => [$setUp]]];
         yield 'cancelled before it started' => [['conclusion' => 'cancelled', 'steps' => []]];
         yield 'waiting for a runner' => [['status' => 'queued', 'conclusion' => null, 'steps' => []]];
         yield 'running, with the gate step not listed yet' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'success']]]];
         yield 'running its gates' => [['status' => 'in_progress', 'conclusion' => null, 'steps' => [$step(null)]]];
+    }
+
+    public function testAFailedJobThatRunsNoGatesTakesNothingFromThePass(): void
+    {
+        $this->serveJobsOfRun(901, [
+            $this->job(9901, 901, 'success'),
+            [...$this->job(9902, 901, 'failure'), 'name' => 'journeys', 'steps' => [['name' => 'Set up job', 'number' => 1, 'status' => 'completed', 'conclusion' => 'failure']]],
+        ]);
+
+        self::assertEquals(self::gateStepStart(), $this->evidence()->gatePassStartedAt('widget', new ChangeId(self::PULL_4871), new CommitId(self::SHARED_HEAD)));
     }
 
     public function testPassesOnTwoEventsAnswerTheLaterStart(): void

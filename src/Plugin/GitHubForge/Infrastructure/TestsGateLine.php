@@ -18,6 +18,7 @@ final readonly class TestsGateLine
     private const string GATE = 'tests';
     private const string START = '{"gate":"'.self::GATE.'",';
     private const string SKIPPED = 'gates pass skipped, ';
+    private const string LEFT = 'gates pass left to a run with ';
     private const int DEPTH = 4;
     // As many as the gate lists, so a forged line cannot flood the issue.
     private const int MOST_FILES = 10;
@@ -114,6 +115,12 @@ final readonly class TestsGateLine
             return [] === $files ? GatesTestPass::Unknown : GatesTestPass::Ran;
         }
 
-        return is_string($fields['note']) && str_starts_with($fields['note'], self::SKIPPED) ? GatesTestPass::Skipped : GatesTestPass::Unknown;
+        $note = is_string($fields['note']) ? $fields['note'] : '';
+
+        return match (true) {
+            str_starts_with($note, self::SKIPPED) => GatesTestPass::Skipped,
+            str_starts_with($note, self::LEFT) => GatesTestPass::InAnotherJob,
+            default => GatesTestPass::Unknown,
+        };
     }
 }

@@ -368,7 +368,7 @@ The other is the lane's blocker detection (#5108, part 2 of #5094): at a queued 
 - **The runs it reads:** it takes the runs `runsOfChange()` keeps and drops every run whose `path` is not `.github/workflows/ci.yml` before any job is read, so a `Run the gates` step in another workflow is no pass and that run's jobs are never asked for.
 - **The passed step:** of every newest run of each `workflow_id` and `event` left, it reads the jobs of the listed attempt (`jobsOfListedAttempt()`, shared with the failure count) and looks for `Run the gates` steps, all with status `completed` and conclusion `success`; no log is read.
 
-  A gate step of any job that did not pass, an unfinished job, or one cancelled before it listed a step makes the run no pass. A later step's failure leaves the pass, and a newer run whose gate step was skipped or did not finish replaces an older pass.
+  A gate step of any job that did not pass, an unfinished job, one cancelled before it listed a step, or a gate job (`GitHubGateSteps::JOBS`: `check`, `static` and `gate-tests`) that ended without listing its gate step, as when its setup failed, makes the run no pass. An earlier run has only `check`, and a failed job that runs no gates takes nothing from the pass. A later step's failure leaves the pass, and a newer run whose gate step was skipped or did not finish replaces an older pass.
 - **Its failures:** a run without `path`, a job without its `steps` (every listed job of a read run is checked before a pass counts, whatever the order), a job of another run or attempt (a rerun begun between the two reads) are `ForgeReadFailed`; a pull request of another repository is `ChangeNotFound` with nothing read.
 
 **Trust boundary.** A summary is evidence only as far as the code that printed it can be trusted, because the code under test writes to the same log as the gate step. On main's own head (`push`, `schedule` and `workflow_dispatch` runs on the default branch) that code was reviewed and merged.
@@ -459,13 +459,13 @@ Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded ans
 
 ### The tests of a slow check
 
-`Plugin/Forge/Contract/CheckTestReports::reportOf(project, MainCiRun)` (#5431, part 3 of #5283) gives a `CheckTestReport`: the slowest test files (`SlowTestFile`, path and seconds) and `GatesTestPass` (`ran`, `skipped` or `unknown`). It is apart from `MainCheckDurations`, because it downloads a whole job log and is asked only of a slow check about to be reported.
+`Plugin/Forge/Contract/CheckTestReports::reportOf(project, MainCiRun)` (#5431, part 3 of #5283) gives a `CheckTestReport`: the slowest test files (`SlowTestFile`, path and seconds) and `GatesTestPass` (`ran`, `skipped`, `in_another_job` or `unknown`). It is apart from `MainCheckDurations`, because it downloads a whole job log and is asked only of a slow check about to be reported.
 
 - **The read:** `GitHubCheckTestReports` lists the attempt's jobs (`GitHubCiJobs::checkJobOf()`) and reads the `check` job's log through `GitHubJobLogs`. An attempt without that job gives null and asks for no log. Neither call asks the reserve.
 - **The line:** `TestsGateLine` takes the log line that starts with `{"gate":"tests",`, which `bin/check` prints for its `tests` gate ([Quality gates](quality-gates.md)). A log without one gives null.
 - **What it refuses:** the change under test writes to the same log, so each of these fails the whole read as `ForgeReadFailed`: a second such line, invalid JSON, a repeated `gate` field that names another gate, a `slowest` that is no list, or more than ten files.
 - **Each file:** a plain path `tests/...php` of at most 255 letters, digits, `_`, `-` and `/`, which the redactor leaves unchanged, with 0 to 86400 seconds. Any other entry fails the read too.
-- **The gates test pass:** `skipped` when the line's note starts with `gates pass skipped, `; `ran` when it has no note and names files; else `unknown`.
+- **The gates test pass:** `skipped` when the line's note starts with `gates pass skipped, `; `in_another_job` when it starts with `gates pass left to a run with `, which the `check` job writes whenever the pass is due, because the `gate-tests` job runs it; `ran` when it has no note and names files; else `unknown`.
 
 `Watcher/UseCase/WatchPullRequests/SlowCheckDetails` writes this into the issue for main and for pull requests, there for the newer of the two heads alone. It reads before `SlowCheckIssue` takes its lock, on every try to publish, so a try that finds the lock busy reads again on the next tick.
 

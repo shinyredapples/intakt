@@ -44,6 +44,7 @@ final class SlowCheckDetailsTest extends TestCase
     {
         yield 'ran' => [GatesTestPass::Ran, 'The gates test pass ran.'];
         yield 'skipped' => [GatesTestPass::Skipped, 'The gates test pass was skipped.'];
+        yield 'left to another job' => [GatesTestPass::InAnotherJob, 'The gates test pass runs in the `gate-tests` job.'];
         yield 'unknown' => [GatesTestPass::Unknown, 'The log does not say whether the gates test pass ran.'];
     }
 
