@@ -7,6 +7,8 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
@@ -19,6 +21,9 @@ use Intakt\Core\Git\UseCase\ListProtectedChanges\ProtectedHeadsOfMirrors;
 use Intakt\Core\Git\UseCase\ReadDecisionHead\DecisionHeadsOfMirrors;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\BuildHolds;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -40,6 +45,7 @@ use Intakt\Core\Review\Domain\OwnerWaitLines;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\BuildsBeforeTheOwner;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\PushesBeforeTheOwner;
 use Intakt\Core\Review\UseCase\PublishVerdict\AskAboutVerdictHandler;
@@ -84,8 +90,17 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushApprovalCommand;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushGate;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
+use Intakt\Plugin\HomeAssistantNotifier\Infrastructure\HomeAssistantNotifier;
 use Intakt\Plugin\Language\Contract\Language;
+use Intakt\Plugin\Notifier\Contract\Notice;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
+use Intakt\Plugin\WorkSource\Contract\NothingPicked;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
+use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\WorkerState;
+use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Core\Build\RecordedIssues;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
@@ -100,6 +115,7 @@ use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedOwnerDecisions;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedIssue;
+use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\PinnableClock;
@@ -135,6 +151,9 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(OwnerPlaces::class)]
 #[CoversClass(PushesBeforeTheOwner::class)]
+#[CoversClass(BuildsBeforeTheOwner::class)]
+#[CoversClass(BuildHolds::class)]
+#[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(PushApprovalCommand::class)]
 #[CoversClass(PushGate::class)]
 #[CoversClass(PublishVerdictHandler::class)]
@@ -228,7 +247,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->passAt('+10 minutes');
         $queued = [$this->shown()[0], $this->pull->conversation->labels, $this->statuses(), $slots->isFree(1), $this->placeLines()];
 
-        new WatcherLedger($this->fixture->ledger())->ownerDecided('beta', $this->listedInAnotherProject(2), new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-25T10:12:00+00:00')));
+        $this->ownerAnswersInAnotherProject(2);
         $this->passAt('+20 minutes');
         $this->passAt('+7 days');
 
@@ -290,6 +309,74 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->passAt('+0 minutes');
 
         self::assertSame([1, [self::WAITS], []], [$this->shown()[0], $this->statuses(), $this->placeLines()]);
+    }
+
+    // The request is the watcher's own early question, because a build must wait on what an install recorded and not on a line a test wrote.
+    public function testABuildKnownToNeedTheOwnerWaitsAtTheCapWithOneNoticeAndLetsOtherWorkStart(): void
+    {
+        $notifier = $this->offering($this->freshTask(7), $this->freshTask(8), $this->freshTask(9));
+        array_map($this->waitsInAnotherProject(...), [1, 2, 3]);
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->openedByABuildOf(7, RecordedHandedOverPull::ADDRESS);
+        $this->passAt('+0 minutes');
+        $asked = $this->shown()[0];
+
+        $held = [];
+        foreach ([8, 9, 7] as $ended) {
+            $this->fillTheSlot();
+            $held[] = $this->tasksOnTheSlot(7, 8, 9);
+            self::getContainer()->get(BuildSlots::class)->release(1, 'alpha', $ended);
+        }
+
+        self::assertSame([1, [[8], [9], []]], [$asked, $held]);
+        self::assertSame(['The build of task #7 of alpha waits: it needs your decision, and your queue is full. It can start once a place frees.'], array_map(static fn (Notice $notice): string => $notice->message, $notifier->pushed));
+        self::assertSame(['notice_sending', 'notice_delivered'], $this->placeAndNoticeLines());
+    }
+
+    // A ready head queued beside the build, because a place that frees is the queued head's before it is the build's, and only the build is worth a notice.
+    public function testADeferredBuildStartsOnceAPlaceIsLeftAfterTheQueuedHeadTookTheFirstOne(): void
+    {
+        $this->offering($this->freshTask(7));
+        array_map($this->waitsInAnotherProject(...), [1, 2, 3]);
+        $this->openPullOf('bin/check');
+        $this->pull->mainInHead = str_repeat('9', 40);
+        $this->reviewed(self::neutral());
+        $this->passAt('+0 minutes');
+        $this->needsTheOwner(7, 'https://github.com/acme/widget/pull/3');
+        $look = fn (): array => [$this->shown()[0], $this->tasksOnTheSlot(7), $this->placeAndNoticeLines()];
+
+        $this->fillTheSlot();
+        $this->fillTheSlot();
+        $steps = ['at the cap' => $look()];
+        $this->ownerAnswersInAnotherProject(2);
+        $this->fillTheSlot();
+        $steps['a place freed'] = $look();
+        $this->passAt('+20 minutes');
+        $this->fillTheSlot();
+        $steps['the queued head asked'] = $look();
+        $this->ownerAnswersInAnotherProject(3);
+        $this->fillTheSlot();
+        $steps['another place freed'] = $look();
+
+        $waiting = ['owner_wait_queued', 'notice_sending', 'notice_delivered'];
+        self::assertSame([
+            'at the cap' => [0, [], $waiting],
+            'a place freed' => [0, [], $waiting],
+            'the queued head asked' => [1, [], [...$waiting, 'owner_place_taken']],
+            'another place freed' => [1, [7], [...$waiting, 'owner_place_taken']],
+        ], $steps);
+    }
+
+    public function testATasksOwnReworkStartsAtTheCapWithoutANotice(): void
+    {
+        $notifier = $this->offering(new Task(7, 'Task 7', 3, 'feat/7'));
+        array_map($this->waitsInAnotherProject(...), [1, 2, 3]);
+        $this->needsTheOwner(7, 'https://github.com/acme/widget/pull/3');
+
+        $this->fillTheSlot();
+
+        self::assertSame([[7], []], [$this->tasksOnTheSlot(7), $notifier->pushed]);
     }
 
     /**
@@ -1627,6 +1714,76 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->entities()->flush();
         $payload = ['project' => 'beta', 'change' => $listed->id->value, 'head' => $listed->head->hash, 'round' => 'round-'.$number, 'cause' => 'dependency_bot'];
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    private function ownerAnswersInAnotherProject(int $number): void
+    {
+        new WatcherLedger($this->fixture->ledger())->ownerDecided('beta', $this->listedInAnotherProject($number), new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-25T10:12:00+00:00')));
+    }
+
+    // The picks and the phone alone scripted, because the slot, the owner's places and the notices are the install's own. Before anything reads the work source, because a service the container already made cannot be replaced.
+    private function offering(Task ...$tasks): ScriptedNotifier
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('openPullRequestCount')->willReturn(0);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($tasks): WorkPick {
+            $next = 'alpha' === $project ? array_find($tasks, static fn (Task $task): bool => !$passedOver->contains($task->number)) : null;
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+        $notifier = new ScriptedNotifier();
+        self::getContainer()->set(GitHubWorkSource::class, $source);
+        self::getContainer()->set(HomeAssistantNotifier::class, $notifier);
+
+        return $notifier;
+    }
+
+    private function freshTask(int $number): Task
+    {
+        return new Task($number, 'Task '.$number, null, null);
+    }
+
+    private function fillTheSlot(): void
+    {
+        self::getContainer()->get('command.bus')->dispatch(new FillBuildSlot('alpha', 1), [new ReceivedStamp('async')]);
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function tasksOnTheSlot(int ...$tasks): array
+    {
+        $slots = self::getContainer()->get(BuildSlots::class);
+
+        return array_values(array_filter($tasks, static fn (int $task): bool => null !== $slots->holding('alpha', $task)));
+    }
+
+    // The step's own line, because it is the only record that ties a pull request to its task.
+    private function openedByABuildOf(int $task, string $change): void
+    {
+        $this->append(LedgerEventKind::BuildStepEnded, ['project' => 'alpha', 'task' => (string) $task, 'step' => BuildStep::PullRequest->value, 'outcome' => BuildStepOutcome::Passed->value, 'change' => $change]);
+    }
+
+    private function needsTheOwner(int $task, string $change): void
+    {
+        $this->openedByABuildOf($task, $change);
+        $this->append(LedgerEventKind::OwnerDecisionsShown, ['project' => 'alpha', 'change' => $change, 'head' => str_repeat('e', 40), 'decisions' => [['decision' => 'protected:1']]]);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function append(LedgerEventKind $kind, array $payload): void
+    {
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function placeAndNoticeLines(): array
+    {
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::NoticeSending, LedgerEventKind::NoticeDelivered, LedgerEventKind::NoticeDeliveryFailed, ...OwnerWaitLines::KINDS), false));
     }
 
     /**
