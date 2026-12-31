@@ -44,6 +44,8 @@ framework:
             Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1: async
             # Dispatched by the failure stamp of a parked escalation; queued, so a record that finds the key's lock held comes back instead of being lost.
             Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalation: async
+            # Queued in the transaction that stores the verdict, so the forge write runs outside its locks.
+            Intakt\Core\Review\Contract\AskAboutVerdict: async
             # Queued in the watch tick's transaction, so the worker's lookup of the judged round runs only after the hand-over line has committed.
             Intakt\Core\Review\Contract\PublishHandedOverChange: async
             # Queued in the hand-over's transaction, so a hand-over the lane rolled back publishes nothing and the forge write runs outside the lane's locks.

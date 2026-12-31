@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Infrastructure\ReviewerAnswer\CitingVerdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -34,6 +35,16 @@ final class ReviewerAnswerTest extends TestCase
         self::assertSame(json_decode((string) file_get_contents(self::SCHEMA_FROM_MAIN), true, flags: JSON_THROW_ON_ERROR), $sent);
     }
 
+    public function testBothAnswerFormsAskForTheClassOfTheProtectedPartInTheSameWords(): void
+    {
+        $plain = new ResponseFormatFactory()->create(ReviewerAnswer::class);
+        $citing = new ResponseFormatFactory()->create(CitingVerdict::class);
+
+        foreach (['protected', 'protected_reason'] as $field) {
+            self::assertSame($this->at($plain, 'json_schema', 'schema', 'properties', $field), $this->at($citing, 'json_schema', 'schema', 'properties', $field));
+        }
+    }
+
     public function testTheReviewerSchemaOffersOnlyTheDeveloperAndTheOwnerAsFixableBy(): void
     {
         $sent = new ResponseFormatFactory()->create(ReviewerAnswer::class);
@@ -48,6 +59,22 @@ final class ReviewerAnswerTest extends TestCase
         $verdict = new ReviewerAnswer(Decision::Changes, [$finding], ['b'], ['later'])->toVerdict();
 
         self::assertEquals(new Verdict(Decision::Changes, [$finding], [new ResolvedFinding('b')], [new FollowUpNote('later')]), $verdict);
+    }
+
+    public function testTheClassOfTheProtectedPartSurvivesTheCitingFormAndTheMapping(): void
+    {
+        $citing = new CitingVerdict(Decision::Approve, [], [], [], [], 'loosens', 'It drops a check.');
+
+        $back = ReviewerAnswer::fromVerdict($citing->withoutCitations()->toVerdict());
+
+        self::assertSame(['loosens', 'It drops a check.'], [$back->protected, $back->protected_reason]);
+    }
+
+    public function testAClassThatIsNoneOfTheThreeIsNoClassRatherThanARefusedAnswer(): void
+    {
+        $verdict = new ReviewerAnswer(Decision::Approve, [], [], [], 'weakens')->toVerdict();
+
+        self::assertNull($verdict->protected);
     }
 
     public function testAnAnswerNamingAFailureIdStillClaimsItOnceMapped(): void

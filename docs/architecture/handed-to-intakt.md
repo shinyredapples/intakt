@@ -125,11 +125,15 @@ Since #4609, the open P2 section of a split approval (`PublishedVerdict::$openFi
 
 `GitHubForge::publishVerdict()` posts the review comment (marker `<!-- intakt-verdict: <round id> -->`), then each part of the ask as a comment of its own ending with `<!-- intakt-owner-ask: <head> part <n> -->`, each posted only when no comment of this App ends with its marker, and then the status. A question's parts end with `<!-- intakt-owner-decision: <decision> part <n> -->` instead, so one decision is posted once whatever the head.
 
+For [a request a verdict raised](#a-request-a-verdict-raises) the marker names that verdict too, which no search for a posted part compares.
+
 The marker names the head, not the round or the text. So a later round, or a retry that reads other protected paths, finds a request whose ledger line failed and does not ask again. The posted comments then stay, only missing further parts are added, and the ledger line records the paths of the try that wrote it. The owner approves the whole head, so neither list limits what the approval covers.
 
 Earlier releases wrote the round into the marker instead (`<round> part <n>`, later `<round> <digest> part <n>`). A comment of this App with such a marker counts as that part when its first line is the request's heading for this head (`OwnerAskMarker::marks()`). So a request an earlier release posted but could not record is only recorded after an upgrade, not posted again. Tests: `OwnerAskMarkerTest`, `FinalAskTest`.
 
-The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules. A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`).
+The secret scan covers the parts too, in two forms (`GitHubForge::scannedFormsOf()`): as written, and without the `<code>` tags and with entities decoded, because the escaped file name inside `<code>` would hide a key from gitleaks's rules. No other tag is taken out, so a key in angle brackets is scanned too.
+
+A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`). [A request a verdict raises](#a-request-a-verdict-raises) is posted again without the reviewer's reason instead.
 
 A question about a decision is posted before the review comment. `DecisionReadings` passes its file names and findings through the `Redactor` before the ledger keeps them, so a credential Intakt holds or a known key shape reads `[redacted]` in both, and the review comment follows. A secret only the scan knows ends the publication there, with the `error` and neither comment. The rest of this section is about a head without such a question.
 
@@ -245,3 +249,27 @@ Tests:
 - `WatchTickOverRecordedGitHubTest::testATickRecordsThePullRequestIntaktCreatedAsHandedToIntaktAndNotTheOneItOnlyUpdated` (the GitHub opener over recorded answers creates #7 with the repository configured as `Acme/Widgets`, and #8 has only an older `updated` line seeded into the ledger, since the opener now refuses a foreign pull request, then one tick over recorded listing answers, read back with `intakt:ledger:events`).
 - `WatchTickOverRecordedGitHubTest::testATickRecordsThePullRequestTheAppOpenedAsHandedToIntaktAndTheLoopsOwnAsNotHandedToIntakt` (#7 created by the App, #8 the loop's own with no record of Intakt, which gets a `change_not_handed_to_intakt` line).
 - `WatchTickOverRecordedGitHubTest::testATickRecordsAPullRequestTheAppCreatedBeforeAnInterruptedPushAsHandedToIntakt` (the first push stops after the `POST`, the retry records `updated_own`, and the forge names the App as the author).
+
+## A request a verdict raises
+
+`QueueTheVerdictRequest` hears the reviewer workflow's `receive` transition. For a handed-over head, a code reviewer's `loosens` class or missing class queues `AskAboutVerdict` with the judged head. The Technical writer's class and Intakt's own failed reviews queue nothing.
+
+`OwnerAsks::askAboutVerdict()` posts under the change's publication lock, only for a head with protected paths that is still current and is not a dependency bot's. It asks the head's early questions first.
+
+A head gets one such request, and then no request at the end. The owner's decision on that head, or a request already made about it, stops it. An approval carried from an earlier head does not, and a class never carries to a later head.
+
+Each code reviewer classes the whole change again on every head, also in a re-review whose delta leaves the protected files alone ([Review flow](review-flow.md#a-scoped-re-review)). So a rework that keeps the protected diff and is classed neutral again asks nothing new, and the carried approval stands.
+
+The request quotes the reviewer's reason, redacted, on one line in a Markdown code span whose fence is longer than any run of backticks in it, so a mention or an address in it links nowhere. Line breaks and control bytes become spaces.
+
+A reason over 2000 bytes, or one that would need a fence of more than 80 backticks (GitHub reads no longer one), is not cut: the request says it is left out. When the forge's secret scan refuses the text (`ReviewTextHoldsSecret`), the request is posted without the reason.
+
+Messenger gives the message up after a few failed tries. So every watcher pass also looks for a request that a stored verdict of the listed head calls for and no line records (`OwedVerdictRequests`, called by `RecoverVerdictPublication`), and posts it under the same lock. It does so for a head whose protected diff was read (`WatchedHeads::mayAVerdictAskAt()`), and leaves withdrawn and replayed rounds out. This also covers a verdict that arrived before the hand-over was recorded.
+
+A worker can stop after GitHub stored the request and before its `owner_asked` line. The next verdict, pass or publication may then hold another verdict than the one the request quotes. So each part's marker also names the verdict that raised it, `<!-- intakt-owner-ask: <head> part <n> raised by <key> -->`, with a SHA-256 of its round, need and reviewer.
+
+Before Intakt posts or records a request, `VerdictsBehindRequests` reads that key back (`PublishedAnswers::verdictAskedAbout()`) and finds its verdict among the rounds of the head, withdrawn ones included. The line then names that verdict's need, reviewer and round. A key no verdict has, as after an edit of the comment, counts as none.
+
+The security review's disagreement uses the same message; no session sends it yet, and no stored verdict holds it, so a pass cannot post a lost one. A head already published keeps its status text until it is published again.
+
+Tests: `FinalAskOnMigratedInstallTest`, `QueueTheVerdictRequestTest`, `WatchedHeadsTest`.

@@ -13,7 +13,7 @@ final readonly class ProtectedAsk
     ) {
     }
 
-    // Only a request at the end is about a reviewed head, because a question about a decision is asked before any review and covers later heads too.
+    // A request names the round behind it, whether a verdict raised it while other reviewers still ran or it came at the end; a question about a decision names none, because it is asked before any review and covers later heads too.
     public function isRequest(): bool
     {
         return null !== $this->round;

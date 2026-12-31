@@ -26,4 +26,5 @@ enum UntrustedSource: string
     case CheckNames = 'check names';
     case EarlierVerdict = 'earlier verdict';
     case KeptConversation = 'kept conversation';
+    case ProtectedPart = 'protected part';
 }

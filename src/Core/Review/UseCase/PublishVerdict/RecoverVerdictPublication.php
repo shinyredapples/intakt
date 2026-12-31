@@ -12,6 +12,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\Clock\ClockInterface;
@@ -27,10 +28,11 @@ final readonly class RecoverVerdictPublication implements VerdictPublicationReco
         private OwnerAsks $ownerAsks,
         private ClockInterface $clock,
         private MessageBusInterface $commands,
+        private OwedVerdictRequests $requests,
     ) {
     }
 
-    // The verdict before the withdrawal, because the withdrawal belongs to a later round and must be the status that stays.
+    // The verdict before the withdrawal, because the withdrawal belongs to a later round and must be the status that stays; the owner's request last, because it alone writes to the forge here, and its failure must not cost the other two their retry.
     public function recoverFor(string $project, OpenChange $change): void
     {
         if (!$this->published->arePublishedFor($project, $change->id->value)) {
@@ -39,6 +41,7 @@ final readonly class RecoverVerdictPublication implements VerdictPublicationReco
 
         $this->recoverVerdictAt($project, $change);
         $this->recoverWithdrawalAt($project, $change);
+        $this->requests->postAt(new ListedHead($project, $change->id->value, $change->head->hash));
     }
 
     private function recoverVerdictAt(string $project, OpenChange $change): void

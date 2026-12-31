@@ -10,6 +10,9 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Merge\Contract\LandingBoard;
 use Intakt\Core\Merge\Contract\LandingHead;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
+use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\DecisionReadings;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
@@ -349,7 +352,7 @@ final class EarlyOwnerAsksTest extends TestCase
 
     private function asks(): EarlyOwnerAsks
     {
-        return new EarlyOwnerAsks(new HandedOverChanges($this->ledger), $this->heads(), new DecisionReadings($this->heads(), $this->world, $this->world, $this->landing, $this->ledger, new UnreadHeads($this->unread, $this->clock)), $this->world, $this->publications, new OwnerAskText(), $this->world, $this->world);
+        return new EarlyOwnerAsks(new HandedOverChanges($this->ledger), $this->heads(), new DecisionReadings($this->heads(), $this->world, $this->world, $this->landing, $this->ledger, new UnreadHeads($this->unread, $this->clock)), $this->world, $this->publications, new OwnerAskText(new HeldCredentialRedactor(new Redaction(), new HeldCredentials([]))), $this->world, $this->world);
     }
 
     private function heads(): WatchedHeads

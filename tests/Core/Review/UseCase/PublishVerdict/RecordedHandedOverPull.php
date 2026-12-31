@@ -24,6 +24,11 @@ final class RecordedHandedOverPull
 
     public bool $mergeable = true;
 
+    public bool $takesComments = true;
+
+    // False for a comment GitHub stores while its answer never arrives, because a worker that stops there leaves a request no ledger line records.
+    public bool $answersComments = true;
+
     // Set by the test, because GitHub names the newest commit of main the head holds as the merge base of its comparison.
     public string $mainInHead = '';
 
@@ -67,6 +72,8 @@ final class RecordedHandedOverPull
             self::REPOSITORY.'/commits/'.$this->head.'/check-suites' === $path => $this->json(['check_suites' => []]),
             self::REPOSITORY.'/commits/'.$this->head.'/status' === $path => $this->json(['sha' => $this->head, 'statuses' => array_map(static fn (array $status): array => [...$status, 'context' => 'intakt/review'], array_slice($this->statuses, -1))]),
             self::REPOSITORY.'/statuses/'.$this->head === $path => $this->stored($body),
+            !$this->takesComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->unavailable(),
+            !$this->answersComments && 'POST' === $method && self::REPOSITORY.'/issues/4/comments' === $path => $this->storedWithoutAnAnswer($method, $path, $body),
             $this->conversation->answers($path) => $this->conversation->answer($method, $path, $body),
             default => $this->owner->answer($path, (string) $address->getQuery(), $body) ?? $this->trust->answer($url, $options),
         };
@@ -121,5 +128,17 @@ final class RecordedHandedOverPull
         $this->statuses[] = ['state' => is_string($status['state'] ?? null) ? $status['state'] : '', 'description' => is_string($status['description'] ?? null) ? $status['description'] : ''];
 
         return new MockResponse('{}', ['http_code' => 201]);
+    }
+
+    private function unavailable(): MockResponse
+    {
+        return new MockResponse('{"message":"unavailable"}', ['http_code' => 503]);
+    }
+
+    private function storedWithoutAnAnswer(string $method, string $path, string $body): MockResponse
+    {
+        $this->conversation->answer($method, $path, $body);
+
+        return $this->unavailable();
     }
 }

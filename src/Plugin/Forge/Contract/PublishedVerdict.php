@@ -22,6 +22,8 @@ final readonly class PublishedVerdict
         public HeadCondition $headCondition = HeadCondition::Any,
         // Set for a question, because it is marked by the decision in place of the head.
         public ?string $askedDecision = null,
+        // The SHA-256 that names the verdict behind a request, posted with it, so a request whose ledger line failed is recorded for the verdict it quotes.
+        public ?string $raisedBy = null,
     ) {
         if ('' === trim($description)) {
             throw new InvalidArgumentException('A published verdict has a description.');
@@ -39,6 +41,11 @@ final readonly class PublishedVerdict
     public function onlyWhileCurrent(): self
     {
         return clone($this, ['headCondition' => HeadCondition::MustBeCurrent]);
+    }
+
+    public function asking(CommentBodies $ownerAsks, ?string $raisedBy): self
+    {
+        return clone($this, ['ownerAsks' => $ownerAsks, 'raisedBy' => $raisedBy]);
     }
 
     // A copy and not a constructor argument, so a caller names the choice without counting the optional arguments before it.

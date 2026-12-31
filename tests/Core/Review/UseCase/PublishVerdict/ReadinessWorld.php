@@ -12,14 +12,21 @@ use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedDiff;
 use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Infrastructure\HeldCredentialRedactor;
+use Intakt\Core\Platform\Infrastructure\HeldCredentials;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\DecisionReadings;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
 use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwedVerdictRequests;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskText;
 use Intakt\Core\Review\UseCase\PublishVerdict\UnreadHeads;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictNeeds;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictsBehindRequests;
+use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
@@ -36,6 +43,7 @@ use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadConflicts;
 use Intakt\Plugin\Language\Contract\DependencyDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
@@ -70,9 +78,15 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $later = new LaterRounds($fixture->transactions(), $fixture->unjudgedRounds(), $fixture->verdictsForTheLoop());
 
         $forge = new QuestionWorld();
-        $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), new DecisionReadings(new WatchedHeads($ledger), $this, $this, new ShownLandingBoard(), $ledger, new UnreadHeads(new ArrayAdapter(), new MockClock())), $this, new ChangePublications(new LockFactory(new InMemoryStore())), new OwnerAskText(), $forge, $forge);
+        $text = new OwnerAskText(new HeldCredentialRedactor(new Redaction(), new HeldCredentials([])));
+        $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), new DecisionReadings(new WatchedHeads($ledger), $this, $this, new ShownLandingBoard(), $ledger, new UnreadHeads(new ArrayAdapter(), new MockClock())), $this, new ChangePublications(new LockFactory(new InMemoryStore())), $text, $forge, $forge);
 
-        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, new OwnerAskText(), $askLedger ?? $ledger, $early);
+        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, $text, $askLedger ?? $ledger, $early, $forge, new VerdictsBehindRequests($forge, $fixture->transactions(), self::needs()));
+    }
+
+    public static function owedRequests(RoundFixture $fixture, OwnerAsks $asks): OwedVerdictRequests
+    {
+        return new OwedVerdictRequests(new WatchedHeads($fixture->ledger()), $fixture->transactions(), self::needs(), $asks, new ChangePublications(new LockFactory(new InMemoryStore())));
     }
 
     // A head that shows no decision, so these tests see the request at the end alone.
@@ -123,5 +137,10 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $this->reads[] = 'author';
 
         return $this->authorUnanswered instanceof ForgeReadFailed ? throw $this->authorUnanswered : $this->byDependencyBot;
+    }
+
+    private static function needs(): VerdictNeeds
+    {
+        return new VerdictNeeds(new StoredVerdicts(StoredSerializerFactory::create()));
     }
 }

@@ -33,6 +33,8 @@ final readonly class ReviewBrief
         public ?ScopedReReview $since = null,
         // The findings of earlier rounds that were closed when the round began, under their ledger ids, because a reviewer that missed the round in which another one closed a finding still knows its id: naming it is no invented id; none on the first round.
         public array $closed = [],
+        // For the code lane alone, because its class is of the protected part of the whole change, also when the brief's diff is a delta; none for a change without protected paths.
+        public ?ProtectedPart $protected = null,
     ) {
     }
 

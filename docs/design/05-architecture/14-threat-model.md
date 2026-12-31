@@ -197,6 +197,10 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   The findings are model text from an earlier head, so they stay fenced, and the verdict only chooses what the reviewer is shown: plain code never counts it as a vote on the new head, and a steered one can at most mislead the reviewer as any finding text can.
 
+  Protected part (#6089): on a protected head of a pull request handed to Intakt, each Code reviewer is also given the protected paths and, beside a delta or a cut diff, their part of the whole diff, fenced as `protected part`. Plain code picks both from the list the owner's request goes by. They serve the class alone, and a steered class approves nothing ([below](#the-class-of-the-protected-part)).
+
+  Paths and part together hold at most 100000 bytes, so file names a change adds and takes back cannot crowd the diff out of the prompt. A longer text is replaced by Intakt's own note, and a head left without a class for it goes to the owner.
+
   The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given.
 
   The result decides nothing: no guard reads it, a failed or missing one blocks no review, and a steered result can only mislead a reviewer that still judges the code.
@@ -666,3 +670,11 @@ An owner-approval push request for a risky CI change ([Merge](08-merge.md)) show
 A person with write access, or whoever holds such a person's forge credentials, can merge a pull request into main or push to main outside the gate, and the watchdog accepts either as an info event; a direct push is the one shown as "pushed without the gate" ([Main's integrity](#mains-integrity)). The owner bounds it with the forge's branch protection, which setup recommends (required checks, no force push); without it the watchdog only makes it visible. The opt-in signing setting does not stop stolen credentials: under it the forge's own verification counts, so a merge made in the forge's interface, which the forge signs, or a commit signed with a key registered on the stolen account still passes. It catches only commits the forge does not verify.
 
 A steered build or check job can harm an external dependency within its credentials before anything is reviewed ([External dependencies](#external-dependencies)). The owner accepts that risk by choosing the external mode and bounds it by the scope of the credentials and the instance.
+
+## The class of the protected part
+
+A reviewer's `protected` class only ever adds a request to the owner: no class approves or lands anything.
+
+Its `protected_reason` is untrusted text. The request quotes it on one line, redacted and in a code span whose fence is longer than any run of backticks in it, so it holds no working mention or link.
+
+It is never cut: the forge scans what is posted, text in angle brackets included, and a secret without its end can pass that scan. So a reason over 2000 bytes, one with more backticks in a row than a fence can enclose, or one the secret scan refuses is left out, and the ledger never keeps one.

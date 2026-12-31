@@ -21,4 +21,11 @@ interface PublishedAnswers
      * @throws ForgeWriteFailed
      */
     public function headAskedAbout(ChangeId $change, string $decision): ?CommitId;
+
+    // The raisedBy of the posted request about this head, or null when none is posted or no verdict raised it, because a request whose ledger line failed must be recorded for the verdict it quotes.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     */
+    public function verdictAskedAbout(ChangeId $change, CommitId $head): ?string;
 }
