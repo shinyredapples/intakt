@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\LimitOwnerWaits;
 
 use Closure;
+use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -14,6 +15,7 @@ use Intakt\Core\Review\Contract\HeldPushWaits;
 use Intakt\Core\Review\Domain\OwnerWaitLines;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\BuildsBeforeTheOwner;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\PushesBeforeTheOwner;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
@@ -164,6 +166,29 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         $this->waits->end($elsewhere);
 
         self::assertNull($this->builds()->commitThatDefers('alpha', 7));
+    }
+
+    public function testATasksOwnPushRecordedDuringTheCountFreesNoPlace(): void
+    {
+        $this->opened(4, 7);
+        $this->askedAt(4, 'a');
+        $this->waitsElsewhere(90);
+        $reads = 0;
+        $questions = self::createStub(ParkedQuestions::class);
+        // The count of the pushes is the second look at the waits, after the one that ends those of ended tasks.
+        $questions->method('tasksOf')->willReturnCallback(function () use (&$reads): array {
+            if (2 === ++$reads) {
+                $this->waits->begin(self::push('c'));
+            }
+
+            return [];
+        });
+        $pushes = new PushesBeforeTheOwner($this->waits, $questions, $this->tasks, ['alpha' => [], 'beta' => []]);
+        $places = new OwnerPlaces($this->fixture->ledger(), new LockFactory(new InMemoryStore()), $this->fixture->headsBeforeTheOwner(), $pushes, $this->tasks, $this->tasks, $this->cap);
+        $builds = new BuildsBeforeTheOwner($this->fixture->ledger(), new TaskOfChange($this->fixture->ledger(), self::createStub(IssueReads::class)), $places);
+
+        self::assertSame(self::commit('a'), $builds->commitThatDefers('alpha', 7));
+        self::assertEquals(self::push('c'), $this->waits->of('alpha', 7));
     }
 
     // Asked with no other request on its way, because only a request cleared such places away before.

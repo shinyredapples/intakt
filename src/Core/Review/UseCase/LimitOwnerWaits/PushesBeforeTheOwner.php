@@ -66,17 +66,10 @@ final readonly class PushesBeforeTheOwner
         }
     }
 
-    public function countWaiting(): int
+    // Without the push of the task given, and out of the same read as the others, because a second read can find one recorded in between and would take another task's place off the count.
+    public function countWaiting(?HeldPush $besides = null): int
     {
-        return count(array_filter($this->waits->standing(), $this->isWaiting(...)));
-    }
-
-    // One or none, so that the count for a task's build can leave its own push out, because the revised one takes it over.
-    public function countWaitingOf(string $project, int $issue): int
-    {
-        $standing = $this->waits->of($project, $issue);
-
-        return $standing instanceof HeldPush && $this->isWaiting($standing) ? 1 : 0;
+        return count(array_filter($this->waits->standing(), fn (HeldPush $push): bool => [$besides?->project, $besides?->issue] !== [$push->project, $push->issue] && $this->isWaiting($push)));
     }
 
     // Not of a project Intakt watches no longer, because nobody would ever end that wait, and not while its task is parked on a question, because the answer to that question comes first. The same for a queued push, which else holds its turn for good.

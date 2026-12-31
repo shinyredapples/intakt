@@ -110,7 +110,8 @@ final readonly class OwnerPlaces
     public function areFullFor(string $project, int $issue): bool
     {
         // Without a commit, because a queued push is found by its task alone.
-        $own = new QueuedRequest(new HeldPush($project, $issue, ''));
+        $push = new HeldPush($project, $issue, '');
+        $own = new QueuedRequest($push);
 
         try {
             $this->forgetTheEndedTasks($own, $this->lines());
@@ -121,7 +122,7 @@ final readonly class OwnerPlaces
         $lines = $this->lines();
         $asking = array_filter($lines->queuedBesides($own), fn (StandingOwnerWait $queued): bool => $this->willStillAsk($queued->request));
 
-        return $this->taken($lines) - $this->pushes->countWaitingOf($project, $issue) + count($asking) >= $this->cap;
+        return $this->taken($lines, $push) + count($asking) >= $this->cap;
     }
 
     private function lines(): OwnerWaitLines
@@ -233,11 +234,11 @@ final readonly class OwnerPlaces
     }
 
     // The places reserved for a request on its way, the heads the owner was asked about and the held pushes that wait for the push approval. The places first, because a request is recorded without the lock: one recorded between the two reads then counts its head twice until the next look, while the other order would miss that head and let one more than the cap wait.
-    private function taken(OwnerWaitLines $lines): int
+    private function taken(OwnerWaitLines $lines, ?HeldPush $besides = null): int
     {
         $reserved = count(array_filter($lines->headsHoldingAPlace(), $this->heads->willStillAsk(...)));
 
-        return $reserved + $this->heads->countWaiting() + $this->pushes->countWaiting();
+        return $reserved + $this->heads->countWaiting() + $this->pushes->countWaiting($besides);
     }
 
     /**
