@@ -48,6 +48,8 @@ What goes to the owner follows these rules:
 
   The early question is built for handed-over heads (#6088), and so is reading an answer, or its withdrawal, on a head the branch moved past (#6294). A carried approval of a dependency change lands the later head, checked at landing against the owner's newest answer (#6295).
 
+  The floor carry is built for a rework of a handed-over head (#6337), for the paths the owner lists per floor; workflows are not scanned for a floor hit yet.
+
   The request a verdict raises is built for handed-over heads (#6089): a code reviewer's loosening or missing class on a protected head asks about that head at once. The security review's disagreement has the same entry point; its sessions are not built.
 
   The cap and its queue are built for the merge approval of handed-over heads (#6090): the count, the order and the reserved place. A head an early question covers takes no place, also once it is ready, because it gets no second request. A request a verdict raised goes out at any time and counts once its head has green CI and its reviews.

@@ -54,7 +54,9 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 
 **Asking on the first head that shows a decision** (plan task T64). `EarlyOwnerAsks` asks about a protected diff, and about a dependency change the [dependency policy](dependency-policy.md) sends to the owner, on the first pushed head that shows it, whatever CI, the reviews and main say. The watcher pass runs it for every open handed-over head, and the publication of an approved head runs it first.
 
-- **One question per decision,** named by its content (`protected_paths:<digest>` or `dependency_change:<digest>`). A later head that keeps it asks nothing; a head that changes it is asked again. The protected digest covers what the head changes on each protected path against its merge base with main; the dependency digest covers the whole Composer change (requirements, locked packages with their `source` and `dist`, and settings).
+- **One question per decision,** named by its content (`protected_paths:<digest>` or `dependency_change:<digest>`). A later head that keeps it asks nothing; a head that changes it is asked again. The protected digest covers what the head changes on each protected path against its merge base with main, except the paths on a hard floor; the dependency digest covers the whole Composer change (requirements, locked packages with their `source` and `dist`, and settings).
+- **Files on a [hard floor](protected-paths.md#the-hard-floors)** are a decision of their own (`protected_paths:floors:<digest>`, issue #6337), named by the floors, the paths and each path's file entry in the head. An approval of it carries to a rework that keeps all three, whatever else the rework changes; other protected paths and dependencies keep their own questions.
+- **What never carries:** a reviewer's class, which belongs to the head it was given on, and the push approval of a held CI change, which names one commit. The merge of a pushed CI change is asked about on its own.
 - **One reading per head,** kept in the `owner_decisions_shown` line. A pass that could not post the question goes on from that line and runs neither git nor the dependency policy again.
 - **The comment** is marked by the decision, so a retry after a failed record posts no second one, and carries no status. The record then names the head in the posted comment's heading (`PublishedAnswers::headAskedAbout()`), so an answer given on that head before the retry counts.
 - **An approval** given on the asked head, or on a head first read after it as keeping the decision, covers the heads that keep it: `WatchedHeads::protectedAskStateAt()` reads it.
@@ -152,7 +154,11 @@ An `asking`, `asked` or `questioned` head's description is `Intakt approves this
 
 `OwnerAskText` writes the parts. The first is `**Waiting for the owner** (head <full head>)` and the line `This head touches protected paths, so it merges only once the owner has approved this head.`, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.`
 
-A question lists its protected paths or the policy's findings. The request at the end names both when the head shows both, and says when the dependency change was not read, because one approval of the head answers everything.
+A question lists its protected paths or the policy's findings. One about a hard floor says so and lists `Floor paths:`, each with its floors in words, such as `approval system floor: <code>gates/rule</code>`. A request names the floors of its paths the same way.
+
+Each path keeps its own floors when its name is redacted, because the `floors` of the ledger's decision hold path and floors together, and a request looks them up by the unredacted name. Two names that read alike as `[redacted]` therefore never share a floor. Tests: `OwnerAskTextTest`, `EarlyOwnerAsksTest`.
+
+The request at the end names both when the head shows both, and says when the dependency change was not read, because one approval of the head answers everything.
 
 `DecisionReadings` leaves unread, and asks nothing about, a head whose newest main the mirror lacks, a head with a tag lookup that failed, and landing's own merge of main during its turn. The watcher reads the first two again after ten minutes (`UnreadHeads`), because one reading can take 30 seconds of lookups. The publication of an approved head does not wait.
 
@@ -238,6 +244,8 @@ It also covers answers on a head the branch moved past: a late approval by revie
 
 An approval recorded before the push, which the rework already had, is withdrawn there in both ways too, for a dependency change and for a protected diff, while CI is red. The rework then waits again, without a second question.
 
+It shows the floor carry too: `testAnApprovedFloorCarriesToAReworkThatLeavesEveryFloorFileAsItWas`, `testAReworkThatChangesAFloorEntryOrPathAsksTheOwnerAgain`, `testAnotherDecisionBesideAnApprovedFloorIsAskedAboutAlone` and `testAPushApprovalAndAFloorApprovalNeverCarryToARevisedHeldCommit`.
+
 It then lands reworks through the landing job on the bare remote: on a carried approval, after a newer answer on the first head, with a changed dependency and with a protected path added.
 
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
@@ -309,7 +317,7 @@ The request quotes the reviewer's reason, redacted, on one line in a Markdown co
 
 A reason over 2000 bytes, or one that would need a fence of more than 80 backticks (GitHub reads no longer one), is not cut: the request says it is left out. When the forge's secret scan refuses the text (`ReviewTextHoldsSecret`), the request is posted without the reason.
 
-The request lists its protected paths redacted (`OwnerAskText::redacted()`), as the early question does, because the scan would otherwise refuse a key-shaped name on every pass. Every `owner_asked` line of a request holds them redacted too.
+The request lists its protected paths redacted, as the early question does, because the scan would otherwise refuse a key-shaped name on every pass. Every `owner_asked` line of a request holds them redacted too (`OwnerAskText::redacted()`).
 
 A list too long for one comment goes on in further parts. The first part always ends as if 5000 bytes came before the list, so a retry that leaves the reason out splits it at the same path, and the parts together name every path.
 

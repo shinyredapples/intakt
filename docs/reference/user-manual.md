@@ -368,7 +368,7 @@ The project filter is hidden on a phone, so every project is shown (History is t
 
   General has the dashboard port, phone access, the project file's path, the five-hour and weekly ceilings, `github.reserve_percent`, `retention.conversation_days`, the model prices with every rate of each model, `disk.min_free_bytes`, `disk.min_free_inodes`, `maintainer.urgent_share`, the two `composer_policy` lists, the AI accounts (names only) and the Codex model and effort.
 
-  Project defaults has `watch.eligibility_label`, `build.tier`, `build.sensitive_paths`, `build.escalate_on`, `protected_paths`, `review_size_limit`, `clean_other_branches`, `keep_branches`, `watch`, `tiers`, `review` (with its rules and technical writer), `review_job`, `mode` and the weekly share and reserve.
+  Project defaults has `watch.eligibility_label`, `build.tier`, `build.sensitive_paths`, `build.escalate_on`, `protected_paths` (with the files of `approval_floors`), `review_size_limit`, `clean_other_branches`, `keep_branches`, `watch`, `tiers`, `review` (with its rules and technical writer), `review_job`, `mode` and the weekly share and reserve.
 
   A credential in any of them is shown as `[redacted]`, and so is a text that may hold an address with a sign-in. A `watch.task` that may hold one says so and that the project file has it.
 
@@ -2711,6 +2711,10 @@ For a change to protected paths, or a dependency change the policy sends to you,
 
 Each early question gets its own `owner_asked` event, with the change it asks about and without a round. Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again.
 
+Files you list as a [hard floor](#hard-floors) get a question of their own, which names the floor of each file. Your approval carries to a rework that touches the same listed files and leaves each one as you approved it, whatever else it changes. A file changed, added, renamed or deleted there asks you again.
+
+A reviewer's `loosens` never carries to a later head. Neither does your approval to push a held CI change: a revised commit needs a new one, and the merge is a question of its own.
+
 To take back an approval you gave on an earlier head, dismiss your review there, or delete or edit your `approve` comment. The next look records it as `owner_approvals_voided`, and the newer head waits for you again without a second question. A deleted or edited comment on the head the pull request shows now is noticed only after the next push, or when a head with a dependency change you decide is about to land.
 
 When you sent an earlier head back and a rework keeps the change, you are asked once more, at the latest when the rework has green CI, approving reviews and no conflict with main. A dependency bot's pull request is never asked early.
@@ -4787,6 +4791,18 @@ projects:
 ```
 
 An entry names a file or a folder from the repository's root, and protects that file, or everything in that folder, at any depth; a trailing `/` changes nothing. Letters must match exactly, also in case, so `bin/check` does not protect `bin/checker` or `BIN/check`. An entry that starts with `/`, has an empty, `.` or `..` part, or is not text stops Intakt from starting and names the entry. `.gitmodules` at the root and every submodule are always protected, also without an entry; a project without a list protects only those.
+
+<a id="hard-floors"></a>**Hard floors.** To keep your approval through a rework, list the files that decide how changes are approved, and those that handle secrets and permissions, under `approval_floors`. Both lists are optional, take the same entries, and protect their files without a second entry in `protected_paths`:
+
+```yaml
+projects:
+    alpha:
+        approval_floors:
+            approval_system: [config/gates/]
+            permissions: [.github/workflows/]
+```
+
+A file counts only when a list names it or its folder. Any other key under `approval_floors` stops Intakt from starting. What your approval then carries to is under [Pull requests handed to Intakt](#pull-requests-handed-to-intakt).
 
 `php bin/console intakt:protected:list <project> <head>` lists the protected paths the head (a full commit id) touches, read from the project's mirror (run `intakt:mirror:update` first), where main is the commit the branch the mirror's `HEAD` names points at when the check starts (a mirror update during the check does not change it). It reads the whole change from where the head left main to the head, and each commit the head has that main lacks, also those a merge brought in from another branch, so a protected file changed and changed back, or reverted or deleted by a merge made by hand, is still listed. What a merge of main brings in is main's own and is not listed: a file a commit leaves exactly as the current main has it is never listed for that commit, while a merge that sets a file back to an older main's version is. It prints `protected <path>` for each path, then `touches protected paths: yes` or `no`, and exits with 0. When it cannot read the change (no mirror, a mirror whose `HEAD` names no branch or a branch without a commit, a commit the mirror does not hold, an id that names an annotated tag, a shallow mirror, a missing object, a git call that cannot start or times out), it prints `unreadable` and the reason, and the head counts as touching protected paths. A head that is not a full commit id, such as a branch name, and a project name that breaks the rule above, are refused with exit 1. Holding a protected head for your approval is not built yet.
 

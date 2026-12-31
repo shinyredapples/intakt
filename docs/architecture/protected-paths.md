@@ -1,5 +1,13 @@
 # Protected paths of a head
 
+## In short
+
+Intakt reads the whole change of a head, and each of its commits, and lists the paths the owner's config protects. What it cannot read counts as protected.
+
+The owner is asked about such a head, and the landing step refuses it. Paths on one of the two [hard floors](#the-hard-floors) are a decision of their own: the owner's approval of them carries to a rework that leaves every one of those files as it was.
+
+## Who asks
+
 Which protected paths a head touches (plan task T54, design: [Merge](../design/05-architecture/08-merge.md)). `ListProtectedChanges` in `src/Core/Git/UseCase/ListProtectedChanges/` answers it for a repository whose `HEAD` names main (the project's bare mirror), a head given as a full commit id of either object format, and a project's `ProtectedPaths`; `php bin/console intakt:protected:list <project> <head>` runs it on the project's mirror.
 
 Other modules ask through `Contract/ProtectedHeads::of(project, head)`, implemented by `UseCase/ListProtectedChanges/ProtectedHeadsOfMirrors`, which the command uses too (`checked()`, which throws the refusals); `of()` answers a refused project name, head or list entry as `ProtectedChanges::unreadable()` (`Contract/ProtectedChanges`), so a refusal counts as protected. It reads the mirror as it stands and does not update it, so a head the mirror does not hold yet is unreadable.
@@ -8,7 +16,7 @@ Other modules ask through `Contract/ProtectedHeads::of(project, head)`, implemen
 
 `ListProtectedChanges::againstMain()` makes that check and reads main once, as a `ComparedHead`; both the protected diff and the dependency decision use that commit, so a mirror update meanwhile changes neither.
 
-The digest covers git's record (modes and object ids) of each protected path against every merge base, so it compares whole files. When main and the head both edited one protected file, a clean merge of main gives another digest, and the owner is asked again. A path changed and put back stays listed, without the contents it had in between.
+The digest covers git's record (modes and object ids) of each protected path on no [hard floor](#the-hard-floors) against every merge base, so it compares whole files. When main and the head both edited one protected file, a clean merge of main gives another digest, and the owner is asked again. A path changed and put back stays listed, without the contents it had in between.
 
 `ofLanding(landing)` asks the same about a `BranchMerge`, but compares with the main commit the landing names instead of the mirror's own main. A landing fetches main without moving the mirror's ref, so a mirror that trails main would list changes of others as the head's. A main commit that is malformed or not in the mirror is unreadable too.
 
@@ -19,7 +27,21 @@ Two callers ask:
 
 ## The list is owner config
 
-Each project's list is the key `projects.<name>.protected_paths` of the owner's config file (`config/intakt.yaml`, or the file `INTAKT_CONFIG` names), never a file of the repository, so a change cannot edit the list that judges it. `config/packages/ai.php` takes the key off each project and processes it with `Infrastructure/ProtectedPathsConfiguration` into the parameter `intakt.git.protected_paths` (`GitServices::PROTECTED_PATHS`), keyed by project, with an entry only for a project that has the key; the command uses an empty list for a project without one. The configuration validates every entry by building `Domain/ProtectedPaths`, so a malformed entry fails at boot with the rule the check applies: an entry is relative, has no empty, `.` or `..` part and at most one trailing slash. An entry covers the path it names and every path below it, compared byte for byte (case included). `.gitmodules` at the root and every submodule entry (mode `160000` on either side of a diff record) count as protected without an entry. The owner-only list and the approval rules of the design are not built: they arrive with the approval task that reads them.
+Each project's list is the key `projects.<name>.protected_paths` of the owner's config file (`config/intakt.yaml`, or the file `INTAKT_CONFIG` names), never a file of the repository, so a change cannot edit the list that judges it. The entries of `approval_floors` ([below](#the-hard-floors)) join it, each once.
+
+`config/packages/ai.php` takes both keys off each project and processes them with `Infrastructure/ProtectedPathsConfiguration` into the parameters `intakt.git.protected_paths` and `intakt.git.approval_floors` (`GitServices`). Both are keyed by project, with an entry only for a project that has one of the keys; the command uses an empty list for a project without one.
+
+The configuration validates every entry by building `Domain/ProtectedPaths`, so a malformed entry fails at boot with the rule the check applies: an entry is relative, has no empty, `.` or `..` part and at most one trailing slash. An entry covers the path it names and every path below it, compared byte for byte (case included). `.gitmodules` at the root and every submodule entry (mode `160000` on either side of a diff record) count as protected without an entry. The owner-only list and the approval rules of the design are not built: they arrive with the approval task that reads them.
+
+## The hard floors
+
+`projects.<name>.approval_floors` holds one path list for each of the two floors of the design, `approval_system` and `permissions` (secrets and permissions), the values of `Contract/ApprovalFloor`. An entry follows the rules above. A path is on a floor only when a list names it, so a submodule or `.gitmodules` without an entry is on none. Workflows are not scanned for a floor.
+
+`ListProtectedChanges::diffOf()` gives the floor paths of a head as a `FloorDecision`: a `FloorHit` for each path with every floor it is on, and an identity. The identity is a digest of those floors, the paths and each path's mode and object in the head's own tree (`ls-tree`); a path the head deleted or renamed away has none.
+
+So a rework keeps the identity, and the owner's approval with it, when it hits the same floors on the same paths and leaves each file as it was, whatever else it changes. Another floor or path, other bytes, another mode, a deletion or a rename gives a new identity. The order of the lists does not matter.
+
+`ProtectedHeads::of()` names the floors of each path too (`ProtectedChanges::$floors`), for the request that lists all protected paths; `ofLanding()` does not. Tests: `DecisionHeadsOfMirrorsTest`, `ProtectedHeadsOfMirrorsTest`.
 
 ## What counts as the change
 
@@ -44,6 +66,8 @@ flowchart LR
 - that the history is complete (`rev-parse --is-shallow-repository` prints `false`), because a shallow history lacks the commits that would show a protected change undone later;
 - the whole change: `merge-base --all <main> <head>`, and for each base `diff-tree -r -z --raw --no-renames --ignore-submodules=none <base> <head>`. Every base of a criss-cross history counts, so no choice of one hides a change. Without a common ancestor (`merge-base` exits with 1 and prints nothing), the base is the empty tree (`hash-object -t tree --stdin`, which names it in the repository's object format), so every path of the head counts;
 - each commit: `rev-list --parents <head> --not <main>`, the commits the head reaches and main does not, a merge's second parents included, and for each one the same `diff-tree` against each of its parents, a root commit against the empty tree. Of those paths, a commit keeps only the ones where `diff-tree <main> <commit>` shows it differs from the current main: a path it holds exactly as main does adds nothing to main, so a merge of main does not list what main added, while a crafted merge that reverts a file to an old main still differs and is listed, even when a later merge puts the file back.
+
+For a head on a hard floor, `diffOf()` also reads `ls-tree -r -z --full-tree <head>`, the whole tree, because git would read a path given to it as a pattern. A record of another shape leaves the head unread.
 
 A landing asks one thing more of each commit (`ofEachCommitSinceItsMergeBase()`): a path stays only where the commit also differs from at least one of its own merge bases with the landing's main.
 
