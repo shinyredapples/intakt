@@ -66,6 +66,10 @@ enum LedgerEventKind: string
     case ChangeHandedToIntakt = 'change_handed_to_intakt';
     case ChangeNotHandedToIntakt = 'change_not_handed_to_intakt';
     case OwnerAsked = 'owner_asked';
+    case OwnerWaitQueued = 'owner_wait_queued';
+    case OwnerPlaceTaken = 'owner_place_taken';
+    case OwnerPlaceReturned = 'owner_place_returned';
+    case OwnerWaitEnded = 'owner_wait_ended';
     case OwnerDecisionsShown = 'owner_decisions_shown';
     case HandOverPublicationQueued = 'hand_over_publication_queued';
     case MainHalted = 'main_halted';

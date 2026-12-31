@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\HardenedGit;
@@ -18,6 +19,7 @@ use Intakt\Core\Git\UseCase\ListProtectedChanges\ProtectedHeadsOfMirrors;
 use Intakt\Core\Git\UseCase\ReadDecisionHead\DecisionHeadsOfMirrors;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -34,7 +36,11 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictNeed;
+use Intakt\Core\Review\Domain\OwnerWaitLines;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\ReviewSubject;
+use Intakt\Core\Review\Domain\ReviewTarget;
+use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
 use Intakt\Core\Review\UseCase\PublishVerdict\AskAboutVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
@@ -47,11 +53,13 @@ use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictsBehindRequests;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
+use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\OwnerAnswers;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
@@ -65,8 +73,11 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
@@ -113,6 +124,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(VerdictsBehindRequests::class)]
 #[CoversClass(DecisionHeadsOfMirrors::class)]
 #[CoversClass(FinalAskReadiness::class)]
+#[CoversClass(OwnerPlaces::class)]
 #[CoversClass(PublishVerdictHandler::class)]
 #[CoversClass(RecoverVerdictPublication::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
@@ -122,10 +134,11 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 {
     use BuildOnASlot;
 
-    private const string PROJECTS = "projects:\n    alpha:\n        watch: { repository: /nowhere/widget, base: main, task: Review the pull request., github: acme/widget }\n";
+    private const string PROJECTS = "projects:\n    alpha:\n        watch: { repository: /nowhere/widget, base: main, task: Review the pull request., github: acme/widget }\n    beta:\n        watch: { repository: /nowhere/gadget, base: main, task: Review the pull request., github: acme/gadget }\n";
     private const string START = '2026-11-25T10:00:00+00:00';
     private const string DEFERRED = 'pending: Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
     private const string WAITS = 'pending: Intakt approves this head; it touches protected paths and waits for the owner.';
+    private const string QUEUED = 'pending: Intakt approves this head; the owner is asked about it once fewer heads wait for an answer.';
     private const string ANSWERED = 'pending: Intakt approves this head; it needs the owner, who has already answered.';
     private const string BOT_WAITS = 'pending: Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
 
@@ -186,6 +199,71 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([self::WAITS], $this->statuses());
         self::assertSame(['status:waiting-on-you'], $this->pull->conversation->labels);
         self::assertStringContainsString('- <code>bin/check</code>', implode("\n", $this->pull->conversation->comments));
+    }
+
+    // On a head whose decisions were never read, because a question about a decision is asked whatever the cap and takes no place.
+    public function testAtTheCapAReadyHeadIsQueuedInSilenceAndAskedOnceAPlaceFrees(): void
+    {
+        array_map($this->waitsInAnotherProject(...), [1, 2, 3]);
+        $slots = self::getContainer()->get(BuildSlots::class);
+        $slots->open(1);
+        $this->openPullOf('bin/check');
+        $this->pull->mainInHead = str_repeat('9', 40);
+        $this->reviewed(self::neutral());
+        $this->passAt('+0 minutes');
+        $this->passAt('+10 minutes');
+        $queued = [$this->shown()[0], $this->pull->conversation->labels, $this->statuses(), $slots->isFree(1), $this->placeLines()];
+
+        new WatcherLedger($this->fixture->ledger())->ownerDecided('beta', $this->listedInAnotherProject(2), new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-25T10:12:00+00:00')));
+        $this->passAt('+20 minutes');
+        $this->passAt('+7 days');
+
+        self::assertSame([0, ['status:in-review'], [self::QUEUED], true, ['owner_wait_queued']], $queued);
+        self::assertSame([1, ['status:waiting-on-you'], [self::QUEUED, self::WAITS]], [$this->shown()[0], $this->pull->conversation->labels, $this->statuses()]);
+        self::assertSame(['owner_wait_queued', 'owner_place_taken'], $this->placeLines());
+    }
+
+    public function testAnEarlyQuestionGoesOutAtTheCapAndTakesNoPlace(): void
+    {
+        array_map($this->waitsInAnotherProject(...), [1, 2, 3]);
+        $this->openPullOf('bin/check');
+        $this->reviewed(self::neutral());
+
+        $this->passAt('+0 minutes');
+
+        self::assertSame([1, [self::WAITS], []], [$this->shown()[0], $this->statuses(), $this->placeLines()]);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(RecordedHandedOverPull): void, list<string>}>
+     */
+    public static function failedRequests(): iterable
+    {
+        yield 'refused, so the place goes back' => [static function (RecordedHandedOverPull $pull): void { $pull->takesComments = false; }, ['owner_place_taken', 'owner_place_returned']];
+        yield 'stored without an answer, so the owner reads it and the place stays' => [static function (RecordedHandedOverPull $pull): void { $pull->answersComments = false; }, ['owner_place_taken']];
+    }
+
+    /**
+     * @param Closure(RecordedHandedOverPull): void $fail
+     * @param list<string>                          $places
+     */
+    #[DataProvider('failedRequests')]
+    public function testAFailedRequestGivesItsPlaceBackUnlessItWasPosted(Closure $fail, array $places): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->mainInHead = str_repeat('9', 40);
+        $this->pull->ciConclusion = null;
+        $this->reviewed(self::neutral());
+        $this->passAt('+0 minutes');
+        $this->pull->ciConclusion = 'success';
+        $fail($this->pull);
+
+        $this->failsToDeliver(fn () => $this->passAt('+10 minutes'));
+        $failed = $this->placeLines();
+        [$this->pull->takesComments, $this->pull->answersComments] = [true, true];
+        $this->passAt('+30 minutes');
+
+        self::assertSame([$places, 1, 'owner_place_taken'], [$failed, $this->shown()[0], array_last($this->placeLines())]);
     }
 
     // Delivered twice, because Messenger hands a message out again when its worker stopped before it acknowledged it.
@@ -1477,6 +1555,33 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function entities(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    // An approved head of another project with its request on the ledger, because the cap counts the heads of the whole install.
+    private function waitsInAnotherProject(int $number): void
+    {
+        $listed = $this->listedInAnotherProject($number);
+        $command = $this->fixture->commandFor($listed->id->value, 2);
+        $identity = $this->fixture->identityFor(RoundFixture::TASK, $listed->head->hash);
+        $this->fixture->publish(new RunReviewRound(new ReviewTarget(new ReviewSubject('beta', $this->install, RoundFixture::TASK, 'diff'), $identity), $command->panel, $command->round), self::neutral(), HeadStatus::Pending);
+        $this->judged = count($this->fixture->judgings());
+        $this->entities()->persist(new SeenChange('beta', $listed->id->value, $listed));
+        $this->entities()->flush();
+        $payload = ['project' => 'beta', 'change' => $listed->id->value, 'head' => $listed->head->hash, 'round' => 'round-'.$number, 'cause' => 'dependency_bot'];
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function placeLines(): array
+    {
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(...OwnerWaitLines::KINDS), false));
+    }
+
+    private function listedInAnotherProject(int $number): OpenChange
+    {
+        return new OpenChange(new ChangeId('https://github.com/acme/gadget/pull/'.$number), new CommitId(str_repeat((string) $number, 40)), new DateTimeImmutable('2026-11-25T09:00:00+00:00'));
     }
 
     // The requests on the pull request and the owner's lines of the ledger, the two places a second request would show.

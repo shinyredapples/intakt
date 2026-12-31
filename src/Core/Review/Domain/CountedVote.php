@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Domain;
 
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\DroppedFinding;
@@ -44,7 +45,7 @@ final readonly class CountedVote
         $this->refuted = array_values(array_filter($judged->dropped, static fn (DroppedFinding $dropped): bool => $dropped->isRefuted()));
     }
 
-    // A changes verdict counts as changes only with a finding on the act list, as approval when each of its findings is either a P3 the judge deferred or rejected or a claim the head's declaration refuted, and otherwise as blocked, because the builder would be sent back with nothing to act on; a changes verdict without findings, which the vendor already refuses, counts as given.
+    // A changes verdict counts as changes only with a finding on the act list, as approval when each of its findings is either a P3, or one about an unchanged line, that the judge deferred or rejected, or a claim the head's declaration refuted, and otherwise as blocked, because the builder would be sent back with nothing to act on; a changes verdict without findings, which the vendor already refuses, counts as given.
     public function of(Verdict $verdict): Decision
     {
         if (Decision::Changes !== $verdict->verdict) {
@@ -65,7 +66,7 @@ final readonly class CountedVote
 
         return match (true) {
             array_any($all, fn (Finding $reported): bool => in_array($reported->id, $this->actIds, true)) => Decision::Changes,
-            array_all($verdict->findings, fn (Finding $finding, int $at): bool => $this->isSetAside($finding, $matches[$at])) => Decision::Approve,
+            array_all($verdict->findings, fn (Finding $finding, int $at): bool => $this->isSetAside($finding, $matches[$at], $verdict->proof())) => Decision::Approve,
             default => Decision::Blocked,
         };
     }
@@ -95,13 +96,13 @@ final readonly class CountedVote
             && $finding->search_target?->value === $reported->search_target?->value));
     }
 
-    // By the judge's own defer or reject mark, or by the head's declaration of the name the finding says is missing, because a finding the quote check dropped was never judged and a judge answer that could not be read marks nothing, and neither may turn a changes verdict into an approval; the mark from the ledger's finding, because its severity is the one the judge and the act list go by.
+    // By the judge's own defer or reject mark, or by the head's declaration of the name the finding says is missing, because a finding the quote check dropped was never judged and a judge answer that could not be read marks nothing, and neither may turn a changes verdict into an approval; the mark from the ledger's finding, because its severity is the one the judge and the act list go by. A P1 or P2 is set aside only as one about an unchanged line, and only for a verdict with an approval's proof, because a reviewer that read nothing or cut input must never count as approving (a P3-only verdict without one was refused already).
     /**
      * @param list<Finding> $matches
      */
-    private function isSetAside(Finding $finding, array $matches): bool
+    private function isSetAside(Finding $finding, array $matches, ?ApprovalProof $proof): bool
     {
-        return [] !== $matches && array_all($matches, fn (Finding $reported): bool => (Severity::P3 === $reported->severity && in_array($reported->id, $this->setAsideIds, true)) || $this->isRefutedFor($finding, $reported));
+        return [] !== $matches && array_all($matches, fn (Finding $reported): bool => (in_array($reported->id, $this->setAsideIds, true) && (Severity::P3 === $reported->severity || $proof instanceof ApprovalProof)) || $this->isRefutedFor($finding, $reported));
     }
 
     // Only for the reviewer whose finding it is, by the same text, the same search target and the same cited file as the refuted one, because another reviewer repeating the id may claim something the declaration does not disprove, and the cited file's namespace and imports decide which name a target resolves to.

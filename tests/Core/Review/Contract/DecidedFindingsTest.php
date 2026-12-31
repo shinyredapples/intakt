@@ -8,6 +8,7 @@ use Intakt\Core\Review\Contract\DecidedFinding;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUp;
 use Intakt\Core\Review\Contract\Mark;
@@ -252,6 +253,43 @@ final class DecidedFindingsTest extends TestCase
         $decided = DecidedFindings::of($this->marks(['a' => Mark::Act]), [$this->proposal('a', FixableBy::Builder)]);
 
         self::assertEquals([$this->proposal('a', FixableBy::Builder)], $decided->actList);
+    }
+
+    public function testAP1OrP2AboutAnUnchangedLineFollowsItsMarkWhileOneAboutAChangedLineStaysOnTheActList(): void
+    {
+        $findings = [
+            $this->finding('F1', Severity::P1),
+            $this->finding('F2', Severity::P2),
+            $this->finding('F3', Severity::P2),
+            $this->finding('F4', Severity::P1),
+            $this->finding('F5', Severity::P2),
+        ];
+        $call = $this->marks(['F1' => Mark::Defer, 'F2' => Mark::Reject, 'F3' => Mark::Act, 'F4' => Mark::Defer])
+            ->withUnchangedLines(new FindingIds('F1', 'F2', 'F3', 'F5'));
+
+        $judged = DecidedFindings::of($call, $findings);
+
+        self::assertSame(['F3', 'F4', 'F5'], array_column($judged->actList, 'id'));
+        self::assertEquals([new FollowUp($findings[0])], $judged->followUps);
+        self::assertSame([$findings[1]], $judged->rejected);
+    }
+
+    public function testAGateGapP2AboutAnUnchangedLineFollowsItsMarkToo(): void
+    {
+        $finding = $this->gateGap('F1', Severity::P2);
+        $call = $this->marks(['F1' => Mark::Defer])->withUnchangedLines(new FindingIds('F1'));
+
+        $judged = DecidedFindings::of($call, [$finding]);
+
+        self::assertSame([], $judged->actList);
+        self::assertEquals([new FollowUp($finding)], $judged->followUps);
+    }
+
+    public function testRewritingTheMarksKeepsWhichFindingsAreAboutUnchangedLines(): void
+    {
+        $call = $this->marks([])->withUnchangedLines(new FindingIds('F1'))->withMarks([new DecidedFinding('F1', Mark::Defer)]);
+
+        self::assertSame([], DecidedFindings::of($call, [$this->finding('F1', Severity::P2)])->actList);
     }
 
     /**

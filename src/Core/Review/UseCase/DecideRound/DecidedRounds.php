@@ -165,20 +165,6 @@ final readonly class DecidedRounds
         return $this->change->of($round->diff(), $round->checkoutRoot());
     }
 
-    // Null when the head holds no regular file at exactly that path, read with the bounds of the declaration check, because the path comes from the reviewer's text and a link's target is another file.
-    public function headContentOf(ReviewRound $round, ?string $path): ?string
-    {
-        if (null === $path) {
-            return null;
-        }
-
-        try {
-            return CheckedOutFile::contentBehindNoLinkOf(new Checkout($round->checkoutRoot()), $path);
-        } catch (CheckoutNotADirectory) {
-            return null;
-        }
-    }
-
     // Checked again under the round's lock, because another worker may have judged the round while this one waited for the model, or recorded its judging as failed for good and queued its publication already, before a restart handed the judging out again; false then, so the caller announces only a judge transition that committed. The settlements are queued in the same transaction on the Doctrine queue, so they commit with the judge transition: a failure after it cannot lose them, and a redelivery that finds the round judged has nothing left to send. The round's review slot is freed in it too, so it is free exactly when the verdict commits.
     /**
      * @param list<SettleRejectedFinding> $settle
@@ -219,14 +205,14 @@ final readonly class DecidedRounds
         $proofs = $this->judgedRounds->proofsOf($round->id()->toRfc4122());
 
         foreach ($round->reviewers() as $reviewer) {
-            $verdict = $this->verdicts->ofReviewer($reviewer);
+            $verdict = $this->withProof($this->verdicts->ofReviewer($reviewer), $proofs[$reviewer->id()->toRfc4122()] ?? null);
 
             if ($verdict instanceof Verdict) {
                 $votes[$reviewer->id()->toRfc4122()] = $counted->of($verdict);
             }
 
             if (ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName())) {
-                $codeVerdicts[$reviewer->id()->toRfc4122()] = $this->withProof($verdict, $proofs[$reviewer->id()->toRfc4122()] ?? null);
+                $codeVerdicts[$reviewer->id()->toRfc4122()] = $verdict;
             } else {
                 $otherReviewers[] = $reviewer->id()->toRfc4122();
             }
@@ -238,7 +224,7 @@ final readonly class DecidedRounds
         return $this->asksForChanges($round, $counted, $judged) ? $counted->withBudget(new ReviewedHeadBudget()->outcomeOfRejection($reviewedHead, $judged)) : $counted;
     }
 
-    // With the proof the ledger recorded, because a stored verdict reads back without one and the split counts only a proven dissent.
+    // With the proof the ledger recorded, because a stored verdict reads back without one and both the split and a set-aside blocking finding count only a proven dissent.
     private function withProof(?Verdict $verdict, ?ApprovalProof $proof): ?Verdict
     {
         return $proof instanceof ApprovalProof ? $verdict?->provedBy($proof) : $verdict;
