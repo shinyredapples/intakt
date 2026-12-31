@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\TestPasses;
 use Intakt\Gates\TestsGate;
+use Intakt\Gates\TestsPass;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 #[CoversClass(TestsGate::class)]
