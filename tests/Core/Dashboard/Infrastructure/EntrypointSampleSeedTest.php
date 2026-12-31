@@ -243,7 +243,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testWithoutASampleRepositoryTheAddressProbeNeverRuns(): void
     {
-        $this->startEntrypoint(['PATH' => $this->countingSleep().':'.$this->stubPrograms().':'.getenv('PATH')]);
+        $this->startWithFastPolls([]);
         $this->waitForTheServer();
 
         $this->waitForMorePolls();
@@ -716,7 +716,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testTheDashboardAddressIsPrintedOnlyOnceTheServerHealthCommandPasses(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '2']);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '2']);
 
         $this->waitForTheAddress();
 
@@ -726,7 +726,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testASlowBoardIsNeverRequestedByTheAddressProbe(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'CURL_SECONDS' => (string) self::SECONDS_TO_HOLD, 'HEALTH_FAILURES' => '1']);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'CURL_SECONDS' => (string) self::SECONDS_TO_HOLD, 'HEALTH_FAILURES' => '1']);
 
         $this->waitForTheAddress();
         $this->waitForMorePolls();
@@ -736,7 +736,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testTheStartMessageNamesThePublishedAddress(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'SERVER_PORT' => '7781', 'DASHBOARD_PORT' => '8080']);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'SERVER_PORT' => '7781', 'DASHBOARD_PORT' => '8080']);
 
         $this->waitForTheAddress('http://localhost:8080');
 
@@ -745,7 +745,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testAProbeThatNeverPassesGivesUpAfterItsAttemptsAndPrintsNoAddress(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1000', 'INTAKT_PROBE_ATTEMPTS' => '3', 'INTAKT_PROBE_MAX_GAP' => '1']);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1000', 'INTAKT_PROBE_ATTEMPTS' => '3', 'INTAKT_PROBE_MAX_GAP' => '1']);
         $this->waitForErrorOutputOf('did not report healthy after 3 checks');
 
         $this->waitForMorePolls();
@@ -786,7 +786,7 @@ final class EntrypointSampleSeedTest extends TestCase
     #[DataProvider('invalidProbeCounts')]
     public function testAnInvalidProbeCountFallsBackAndKeepsTheLoopAlive(string $name, string $given): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1', $name => $given]);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1', $name => $given]);
 
         $this->waitForTheAddress();
 
@@ -806,7 +806,7 @@ final class EntrypointSampleSeedTest extends TestCase
     #[DataProvider('probeSecondsOverrides')]
     public function testTheProbeTimeLimitIsPositiveAndReadAsDecimal(string $given, string $used): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1', 'INTAKT_PROBE_SECONDS' => $given]);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1', 'INTAKT_PROBE_SECONDS' => $given]);
 
         $this->waitForTheAddress();
 
@@ -815,7 +815,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testAnAttemptCountWithALeadingZeroIsReadAsDecimal(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1000', 'INTAKT_PROBE_ATTEMPTS' => '08', 'INTAKT_PROBE_MAX_GAP' => '01']);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1000', 'INTAKT_PROBE_ATTEMPTS' => '08', 'INTAKT_PROBE_MAX_GAP' => '01']);
 
         $this->waitForErrorOutputOf('did not report healthy after 8 checks');
     }
@@ -844,7 +844,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testTheDemoStartPrintsTheDashboardAddressAndNotTheReviewCommand(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
         $this->waitForTheAddress();
 
         $this->waitForMorePolls();
@@ -855,7 +855,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testTheDashboardAddressIsTheLastThingTheStartPrints(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1']);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'HEALTH_FAILURES' => '1']);
         $this->waitForTheAddress();
 
         $this->waitForMorePolls();
@@ -867,7 +867,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testTheDashboardAddressIsPrintedOnceNotOnEveryPoll(): void
     {
-        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
+        $this->startWithFastPolls(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml']);
         $this->waitForTheAddress();
         $asked = substr_count($this->calls(), "\nphp bin/console intakt:server:health");
 
@@ -924,7 +924,7 @@ final class EntrypointSampleSeedTest extends TestCase
 
     public function testWithoutASampleRepositoryTheStartNeverAsksForTheDashboardAddress(): void
     {
-        $this->startEntrypoint([]);
+        $this->startWithFastPolls([]);
         $this->waitForTheServer();
 
         $this->waitForMorePolls();
@@ -1070,6 +1070,19 @@ final class EntrypointSampleSeedTest extends TestCase
         $this->entrypoint->start();
     }
 
+    /**
+     * @param array<string, string> $environment
+     * @param list<string>|null     $command
+     */
+    private function startWithFastPolls(array $environment, ?array $command = null): void
+    {
+        $this->entrypoint = $this->entrypointWith([
+            'PATH' => $this->countingSleep().':'.$this->stubPrograms().':'.getenv('PATH'),
+            ...$environment,
+        ], $command);
+        $this->entrypoint->start();
+    }
+
     // A DEBUG trap in the entrypoint's own shell notes the pass on which the poll collects an attempt (it clears probe_pid after the wait) and the pass on which it starts the next one, because a gap read from the entrypoint's passes moves neither on a slow machine nor with an attempt that ends late; the clearing before the first pass is skipped.
     /**
      * @param array<string, string> $environment
@@ -1081,14 +1094,12 @@ final class EntrypointSampleSeedTest extends TestCase
         trap 'if (( BASHPID == $$ && ${pass:-0} > 0 )); then case $BASH_COMMAND in "probe_pid=") echo "the probe was collected on pass $pass" >> "$CALLS";; "probe_pid=\$!") echo "the probe started on pass $pass" >> "$CALLS";; esac; fi' DEBUG
         source "$ENTRYPOINT"
         BASH_WRAP;
-        $this->entrypoint = $this->entrypointWith([
-            'PATH' => $this->countingSleep().':'.$this->stubPrograms().':'.getenv('PATH'),
+        $this->startWithFastPolls([
             'ENTRYPOINT' => $this->entrypointFile(),
             'INTAKT_SAMPLE_REPOSITORY' => '/data/sample',
             'INTAKT_CONFIG' => $this->directory.'/intakt.yaml',
             ...$environment,
         ], ['bash', '-c', $traced]);
-        $this->entrypoint->start();
     }
 
     // A stand-in od holds each start after the token check until the test lets it go, so the test forces both starts past the check before either writes.
@@ -1143,20 +1154,25 @@ final class EntrypointSampleSeedTest extends TestCase
         return $folder;
     }
 
-    private function healthChecksDuringTheWarmup(): string
-    {
-        $checks = @file_get_contents($this->callsFile().'.during-warmup');
-
-        return is_string($checks) ? $checks : '';
-    }
-
-    // A stand-in sleep that notes each of the poll's one-second pauses and then pauses as the real one does, so a test can count the poll's passes.
+    // The probe counts passes, so only its poll can run faster. Wait for the server because a slow start could use up the attempts.
     private function countingSleep(): string
     {
         $folder = $this->directory.'/counting';
         $sleep = new ExecutableFinder()->find('sleep');
         self::assertNotNull($sleep);
-        new Filesystem()->dumpFile($folder.'/sleep', "#!/bin/bash\n[[ \$* == 1 ]] && echo 'the poll sleeps' >> \"\$CALLS\"\nexec ".escapeshellarg($sleep)." \"\$@\"\n");
+        $program = escapeshellarg($sleep);
+        new Filesystem()->dumpFile($folder.'/sleep', <<<BASH
+            #!/bin/bash
+            if [[ \$* == 1 ]]; then
+                for _ in {1..600}; do
+                    grep -q '^frankenphp run' "\$CALLS" && break
+                    {$program} 0.1
+                done
+                echo 'the poll sleeps' >> "\$CALLS"
+                set -- 0.1
+            fi
+            exec {$program} "\$@"
+            BASH);
         new Filesystem()->chmod($folder.'/sleep', 0755);
 
         return $folder;
@@ -1295,8 +1311,23 @@ final class EntrypointSampleSeedTest extends TestCase
         $filesystem = new Filesystem();
         // A consumer started without --quiet prints Symfony's banner (the success line to standard output, the comments to standard error) only once the review block is out (bounded), so the test forces the order a slow consumer start takes; with CONSUMERS_IGNORE_SIGTERM a consumer ignores the stop like one whose worker does not exist yet (upstream/messenger-consume-ignores-early-sigterm), so the stop runs its whole grace period; with SHOW_SECONDS the review block takes that long and notes its end, so the test forces a stop that arrives while it runs; the health command notes the time of each call so a test reads the spacing of the attempts, answers late or never so a test forces a server that is not ready yet, waits for the server to have started on the call numbered HEALTH_LATE_EXIT, so that call always fails after its failure line, and keeps it alive until three more polls began so a test forces an attempt the poll collects late, and can ignore the stop signal so a test forces a probe that has to be killed.
         $filesystem->dumpFile($programs.'/php', "#!/bin/bash\n[[ \$1 == -r ]] && exec ".escapeshellarg(PHP_BINARY)." \"\$@\"\necho \"php \$*\" >> \"\$CALLS\"\ncase \"\$*\" in *messenger:consume*) [[ \" \$* \" == *' --quiet '* ]] || { for _ in {1..600}; do grep -q intakt:sample:show \"\$CALLS\" && break; sleep 0.1; done; sleep 0.3; echo ' [OK] Consuming messages from transport.'; echo ' // Quit the worker with CONTROL-C.' >&2; }; [[ -n \${CONSUMERS_IGNORE_SIGTERM:-} ]] && { trap '' TERM; echo 'a consumer ignores the stop' >> \"\$CALLS\"; }; exec sleep 60 </dev/null >/dev/null 2>&1;; *intakt:server:health*) if [[ -n \${HEALTH_IGNORE_TERM:-} ]]; then trap '' TERM; else trap 'exit 143' TERM; fi; echo \"health url \$FRANKENPHP_ADMIN_URL\" >> \"\$CALLS\"; [[ -n \${HEALTH_SECONDS:-} ]] && { sleep \"\$HEALTH_SECONDS\" </dev/null >/dev/null 2>&1 & wait \$!; echo 'the slow health ended' >> \"\$CALLS\"; }; [[ \${HEALTH_LATE_EXIT:-} == \$(grep -c '^php bin/console intakt:server:health' \"\$CALLS\") ]] && { for _ in {1..600}; do grep -q '^frankenphp run' \"\$CALLS\" && break; sleep 0.1; done; }; grep -q '^frankenphp run' \"\$CALLS\" || exit 1; (( \$(grep -c '^php bin/console intakt:server:health' \"\$CALLS\") > \${HEALTH_FAILURES:-0} )) || { echo 'the health check failed' >> \"\$CALLS\"; [[ \${HEALTH_LATE_EXIT:-} == \$(grep -c '^php bin/console intakt:server:health' \"\$CALLS\") ]] && { polls=\$(grep -c '^the poll sleeps\$' \"\$CALLS\"); for _ in {1..600}; do (( \$(grep -c '^the poll sleeps\$' \"\$CALLS\") >= polls + 3 )) && break; sleep 0.1; done; }; exit 1; }; exit 0;; *intakt:sample:seed*) [[ -e var/cache/test/image-container ]] && { echo 'the image container survived until the seed' >&2; exit 3; }; echo \"\$MCP_OWNER_TOKEN \$MCP_OWNER_ACCESS\" > \"\$CALLS.seen\"; echo \"\${OPENAI_COMPATIBLE_BASE_URL:-} \${OPENAI_COMPATIBLE_API_KEY:-}\" > \"\$CALLS.compatible\"; [[ -n \${SECRETS_SEEN:-} ]] && echo \"\$APP_SECRET \$MERCURE_JWT_SECRET\" > \"\$SECRETS_SEEN\"; mkdir -p var/cache/test; touch var/cache/test/seeded-container; exit \"\${SEED_STATUS:-0}\";; *cache:warmup*) exit \"\${WARMUP_STATUS:-0}\";; *intakt:demo:create*) exit \"\${CREATE_STATUS:-0}\";; *intakt:ai:tiers*) exit \"\${TIERS_STATUS:-0}\";; *intakt:ai:check-startup-clis*) exit \"\${CLI_CHECK_STATUS:-0}\";; *intakt:sample:show*) [[ -n \${SHOW_SECONDS:-} ]] && { sleep \"\$SHOW_SECONDS\" </dev/null >/dev/null 2>&1; echo 'the slow show ended' >> \"\$CALLS\"; }; echo 'the review block'; exit \"\${SHOW_STATUS:-0}\";; esac\nexit 0\n");
-        // The server notes its run only after the scheduler watcher (bounded): the entrypoint starts them in parallel, so the test forces the order it must survive.
-        $filesystem->dumpFile($programs.'/frankenphp', "#!/bin/bash\ncase \"\$*\" in *validate*) ;; *) for _ in {1..600}; do grep -q scheduler_watcher \"\$CALLS\" && break; sleep 0.1; done;; esac\necho \"frankenphp \$*\" >> \"\$CALLS\"\ncase \"\$*\" in *validate*) [[ -n \${SECRETS_SEEN:-} ]] && echo \"\$APP_SECRET \$MERCURE_JWT_SECRET\" > \"\$SECRETS_SEEN\"; exit 0;; esac\necho 'the server started'\nexec sleep 60 </dev/null >/dev/null 2>&1\n");
+        // The server prints after the watcher starts but before it records readiness because the next poll can print the address.
+        $filesystem->dumpFile($programs.'/frankenphp', <<<'BASH'
+            #!/bin/bash
+            if [[ $* != *validate* ]]; then
+                for _ in {1..600}; do
+                    grep -q scheduler_watcher "$CALLS" && break
+                    sleep 0.1
+                done
+                echo 'the server started'
+            fi
+            echo "frankenphp $*" >> "$CALLS"
+            if [[ $* == *validate* ]]; then
+                [[ -n ${SECRETS_SEEN:-} ]] && echo "$APP_SECRET $MERCURE_JWT_SECRET" > "$SECRETS_SEEN"
+                exit 0
+            fi
+            exec sleep 60 </dev/null >/dev/null 2>&1
+            BASH);
         // The health check answers only once the server runs and after CURL_FAILURES refused calls, so the test forces a start where the server is not up yet; with CURL_SECONDS every call takes that long and notes its end, so the test forces a stop that arrives while one runs; the TERM trap is its first statement and kills the pause only once one started ($! stays empty until then), so a stop in any order ends the call and no pause outlives the test.
         $filesystem->dumpFile($programs.'/curl', "#!/bin/bash\ntrap '[[ -n \$! ]] && kill \$! 2>/dev/null; exit 143' TERM\necho \"curl \$*\" >> \"\$CALLS\"\n[[ -n \${CURL_SECONDS:-} ]] && { sleep \"\$CURL_SECONDS\" </dev/null >/dev/null 2>&1 & wait \$!; echo 'the slow curl ended' >> \"\$CALLS\"; }\ngrep -q '^frankenphp run' \"\$CALLS\" || exit 7\n(( \$(grep -c '^curl ' \"\$CALLS\") > \${CURL_FAILURES:-0} )) || exit 7\nexit 0\n");
         // The real timeout, found on the test's own path (the stand-ins are not on it), with its arguments noted, so a test reads the limit the probe was given.
@@ -1306,6 +1337,13 @@ final class EntrypointSampleSeedTest extends TestCase
         $filesystem->chmod([$programs.'/php', $programs.'/frankenphp', $programs.'/curl', $programs.'/timeout'], 0755);
 
         return $programs;
+    }
+
+    private function healthChecksDuringTheWarmup(): string
+    {
+        $checks = @file_get_contents($this->callsFile().'.during-warmup');
+
+        return is_string($checks) ? $checks : '';
     }
 
     private function waitForTheAddress(string $address = 'http://localhost:7781'): void
@@ -1321,32 +1359,36 @@ final class EntrypointSampleSeedTest extends TestCase
 
     private function waitForTheCall(string $call): void
     {
-        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
-
-        while (hrtime(true) < $deadline && !str_contains($this->calls(), $call)) {
-            usleep(50_000);
-        }
+        $this->waitForCalls($call, count: 1);
 
         self::assertStringContainsString($call, $this->calls(), $this->entrypoint->getErrorOutput());
     }
 
-    // Two and a half polls of the entrypoint's one-second loop, so a step it repeats or prints later would have run.
+    // Three new pauses cover at least two full passes because the first can start just after the observed event.
     private function waitForMorePolls(): void
     {
-        usleep(2_500_000);
+        $target = substr_count($this->calls(), 'the poll sleeps') + 3;
+        $this->waitForCalls('the poll sleeps', $target);
+
+        self::assertGreaterThanOrEqual($target, substr_count($this->calls(), 'the poll sleeps'), $this->entrypoint->getErrorOutput());
     }
 
     private function waitForTheConsumersToIgnoreTheStop(): void
     {
         // The async consumer (MESSENGER_CONSUMERS is 1), the scheduler watcher and the resume worker: a count of the consumers seen so far would pass with only the first one up.
         $consumers = 3;
-        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
-
-        while (hrtime(true) < $deadline && substr_count($this->calls(), 'a consumer ignores the stop') < $consumers) {
-            usleep(50_000);
-        }
+        $this->waitForCalls('a consumer ignores the stop', $consumers);
 
         self::assertSame($consumers, substr_count($this->calls(), 'a consumer ignores the stop'), $this->entrypoint->getErrorOutput());
+    }
+
+    private function waitForCalls(string $call, int $count): void
+    {
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+
+        while (hrtime(true) < $deadline && substr_count($this->calls(), $call) < $count) {
+            usleep(50_000);
+        }
     }
 
     // The signal reaches only the entrypoint, as a container stop does, so its children end only when its trap runs.
