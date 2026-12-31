@@ -40,6 +40,16 @@ final readonly class KeptMysqlSchema implements KeptSchema
         return $this->file()->holds($this->fingerprint($definitions));
     }
 
+    /**
+     * @param array<string, string> $definitions
+     */
+    public function fingerprint(array $definitions): string
+    {
+        $triggers = $this->connection->fetchAllNumeric('SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_statement FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY trigger_name');
+
+        return hash('sha256', json_encode([preg_replace('/ AUTO_INCREMENT=\d+/', '', $definitions), $triggers], JSON_THROW_ON_ERROR));
+    }
+
     public function remember(): void
     {
         $this->file()->write($this->fingerprint($this->definitions()));
@@ -71,16 +81,6 @@ final readonly class KeptMysqlSchema implements KeptSchema
     private function file(): SchemaFingerprintFile
     {
         return new SchemaFingerprintFile($this->connection->fetchNumeric('SELECT @@hostname, @@port, DATABASE()'));
-    }
-
-    /**
-     * @param array<string, string> $definitions
-     */
-    public function fingerprint(array $definitions): string
-    {
-        $triggers = $this->connection->fetchAllNumeric('SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_statement FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY trigger_name');
-
-        return hash('sha256', json_encode([preg_replace('/ AUTO_INCREMENT=\d+/', '', $definitions), $triggers], JSON_THROW_ON_ERROR));
     }
 
     // Also the tables whose identity counter moved, because rows that were deleted or rolled back leave it where it was.

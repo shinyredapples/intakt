@@ -72,6 +72,16 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
         return $this->file()->holds($this->fingerprint($definitions));
     }
 
+    /**
+     * @param array<string, string> $definitions
+     */
+    public function fingerprint(array $definitions): string
+    {
+        $others = $this->connection->fetchAllNumeric(self::OTHER_RELATIONS, [$this->leftOut], [ArrayParameterType::STRING]);
+
+        return hash('sha256', json_encode([$definitions, $others], JSON_THROW_ON_ERROR));
+    }
+
     public function remember(): void
     {
         $this->file()->write($this->fingerprint($this->definitions()));
@@ -95,16 +105,6 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
     private function file(): SchemaFingerprintFile
     {
         return new SchemaFingerprintFile($this->connection->fetchNumeric('SELECT inet_server_addr(), inet_server_port(), current_database(), current_schema()'));
-    }
-
-    /**
-     * @param array<string, string> $definitions
-     */
-    public function fingerprint(array $definitions): string
-    {
-        $others = $this->connection->fetchAllNumeric(self::OTHER_RELATIONS, [$this->leftOut], [ArrayParameterType::STRING]);
-
-        return hash('sha256', json_encode([$definitions, $others], JSON_THROW_ON_ERROR));
     }
 
     /**

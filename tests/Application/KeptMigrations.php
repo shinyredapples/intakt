@@ -24,7 +24,7 @@ final readonly class KeptMigrations
         $this->folder = FolderOfThisProcess::named('kept-migrations');
     }
 
-    // False when the server holds another schema than the migrations left, as after a test that built its own.
+    // False after a test that built or changed the schema, because only running the migrations again undoes that.
     public function restored(): bool
     {
         $kept = $this->kept();
