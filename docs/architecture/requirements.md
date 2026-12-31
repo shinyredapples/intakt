@@ -108,7 +108,7 @@ The `phpstan` gate also runs `php` as `PHP_BINARY`: it starts the checked tree's
 | `gh`, `bash`, `cat`, and what `bin/check-result` calls ([above](#to-work-on-intakt)) | the `publish` job of `check-result.yml`, GitHub's `ubuntu-24.04` only | `gh api` reads the failed run's jobs and metadata, `gh run download` fetches each failed part's raw report with the job's read-only token (a download that fails counts as an empty report), `cat` adds the summary to the job's page | on GitHub's `ubuntu-24.04` |
 | `gh` | the `rerun` job of `release-image-rerun.yml`, GitHub's `ubuntu-24.04` only | `gh api` reads a failed release image run as it is now, `gh run rerun <id> --failed` reruns its failed jobs; `ReleaseImageRerunTest.php` needs `jq` | on GitHub's `ubuntu-24.04` |
 
-Inside the image, `.github/ci/persistence-part.sh` uses `bash`, `sort`, `mktemp` and `php`, and `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `composer` (above); the latter runs `composer install` without `GH_TOKEN` in its environment, so only the command it then runs gets the token.
+Inside the image, `.github/ci/persistence-part.sh` uses `bash`, `sort`, `mktemp`, `rm` and `php`, and `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `composer` (above); the latter runs `composer install` without `GH_TOKEN` in its environment, so only the command it then runs gets the token.
 
 ## To smoke-test the container image
 

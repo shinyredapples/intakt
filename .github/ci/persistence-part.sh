@@ -27,13 +27,15 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 1
 fi
 echo "part $part of $parts: ${#files[@]} of $all test files"
-report=$(mktemp)
+# The times are a note in the log, so nothing about their file may change the result of the part.
+log=()
+if report=$(mktemp); then log=(--log-junit "$report"); fi
 status=0
-vendor/bin/phpunit --group persistence --log-junit "$report" "${files[@]}" || status=$?
+vendor/bin/phpunit --group persistence "${log[@]}" "${files[@]}" || status=$?
 
-# The slowest files, because the parts hold as many files each but not as much work. Never the result of the part.
+# The slowest files, because the parts hold as many files each but not as much work.
 echo "slowest test files of part $part of $parts, in seconds:"
 php -r 'require "vendor/autoload.php"; $durations = new Intakt\Gates\TestDurations(getcwd()); foreach ($durations->slowest($durations->read([$argv[1]])) as $file => $seconds) { printf("%7.1f %s\n", $seconds, $file); }' "$report" \
   || echo "the times could not be read"
-rm -f "$report"
+[ -z "$report" ] || rm -f "$report" || true
 exit "$status"

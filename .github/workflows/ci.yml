@@ -468,8 +468,7 @@ jobs:
             echo "$service=${images[$service]% }" >> "$GITHUB_OUTPUT"
             echo "$service=${images[$service]% }"
           done
-  # Two jobs per engine, each with half of the test files, so no engine competes with another for one runner; the rest is
-  # in docs/architecture/ci.md.
+  # On runners of their own, because the engines competed for one; see docs/architecture/ci.md.
   persistence-engine:
     name: persistence (${{ matrix.engine }}, ${{ matrix.part }})
     needs: [changes, ref]

@@ -259,7 +259,7 @@ Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-
 
   What is left is spread over all tests, and a slower runner takes half as long again (the test run alone 10:19 in run 52598371777, 15:19 in run 52610208320). So PostgreSQL's tests went to two jobs, each with its own database.
 
-  MySQL and MariaDB followed once `check` was split too (#6312), because MySQL was then the slowest job of a run: 17:54, 12:05 and 18:08 in runs 52869988587, 52879701926 and 52886069533.
+  MySQL and MariaDB followed once `check` was split too (#6312), because MySQL was then the slowest job in two of three runs: 17:54, 12:05 and 18:08 in runs 52869988587, 52879701926 and 52886069533.
 
   `.github/ci/persistence-part.sh` takes the part, such as `1/2`, and deals out PHPUnit's own list of the group's test files (`--list-test-files`) in turn, so each file is in exactly one part and a new test needs no entry. It fails when a part holds no file or is unknown (`tests/Gates/PersistencePartTest.php`); `CiMainJobTest.php` fails when a part has no job. After the tests it names the part's ten slowest files, because the parts hold as many files each but not as much work.
 

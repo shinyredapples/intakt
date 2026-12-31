@@ -107,6 +107,32 @@ final class PersistencePartTest extends SandboxTestCase
         self::assertStringContainsString('the times could not be read', $result->output);
     }
 
+    #[TestWith([0])]
+    #[TestWith([3])]
+    public function testATemporaryFileThatCannotBeMadeLeavesTheTestsAndTheirResult(int $code): void
+    {
+        $sandbox = $this->sandboxListing(['/tests/ATest.php']);
+        $sandbox->write('code', (string) $code);
+        $this->breakCommand($sandbox, 'mktemp');
+
+        $result = $this->runPart($sandbox, '1/1');
+
+        self::assertSame($code, $result->exitCode);
+        self::assertSame(['--group', 'persistence', '/tests/ATest.php'], $this->ranIn($sandbox));
+    }
+
+    #[TestWith([0])]
+    #[TestWith([3])]
+    public function testATemporaryFileThatCannotBeRemovedLeavesTheResult(int $code): void
+    {
+        $sandbox = $this->sandboxListing(['/tests/ATest.php']);
+        $sandbox->write('code', (string) $code);
+        $this->breakCommand($sandbox, 'rm');
+
+        self::assertSame($code, $this->runPart($sandbox, '1/1')->exitCode);
+        self::assertFileExists($sandbox->root.'/called-rm');
+    }
+
     public function testAFailedListingRunsNothingAndFails(): void
     {
         $sandbox = $this->sandboxListing(['/tests/ATest.php']);
@@ -156,7 +182,13 @@ final class PersistencePartTest extends SandboxTestCase
 
     private function runPart(Sandbox $sandbox, string $part): ProcessResult
     {
-        return $sandbox->runScript(escapeshellarg(self::SCRIPT).' '.escapeshellarg($part), []);
+        return $sandbox->runScript('PATH="$PWD/bin:$PATH" '.escapeshellarg(self::SCRIPT).' '.escapeshellarg($part), []);
+    }
+
+    private function breakCommand(Sandbox $sandbox, string $command): void
+    {
+        $sandbox->write('bin/'.$command, "#!/bin/sh\n: > called-{$command}\nexit 1\n");
+        chmod($sandbox->root.'/bin/'.$command, 0o755);
     }
 
     /** @return list<string> */
