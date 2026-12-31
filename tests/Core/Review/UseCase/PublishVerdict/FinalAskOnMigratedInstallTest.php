@@ -1661,12 +1661,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $tester = new CommandTester(new Application(self::$kernel ?? self::fail('The kernel is booted before the push is looked at.'))->find('intakt:forge:push-approval'));
         $tester->execute(['repository' => $this->scenario->work->path.'/.git', 'head' => 'intakt/ci', '--project' => 'alpha', '--issue' => ScriptedIssue::NUMBER]);
 
-        return array_last(explode("\n", trim($tester->getDisplay()))) ?? '';
-    }
-
-    private function taskOfTheHeldPush(): ScriptedIssue
-    {
-        return $this->heldTask ?? self::fail('No push is held.');
+        return array_last(explode("\n", trim($tester->getDisplay())));
     }
 
     /**
@@ -1675,6 +1670,11 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function placeAndPushLines(): array
     {
         return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::PushApprovalAsked, LedgerEventKind::PushApprovalEnded, ...OwnerWaitLines::KINDS), false));
+    }
+
+    private function taskOfTheHeldPush(): ScriptedIssue
+    {
+        return $this->heldTask ?? self::fail('No push is held.');
     }
 
     private function listedInAnotherProject(int $number): OpenChange

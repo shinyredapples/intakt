@@ -15,6 +15,7 @@ final readonly class IntakePlan
      * @param list<int>             $openPullRequests
      * @param array<int, list<int>> $closingPullRequests
      * @param list<int>             $open
+     * @param list<int>             $failed
      */
     public function __construct(
         public array $ready,
@@ -24,6 +25,7 @@ final readonly class IntakePlan
         public array $openPullRequests,
         public array $closingPullRequests,
         public array $open,
+        private array $failed = [],
     ) {
     }
 
@@ -31,6 +33,12 @@ final readonly class IntakePlan
     public function isOpen(int $number): bool
     {
         return in_array($number, $this->open, true);
+    }
+
+    // Also while it is open, because a task that failed for good stays open for a person and Intakt never builds it again.
+    public function hasEnded(int $number): bool
+    {
+        return !$this->isOpen($number) || in_array($number, $this->failed, true);
     }
 
     // Ready or held, because both passed the eligibility rule and only the order or a wait sets them apart.

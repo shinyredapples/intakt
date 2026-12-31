@@ -172,9 +172,7 @@ final readonly class GitHubWorkSource implements WorkSource
 
     public function hasEnded(string $project, int $number): bool
     {
-        $plan = $this->listing->planOf($project);
-
-        return $plan instanceof IntakePlan && (!$plan->isOpen($number) || $this->isKnownToHaveFailed($project, $number));
+        return $this->listing->planOf($project)?->hasEnded($number) ?? false;
     }
 
     public function failedForGood(string $project, int $number, string $reason): void
@@ -382,18 +380,6 @@ final readonly class GitHubWorkSource implements WorkSource
         $failures = $this->store->failuresUnderTheListingLock($project);
 
         return isset($failures[$number]) || array_any($plan->dependsOn[$number] ?? [], static fn (int $target): bool => isset($failures[$target]));
-    }
-
-    // No while another writer holds the project, because the caller asks again and nothing says yet that the task failed.
-    private function isKnownToHaveFailed(string $project, int $number): bool
-    {
-        try {
-            return isset($this->store->failuresOf($project)[$number]);
-        } catch (ProjectHeldByAnotherWriter $held) {
-            $this->logger->warning('The failures of project {project} could not be read, so task #{number} counts as not ended: {reason}', ['number' => $number, 'project' => $project, 'reason' => $held->getMessage(), 'exception' => $held]);
-
-            return false;
-        }
     }
 
     /**

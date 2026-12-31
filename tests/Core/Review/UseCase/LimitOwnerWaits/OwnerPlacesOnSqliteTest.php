@@ -307,7 +307,7 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         $this->tasks = new PrioritizedTasks();
     }
 
-    // What the first worker got, what the second got in the middle of it, and what the second got afterwards.
+    // Three answers in the order they came: the first worker's, the second's in the middle of it and the second's afterwards, because each order alone can hide a place taken twice.
     /**
      * @return array{bool, string, bool}
      */
