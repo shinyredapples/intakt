@@ -24,6 +24,9 @@ final class PersistenceNeededTest extends SandboxTestCase
         yield 'the test SQLite driver' => ['tests/Support/UnsyncedSqliteDriver.php', '<?php', 'yes'];
         yield 'the test support services' => ['tests/Support/services.yaml', 'services:', 'yes'];
         yield 'the test SQLite middleware test' => ['tests/Support/UnsyncedSqliteTest.php', '<?php', 'no'];
+        yield 'the emptied database of the persistence tests' => ['tests/Application/EmptyDatabase.php', '<?php', 'yes'];
+        yield 'the migrated database of the persistence tests' => ['tests/Application/MigratedDatabase.php', '<?php', 'yes'];
+        yield 'another application test helper' => ['tests/Application/OtherHelper.php', '<?php', 'no'];
         yield 'another test support file' => ['tests/Support/WebTestCase.php', '<?php', 'no'];
         yield 'an added Doctrine line in src' => ['src/Core/Other/Service.php', "<?php\nuse Doctrine\\DBAL\\Connection;\n", 'yes'];
         yield 'an unrelated src change' => ['src/Core/Other/Service.php', "<?php\n", 'no'];
