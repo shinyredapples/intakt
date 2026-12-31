@@ -130,7 +130,7 @@ A later head that shows no decision, or an answered push, clears it. The build l
 
 A push of a project Intakt no longer watches does not count, and neither does one whose task is parked on a question. Every other outstanding one counts.
 
-`OwnerPlaces::take()` first ends the wait of each push whose task ended (`PushesBeforeTheOwner::endThoseOfEndedTasks()`, a `push_approval_ended` line). It asks `WorkSource::hasEnded()`: the task was closed or failed for good. This can read the forge, so it runs before the lock. While the listing comes back short, the push keeps its place.
+`OwnerPlaces::take()` first ends the wait of each push whose task ended (`PushesBeforeTheOwner::endThoseOfEndedTasks()`, a `push_approval_ended` line). It asks `WorkSource::hasEnded()`: the task was closed or failed for good. This can read the forge, so it runs before the lock. While the listing comes back short, the push keeps its place. The check of a build that needs the owner ends these waits too.
 
 `PushGate` still asks about a push without a place, so it can lift the number of waits above the cap; no merge request then goes out until enough places are free.
 
