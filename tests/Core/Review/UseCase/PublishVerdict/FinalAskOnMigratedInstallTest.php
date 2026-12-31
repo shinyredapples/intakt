@@ -56,7 +56,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
 use Intakt\Plugin\Language\Contract\Language;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
-use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot\BuildOnASlot;
@@ -76,10 +76,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\NullLogger;
 use RuntimeException;
-use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
-use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\Lock\LockFactory;
@@ -769,7 +767,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         // Before the migrations, because the fixture empties the database into the schema of the mapping.
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
         $this->fixture->clock->modify(self::START);
-        $this->migrateAnEmptyDatabase();
+        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted before the migrations.'));
     }
 
     protected function tearDown(): void
@@ -1005,17 +1003,5 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $reads = $container->get(GitHubWatchReads::class);
         $container->set(FindChangedPullRequests::class, new FindChangedPullRequests($reads, $container->get(SeenListings::class), new NullLogger()));
         $container->set(FinalAskReadiness::class, new FinalAskReadiness($container->get(LaterRounds::class), $reads, $container->get(GitHubPullRequestBranches::class), new NullLogger()));
-    }
-
-    private function migrateAnEmptyDatabase(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        $application = new Application(self::$kernel ?? self::fail('The kernel is booted before the migrations.'));
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        $console->assertCommandIsSuccessful($console->getDisplay());
-        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
-        self::getContainer()->get('doctrine.dbal.default_connection')->close();
     }
 }

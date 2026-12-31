@@ -27,7 +27,7 @@ use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeAuthorship;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
-use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedOwnerDecisions;
@@ -249,7 +249,7 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
         $this->containers->useFor([self::PROJECTS]);
         self::bootKernel();
         $this->answerFromRecordings();
-        $this->migrateAnEmptyDatabase();
+        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted before the migrations.'));
         $this->pull = $this->open(RecordedTrust::PULL_BY_MAINTAINER);
         $this->head = RecordedTrust::headOf(RecordedTrust::PULL_BY_MAINTAINER)->hash;
     }
@@ -342,28 +342,6 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
         return $this->trust->answer($url, $options);
     }
 
-    private function migrateAnEmptyDatabase(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        $this->console(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
-        self::getContainer()->get('doctrine.dbal.default_connection')->close();
-    }
-
-    /**
-     * @param array<string, string|bool> $input
-     */
-    private function console(array $input): ApplicationTester
-    {
-        $application = new Application(self::$kernel ?? self::fail('The kernel is booted before a command runs.'));
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        $console->run($input, ['capture_stderr_separately' => true]);
-        self::assertSame(Command::SUCCESS, $console->getStatusCode(), $console->getErrorOutput());
-
-        return $console;
-    }
-
     private function open(string $address): RecordedOwnerDecisions
     {
         $number = (int) basename($address);
@@ -385,6 +363,20 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
         $console = $this->console(['command' => 'intakt:maintainer:sent-back', 'project' => 'widget']);
 
         return [$console->getDisplay(), $console->getErrorOutput()];
+    }
+
+    /**
+     * @param array<string, string|bool> $input
+     */
+    private function console(array $input): ApplicationTester
+    {
+        $application = new Application(self::$kernel ?? self::fail('The kernel is booted before a command runs.'));
+        $application->setAutoExit(false);
+        $console = new ApplicationTester($application);
+        $console->run($input, ['capture_stderr_separately' => true]);
+        self::assertSame(Command::SUCCESS, $console->getStatusCode(), $console->getErrorOutput());
+
+        return $console;
     }
 
     private function fencedIn(string $input, string $source): string

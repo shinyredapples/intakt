@@ -128,6 +128,8 @@ Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-
   The release ships the same profile as `docker/seccomp-probe.json` for Intakt's own service ([Instance and probes](instance-and-probes.md)), and `ProbeSeccompProfileTest` fails when the two differ, so a change to one changes both.
 
   On runners discarded after the job only (GitHub-hosted, or `CI_DISPOSABLE_RUNNER` set to `true`), it also gets `apparmor=unconfined` (Docker's AppArmor profile forbids mount) and the job sets the `kernel.apparmor_restrict_unprivileged_userns=0` sysctl.
+
+  A test that needs a migrated install copies one that its test process prepared once: `tests/Support/MigratedInstall.php` holds the folder with the compiled container for tests that start processes, `tests/Application/MigratedDatabase.php` the SQLite file for tests in the process (a server database runs the migrations each time).
 - **`journeys` in `ci.yml`:** runs `bin/check --journeys` on the change in the CI image, with the same container options as the `journeys` job of `journeys.yml` (the seccomp profile, `systempaths=unconfined`, the Docker Hub login, on discarded runners `apparmor=unconfined` and the sysctl, and `/home/ci` and `/tmp` on tmpfs) and without Composer's cache. It keeps no output artifact and has no alarm: a failing journey fails the job and with it the pull request's or push's run, and files no task.
 
   It has the nightly job's limit of 40 minutes and shares the workflow's concurrency group, so a newer run in the same group cancels it, but never a running nightly run (group `ci-nightly`), behind which another waits; each on-demand run has a group of its own (`ci-dispatch-<run id>`), and a push to main cancels neither.

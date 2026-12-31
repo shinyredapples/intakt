@@ -32,7 +32,7 @@ use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
-use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
@@ -106,7 +106,7 @@ final class RejectedRoundReachesTheBuilderTest extends KernelTestCase
         self::getContainer()->set(PushedHeadSizing::class, new WithinTheSizeLimit());
         $this->fixture = new RoundFixture(self::getContainer());
         // After the fixture, because it empties the database into the mapping's own schema.
-        $this->migrateAnEmptyDatabase();
+        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
         $this->recordTheOpenedPullRequest();
     }
 
@@ -179,16 +179,6 @@ final class RejectedRoundReachesTheBuilderTest extends KernelTestCase
         $application->setAutoExit(false);
 
         return new ApplicationTester($application);
-    }
-
-    private function migrateAnEmptyDatabase(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        $console = $this->console();
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        $console->assertCommandIsSuccessful($console->getDisplay());
-        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
-        self::getContainer()->get('doctrine.dbal.default_connection')->close();
     }
 
     // The rows a build of this install and the watcher leave behind, because the publication and the rework both ask them whose pull request it is.

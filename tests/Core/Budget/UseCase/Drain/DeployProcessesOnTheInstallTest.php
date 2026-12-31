@@ -14,6 +14,7 @@ use Intakt\Core\Budget\UseCase\Drain\DeployProcessTable;
 use Intakt\Core\Budget\UseCase\Drain\DeployRun;
 use Intakt\Core\Budget\UseCase\Drain\DeploySessionScan;
 use Intakt\Core\Budget\UseCase\Drain\DeploySessionStop;
+use Intakt\Tests\Support\MigratedInstall;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -890,9 +891,7 @@ final class DeployProcessesOnTheInstallTest extends TestCase
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-deploy-processes-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->directory);
-        $migrate = $this->onTheInstall([$this->php(), 'bin/console', 'doctrine:migrations:migrate', '--no-interaction'], []);
-        self::assertSame(0, $migrate->getExitCode(), $migrate->getOutput());
+        MigratedInstall::ofThisProcess()->copyTo($this->directory);
     }
 
     protected function tearDown(): void
@@ -1017,24 +1016,9 @@ final class DeployProcessesOnTheInstallTest extends TestCase
      */
     private function onTheInstall(array $command, array $environment): Process
     {
-        $process = new Process($command, dirname(__DIR__, 5), [...$this->environment(), ...$environment], timeout: self::SECONDS_TO_WAIT);
+        $process = new Process($command, dirname(__DIR__, 5), [...MigratedInstall::environment($this->directory), ...$environment], timeout: self::SECONDS_TO_WAIT);
         $process->run();
 
         return $process;
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function environment(): array
-    {
-        return [
-            'APP_ENV' => 'test',
-            'APP_DEBUG' => '0',
-            'DATABASE_URL' => 'sqlite:///'.$this->directory.'/intakt.db',
-            'APP_CACHE_DIR' => $this->directory.'/cache',
-            'APP_LOG_DIR' => $this->directory.'/log',
-            'APP_SHARE_DIR' => $this->directory.'/share',
-        ];
     }
 }

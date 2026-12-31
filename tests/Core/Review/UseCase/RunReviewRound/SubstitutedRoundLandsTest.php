@@ -123,7 +123,7 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
-use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Application\MigratedDatabase;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Job\ReadyReviewProxy;
@@ -147,7 +147,6 @@ use RuntimeException;
 use Symfony\AI\Platform\Exception\IncompleteStreamException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\HttpFoundation\Request;
@@ -1251,17 +1250,10 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Only in the tests that prove the migrated install, because the migrations take longer than the rest of a test; the others keep the mapping's tables of the fixtures.
+    // Only in the tests that prove the migrated install, because the migrations take longer than the rest of a test when they run (once per process on SQLite, in every test on a server); the others keep the mapping's tables of the fixtures.
     private function migrateTheInstall(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        $application = new Application(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        $console->assertCommandIsSuccessful($console->getDisplay());
-        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
-        $this->rig->connection()->close();
+        MigratedDatabase::in(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
         $this->recordTheOpenedPullRequest();
     }
 
