@@ -389,24 +389,24 @@ final class PushApprovalCommandTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{Closure(self): void, string, int, int}>
+     * @return iterable<string, array{Closure(self): void, string}>
      */
     public static function newerRevisions(): iterable
     {
         yield 'needs no approval' => [static function (self $test): void {
             $test->repository->removeFile('.github/workflows/deploy.yml');
             $test->execute();
-        }, 'push: free', 0, 0];
+        }, 'push: free'];
         yield 'asked about and approved' => [static function (self $test): void {
             $newer = $test->repository->commitFile('deploy.sh', "#!/bin/sh\n");
             $test->execute();
             $test->issue->byPerson('approve '.$newer);
             $test->execute();
-        }, 'push: approved by the owner', 0, 1];
+        }, 'push: approved by the owner'];
         yield 'asked about and waiting' => [static function (self $test): void {
             $test->repository->commitFile('deploy.sh', "#!/bin/sh\n");
             $test->execute();
-        }, 'push: held, still waiting', 1, 1];
+        }, 'push: held, still waiting'];
     }
 
     // The newer revision decided right before the older run takes the lock, because only that order lets a run that read its commit without the lock ask about it when nothing waits any more.
@@ -414,22 +414,23 @@ final class PushApprovalCommandTest extends TestCase
      * @param Closure(self): void $decideNewer
      */
     #[DataProvider('newerRevisions')]
-    public function testARunThatComesLateToTheLockDecidesAboutTheNewerRevision(Closure $decideNewer, string $said, int $waiting, int $posted): void
+    public function testARunThatComesLateToTheLockDecidesAboutTheNewerRevision(Closure $decideNewer, string $said): void
     {
         $this->riskyHead();
         $store = new BeforeTheLock(new InMemoryStore());
         $this->locks = new LockFactory($store);
-        $store->runFirst(function () use ($decideNewer): void {
+        $left = null;
+        $store->runFirst(function () use ($decideNewer, &$left): void {
             $this->repository->checkout('head');
             $decideNewer($this);
             $this->repository->checkout('main');
+            $left = [$this->lines(), $this->issue->posted()];
         });
 
         $late = $this->execute();
 
         self::assertStringContainsString($said, $late->getDisplay());
-        self::assertCount($waiting, $this->waits()->standing());
-        self::assertCount($posted, $this->issue->posted());
+        self::assertSame($left, [$this->lines(), $this->issue->posted()]);
     }
 
     // The newer run forced into the older one's read of the issue, because the older one records its own wait only after that read.
