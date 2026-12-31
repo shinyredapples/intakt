@@ -70,7 +70,7 @@ A build whose `holdsThePush()` is true stays local until the owner approves exac
 
 A held push that waits for the owner takes one of [the owner's places](handed-to-intakt.md#the-owners-places). `PushGate` records it as `push_approval_asked` before it posts the request, and nothing is posted when that record fails. A look that finds the request standing without a record writes the record and no second comment.
 
-`push_approval_ended` ends the wait when the owner approved the commit or sent it back. It also ends when a later look finds that the issue's change needs no approval any more or cannot be shown in full. A revised commit that is held takes over its issue's wait, and a late end of the earlier commit frees nothing.
+`push_approval_ended` ends the wait when the owner approved the commit or sent it back. It also ends when a later look finds that the issue's change needs no approval any more or cannot be shown in full. A revised commit that is held takes over its issue's wait, and a late end of the earlier commit frees nothing. When the change goes back to a commit the owner already answered, the wait of the later commit ends too.
 
 A failed post ends the wait only when the issue shows no request. While the issue cannot be read, the wait stands. An approval whose end cannot be recorded does not let the push go: the next look tries again.
 

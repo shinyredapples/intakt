@@ -526,6 +526,29 @@ final class PushApprovalCommandTest extends TestCase
         self::assertEquals([$this->held($revised)], $this->waits()->standing());
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function answers(): iterable
+    {
+        yield 'approved' => ['approve'];
+        yield 'sent back' => ['changes'];
+    }
+
+    #[DataProvider('answers')]
+    public function testGoingBackToACommitTheOwnerAnsweredEndsTheWaitOfTheLaterOne(string $answer): void
+    {
+        $answered = $this->riskyHead();
+        $this->execute();
+        $this->repository->commitFile('deploy.sh', "#!/bin/sh\n");
+        $this->execute();
+        $this->issue->byPerson($answer.' '.$answered);
+
+        $this->execute($answered);
+
+        self::assertSame([], $this->waits()->standing());
+    }
+
     public function testARevisionThatNeedsNoApprovalEndsTheEarlierWait(): void
     {
         $this->riskyHead();

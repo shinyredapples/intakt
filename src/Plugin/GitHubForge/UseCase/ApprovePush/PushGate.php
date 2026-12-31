@@ -69,12 +69,18 @@ final readonly class PushGate
         }
 
         try {
-            return new PushOutcome($this->whileAskingAlone($change, $scan, $issue), $change->commit, $scan);
+            $decision = $this->whileAskingAlone($change, $scan, $issue);
         } catch (ChangeNotShown $goesBack) {
             $this->endWaitOf($before);
 
             throw $goesBack;
         }
+
+        if (!$decision->leavesItWaiting()) {
+            $this->endWaitOf($before);
+        }
+
+        return new PushOutcome($decision, $change->commit, $scan);
     }
 
     // Whichever commit it names, because the change the owner was asked about is not the one the task now holds.

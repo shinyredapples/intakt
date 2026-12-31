@@ -78,8 +78,7 @@ final class HeldPushWaitsTest extends TestCase
     {
         $waits = new HeldPushWaits(new InMemoryLedger(accepted: 0));
 
-        $this->expectException(HeldPushNotRecorded::class);
-        $this->expectExceptionMessage('The wait for the push approval of '.str_repeat('a', 40).' could not be recorded: the ledger is down');
+        $this->expectExceptionObject(new HeldPushNotRecorded('The wait for the push approval of '.str_repeat('a', 40).' could not be recorded: the ledger is down'));
 
         $waits->begin($this->push('a'));
     }

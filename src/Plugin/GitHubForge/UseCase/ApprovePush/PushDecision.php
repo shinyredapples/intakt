@@ -16,4 +16,9 @@ enum PushDecision: string
     {
         return self::Free === $this || self::Approved === $this;
     }
+
+    public function leavesItWaiting(): bool
+    {
+        return self::Asked === $this || self::StillAsked === $this;
+    }
 }
