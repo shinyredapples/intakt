@@ -22,12 +22,37 @@ final class ProtectedPathsConfigurationTest extends TestCase
     {
         $projects = $this->processed(['protected_paths' => ['bin/check', 'config/gates/', '.github']]);
 
-        self::assertSame(['alpha' => ['protected_paths' => ['bin/check', 'config/gates/', '.github']]], $projects);
+        self::assertSame(['alpha' => ['protected_paths' => ['bin/check', 'config/gates/', '.github'], 'approval_floors' => ['approval_system' => [], 'permissions' => []]]], $projects);
     }
 
     public function testAProjectWithoutAListProtectsNoListedPath(): void
     {
-        self::assertSame(['alpha' => ['protected_paths' => []]], $this->processed([]));
+        self::assertSame(['alpha' => ['protected_paths' => [], 'approval_floors' => ['approval_system' => [], 'permissions' => []]]], $this->processed([]));
+    }
+
+    public function testAPathOnAFloorCountsAsProtectedOnce(): void
+    {
+        $projects = $this->processed([
+            'protected_paths' => ['bin/check', '.github'],
+            'approval_floors' => ['approval_system' => ['config/gates/', 'bin/check'], 'permissions' => ['.github']],
+        ]);
+
+        self::assertSame(['alpha' => ['protected_paths' => ['bin/check', '.github', 'config/gates/'], 'approval_floors' => ['approval_system' => ['config/gates/', 'bin/check'], 'permissions' => ['.github']]]], $projects);
+    }
+
+    public function testAMalformedFloorEntryIsRefusedAtBoot(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessageIsOrContains('"../gates" is not a protected path');
+
+        $this->processed(['approval_floors' => ['approval_system' => ['../gates']]]);
+    }
+
+    public function testAFloorThatDoesNotExistIsRefused(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->processed(['approval_floors' => ['style' => ['src']]]);
     }
 
     public function testAMalformedEntryIsRefusedAtBoot(): void

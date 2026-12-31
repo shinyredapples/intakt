@@ -277,6 +277,16 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertSame(['alpha'], array_keys($container->getParameter(BuildServices::ROUTING)));
     }
 
+    public function testTheFloorPathsOfAProjectWithoutProtectedPathsReachTheInstallAsProtected(): void
+    {
+        file_put_contents($this->file, "projects:\n    - name: alpha\n      approval_floors: { approval_system: [config/gates/] }\n      tiers:\n          strong: { provider: openai, model: other }\n");
+
+        $container = $this->bootedContainer();
+
+        self::assertSame(['alpha' => ['config/gates/']], $container->getParameter(GitServices::PROTECTED_PATHS));
+        self::assertSame(['alpha' => ['approval_system' => ['config/gates/'], 'permissions' => []]], $container->getParameter(GitServices::APPROVAL_FLOORS));
+    }
+
     public function testTheConfiguredProtectedPathsOfAListedProjectAreReportedAsSetUnderItsName(): void
     {
         file_put_contents($this->file, "projects:\n    - name: alpha\n      protected_paths: ['config/**']\n      tiers:\n          strong: { provider: openai, model: other }\n");

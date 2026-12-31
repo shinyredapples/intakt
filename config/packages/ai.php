@@ -149,10 +149,12 @@ return static function (ContainerConfigurator $container): void {
                 }
             }
 
-            if (is_array($project) && array_key_exists('protected_paths', $project)) {
-                $protectedPaths[$key] = ['protected_paths' => $project['protected_paths']];
-                unset($project['protected_paths']);
-                $contentProjects[$name] = $project;
+            foreach (['protected_paths', 'approval_floors'] as $protectionKey) {
+                if (is_array($project) && array_key_exists($protectionKey, $project)) {
+                    $protectedPaths[$key][$protectionKey] = $project[$protectionKey];
+                    unset($project[$protectionKey]);
+                    $contentProjects[$name] = $project;
+                }
             }
 
             if (is_array($project) && array_key_exists('review', $project)) {
@@ -265,7 +267,7 @@ return static function (ContainerConfigurator $container): void {
     $projectModes = new Processor()->processConfiguration(new ProjectModeConfiguration(), [['projects' => $keyedByName($modes)]])['projects'];
     /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $projectWatches */
     $projectWatches = new Processor()->processConfiguration(new WatchConfiguration(), [['projects' => $keyedByName($watches)]])['projects'];
-    /** @var array<string, array{protected_paths: list<string>}> $projectProtectedPaths */
+    /** @var array<string, array{protected_paths: list<string>, approval_floors: array<string, list<string>>}> $projectProtectedPaths */
     $projectProtectedPaths = new Processor()->processConfiguration(new ProtectedPathsConfiguration(), [['projects' => $keyedByName($protectedPaths)]])['projects'];
     /** @var array<string, array{clean_other_branches: bool, keep_branches: list<string>}> $projectBranchCleanups */
     $projectBranchCleanups = new Processor()->processConfiguration(new BranchCleanupConfiguration(), [['projects' => $keyedByName($branchCleanups)]])['projects'];
@@ -459,6 +461,7 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(WatcherServices::PROJECTS, $projectWatches);
     $container->parameters()->set(BranchCleanupServices::PROJECTS, $projectBranchCleanups);
     $container->parameters()->set(GitServices::PROTECTED_PATHS, array_map(static fn (array $project): array => $project['protected_paths'], $projectProtectedPaths));
+    $container->parameters()->set(GitServices::APPROVAL_FLOORS, array_map(static fn (array $project): array => $project['approval_floors'], $projectProtectedPaths));
     $container->parameters()->set(ReviewerForLoopServices::MODES, array_map(static fn (array $project): string => $project['mode'], $projectModes));
     $container->parameters()->set(BudgetServices::CEILINGS, $ceilings['budget']['ceilings']);
     $container->parameters()->set(BudgetServices::PRICES, $ceilings['budget']['prices']);

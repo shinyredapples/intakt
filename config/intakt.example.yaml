@@ -89,6 +89,9 @@ projects:
         # Optional: the files and folders (everything below one counts) a change may only touch with an approval, from the repository's root;
         # .gitmodules and submodules always count. `php bin/console intakt:protected:list alpha <head>` lists what a head touches.
         protected_paths: [bin/check, config/gates/, .github, AGENTS.md]
+        # Optional: the files and folders of the two hard floors, one list for the approval system (approval_system) and one for secrets and permissions
+        # (permissions). Each counts as protected too. The owner's approval of them carries to a rework that leaves every one as it was.
+        approval_floors: { approval_system: [config/gates/], permissions: [.github/workflows/] }
         # Optional: the image a review job of this project runs in, as `intakt:job:build-image --kind=review` tagged it; used for `claude_code` reviewers when INTAKT_CONTAINER_ENGINE is set, for the builds the build lane starts (a project without it gets none), and, whatever that variable says, as the image a pull request head of this project boots in (without it, heads boot in intakt-boot, built from docker/boot).
         review_job: { image: intakt-job/alpha:review }
     beta:

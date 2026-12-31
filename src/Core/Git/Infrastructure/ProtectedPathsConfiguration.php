@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Git\Infrastructure;
 
+use Intakt\Core\Git\Contract\ApprovalFloor;
 use Intakt\Core\Git\Domain\ProtectedPaths;
+use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 
@@ -14,16 +16,29 @@ final class ProtectedPathsConfiguration implements ConfigurationInterface
     public function getConfigTreeBuilder(): TreeBuilder
     {
         $tree = new TreeBuilder('intakt');
-        $tree->getRootNode()->children()->arrayNode('projects')->useAttributeAsKey('name')->normalizeKeys(false)
-            ->arrayPrototype()->children()
-            ->arrayNode('protected_paths')->stringPrototype()->end()
-            // Checked here with the rule the check itself applies, so a malformed entry fails at boot instead of protecting nothing; the string prototype has refused any other value before.
-            ->validate()->always(static function (array $entries): array {
-                new ProtectedPaths(array_values(array_filter($entries, is_string(...))));
+        $project = $tree->getRootNode()->children()->arrayNode('projects')->useAttributeAsKey('name')->normalizeKeys(false)->arrayPrototype();
+        $project->children()
+            ->arrayNode('protected_paths')->stringPrototype()->end()->end()
+            ->append($this->floors());
+        // A floor path is protected also without its own entry in the list, so no floor can be left out of what protects it. Checked here with the rule the check itself applies, so a malformed entry fails at boot instead of protecting nothing.
+        $project->validate()->always(static function (array $project): array {
+            $entries = array_values(array_unique(array_merge($project['protected_paths'], ...array_values($project['approval_floors']))));
+            new ProtectedPaths($entries);
 
-                return $entries;
-            })->end();
+            return [...$project, 'protected_paths' => $entries];
+        })->end();
 
         return $tree;
+    }
+
+    private function floors(): ArrayNodeDefinition
+    {
+        $floors = new ArrayNodeDefinition('approval_floors');
+        $floors->addDefaultsIfNotSet();
+        foreach (ApprovalFloor::cases() as $floor) {
+            $floors->children()->arrayNode($floor->value)->stringPrototype();
+        }
+
+        return $floors;
     }
 }
