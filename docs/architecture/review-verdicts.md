@@ -189,8 +189,9 @@ Both answer forms (`Verdict` and `CitingVerdict`) take the fields' schema from t
 **A part that was not shown.** `ReviewWithReviewerHandler` drops `tightens` and `neutral`, with their reason, before it stores a verdict whose reviewer was not shown the whole protected part (`ReviewBrief::countingOnlyAClassOfWhatItShows()`, `Verdict::withoutReassuringClass()`). The class is then missing, so the owner is asked. A `loosens` stays. This covers:
 
 - a part too long to show, decided by the check that chose the note (`ProtectedPart::isTooLongToShow()`);
+- a part without a diff of its own (the paths alone, or paths that could not be read), unless the reviewer was shown the whole diff uncut;
 - a re-review, or a review of a cut diff, whose brief held no part because the change was not yet recorded as handed over.
 
 **A refused approval.** When a reviewer approves a change that was shown cut, `Verdict::refusedAsCut()` puts `cut-approval` in its place and keeps `protected` and `protected_reason` only for `loosens`. The refusal counts as a failed review, never as an approval, and still raises the request. With any other class, or none, it raises nothing.
 
-Tests: `ScopedReReviewTest`, `ReviewerCutInputTest`, `ReviewerInJobTest`, `FinalAskOnMigratedInstallTest`.
+Tests: `ReviewBriefTest`, `ScopedReReviewTest`, `ReviewerCutInputTest`, `ReviewerInJobTest`, `FinalAskOnMigratedInstallTest`.
