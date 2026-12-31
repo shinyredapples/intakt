@@ -207,14 +207,6 @@ final class FillBuildSlotOwnerCapTest extends KernelTestCase
         return $source;
     }
 
-    private function ownerCap(): OwnerCapOnBuilds
-    {
-        $cap = self::createStub(OwnerCapOnBuilds::class);
-        $cap->method('commitThatDefers')->willReturnCallback(fn (string $project, int $issue): ?string => $this->deferred[$issue] ?? null);
-
-        return $cap;
-    }
-
     /**
      * @return list<mixed>
      */
@@ -236,5 +228,13 @@ final class FillBuildSlotOwnerCapTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function ownerCap(): OwnerCapOnBuilds
+    {
+        $cap = self::createStub(OwnerCapOnBuilds::class);
+        $cap->method('commitThatDefers')->willReturnCallback(fn (string $project, int $issue): ?string => $this->deferred[$issue] ?? null);
+
+        return $cap;
     }
 }

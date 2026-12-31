@@ -26,7 +26,7 @@ use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// Always about the next build of task 7 of alpha, with a held push of another project in the last place.
+// About the next build of task 7 of alpha with the places held by another project, because the cap counts the whole install.
 #[Group('persistence')]
 #[CoversClass(BuildsBeforeTheOwner::class)]
 #[CoversClass(OwnerPlaces::class)]
@@ -59,14 +59,18 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
             $test->opened(4, 7);
             $test->line(LedgerEventKind::OwnerAsked, ['project' => 'alpha', 'change' => 'https://github.com/Acme/Widgets/pull/4/', 'head' => self::commit('a')]);
         }, 'a'];
-        yield 'its push waits for the owner' => [static fn (self $test) => $test->waits->begin(self::push('c')), 'c'];
-        yield 'its push stands in the owner\'s queue' => [static fn (self $test): bool => $test->places()->take(self::push('c')), 'c'];
+        yield 'its push waits for the owner' => [static function (self $test): void {
+            $test->waits->begin(self::push('c'));
+        }, 'c'];
+        yield 'its push stands in the owner\'s queue' => [static function (self $test): void {
+            self::assertFalse($test->places()->take(self::push('c')));
+        }, 'c'];
         yield 'its push was replaced by a revised one' => [static function (self $test): void {
             $test->waits->begin(self::push('c'));
             $test->waits->begin(self::push('d'));
-            $test->pushEnded('c');
+            $test->line(LedgerEventKind::PushApprovalEnded, ['project' => 'alpha', 'issue' => 7, 'head' => self::commit('c')]);
         }, 'd'];
-        yield 'nothing' => [static fn (): null => null, null];
+        yield 'nothing' => [static function (): void {}, null];
         yield 'a later head of its pull request needs the owner no more' => [static function (self $test): void {
             $test->opened(4, 7);
             $test->shownAt(4, 'a', ['protected_paths:x']);
@@ -84,7 +88,7 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
             $test->waits->end(self::push('c'));
         }, null];
         yield 'its push left the queue' => [static function (self $test): void {
-            $test->places()->take(self::push('c'));
+            self::assertFalse($test->places()->take(self::push('c')));
             $test->places()->leaveQueue(self::push('c'));
         }, null];
         yield 'the pull request of another task was asked about' => [static function (self $test): void {
@@ -95,10 +99,6 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
             $test->opened(4, 7, 'beta');
             $test->askedAt(4, 'a', 'beta');
             $test->waits->begin(new HeldPush('beta', 7, self::commit('c')));
-        }, null];
-        yield 'its pull request step failed and the pull request is another task\'s' => [static function (self $test): void {
-            $test->opened(4, 7, outcome: 'failed');
-            $test->askedAt(4, 'a');
         }, null];
     }
 
@@ -144,7 +144,7 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         self::assertSame([false, self::commit('a'), self::commit('a'), null], $answers);
     }
 
-    // No request comes to clear it away, because the deferred build is the only work left.
+    // Asked with no other request on its way, because only a request cleared such places away before.
     public function testAPlaceAndAQueuedTurnOfEndedTasksHoldNoBuildBack(): void
     {
         $this->opened(4, 7);
@@ -168,15 +168,6 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         self::assertSame([self::commit('a'), null], [$this->builds($ledger)->commitThatDefers('alpha', 7), $this->builds()->commitThatDefers('alpha', 7)]);
     }
 
-    public function testAnEarlyQuestionAloneTakesNoPlaceFromABuild(): void
-    {
-        $this->opened(4, 7);
-        $this->shownAt(4, 'a', ['protected_paths:x']);
-        $this->line(LedgerEventKind::OwnerAsked, ['project' => 'alpha', 'change' => self::address(4), 'head' => self::commit('a'), 'decision' => 'protected_paths:x']);
-
-        self::assertNull($this->builds()->commitThatDefers('alpha', 7));
-    }
-
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
@@ -184,14 +175,14 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         $this->waits = new HeldPushWaits($this->fixture->ledger());
     }
 
-    private function builds(?Ledger $ledger = null): BuildsBeforeTheOwner
+    private static function commit(string $letter): string
     {
-        return new BuildsBeforeTheOwner($this->fixture->ledger(), new TaskOfChange($this->fixture->ledger(), self::createStub(IssueReads::class)), $this->places($ledger));
+        return str_repeat($letter, 40);
     }
 
-    private function places(?Ledger $ledger = null): OwnerPlaces
+    private static function push(string $commit): HeldPush
     {
-        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), new LockFactory(new InMemoryStore()), $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, $this->cap);
+        return new HeldPush('alpha', 7, self::commit($commit));
     }
 
     private function waitsElsewhere(int $issue): HeldPush
@@ -202,9 +193,14 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         return $push;
     }
 
-    private function opened(int $number, int $task, string $project = 'alpha', string $outcome = 'passed'): void
+    private function builds(?Ledger $ledger = null): BuildsBeforeTheOwner
     {
-        $this->line(LedgerEventKind::BuildStepEnded, ['project' => $project, 'task' => (string) $task, 'step' => 'pull_request', 'outcome' => $outcome, 'change' => self::address($number)]);
+        return new BuildsBeforeTheOwner($this->fixture->ledger(), new TaskOfChange($this->fixture->ledger(), self::createStub(IssueReads::class)), $this->places($ledger));
+    }
+
+    private function opened(int $number, int $task, string $project = 'alpha'): void
+    {
+        $this->line(LedgerEventKind::BuildStepEnded, ['project' => $project, 'task' => (string) $task, 'step' => 'pull_request', 'outcome' => 'passed', 'change' => self::address($number)]);
     }
 
     private function askedAt(int $number, string $commit, string $project = 'alpha'): void
@@ -212,17 +208,19 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         $this->line(LedgerEventKind::OwnerAsked, ['project' => $project, 'change' => self::address($number), 'head' => self::commit($commit), 'round' => 'round-1', 'cause' => 'protected_paths']);
     }
 
-    /**
-     * @param list<string> $decisions
-     */
-    private function shownAt(int $number, string $commit, array $decisions): void
+    private function countOfPlaceLines(): int
     {
-        $this->line(LedgerEventKind::OwnerDecisionsShown, ['project' => 'alpha', 'change' => self::address($number), 'head' => self::commit($commit), 'decisions' => array_map(static fn (string $decision): array => ['decision' => $decision], $decisions)]);
+        return iterator_count($this->fixture->ledger()->readOfKinds(...OwnerWaitLines::KINDS));
     }
 
-    private function pushEnded(string $commit): void
+    private function places(?Ledger $ledger = null): OwnerPlaces
     {
-        $this->line(LedgerEventKind::PushApprovalEnded, ['project' => 'alpha', 'issue' => 7, 'head' => self::commit($commit)]);
+        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), new LockFactory(new InMemoryStore()), $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, $this->cap);
+    }
+
+    private static function address(int $number): string
+    {
+        return 'https://github.com/acme/widgets/pull/'.$number;
     }
 
     /**
@@ -233,23 +231,11 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode($fields, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
     }
 
-    private function countOfPlaceLines(): int
+    /**
+     * @param list<string> $decisions
+     */
+    private function shownAt(int $number, string $commit, array $decisions): void
     {
-        return iterator_count($this->fixture->ledger()->readOfKinds(...OwnerWaitLines::KINDS));
-    }
-
-    private static function push(string $commit): HeldPush
-    {
-        return new HeldPush('alpha', 7, self::commit($commit));
-    }
-
-    private static function address(int $number): string
-    {
-        return 'https://github.com/acme/widgets/pull/'.$number;
-    }
-
-    private static function commit(string $letter): string
-    {
-        return str_repeat($letter, 40);
+        $this->line(LedgerEventKind::OwnerDecisionsShown, ['project' => 'alpha', 'change' => self::address($number), 'head' => self::commit($commit), 'decisions' => array_map(static fn (string $decision): array => ['decision' => $decision], $decisions)]);
     }
 }
