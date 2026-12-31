@@ -86,6 +86,11 @@ final readonly class OwnerPlaces
         }
     }
 
+    private function lines(): OwnerWaitLines
+    {
+        return new OwnerWaitLines($this->ledger->readOfKinds(...OwnerWaitLines::KINDS));
+    }
+
     // The task's own priority and never a label of the pull request, because only a task's label is checked for who set it. Null for a pull request no task stands behind and for a task that cannot be read now.
     private function priorityOf(ListedHead $head): ?TaskPriority
     {
@@ -118,11 +123,6 @@ final readonly class OwnerPlaces
     private function taken(OwnerWaitLines $lines): int
     {
         return $this->heads->countWaiting() + count(array_filter($lines->holdingAPlace(), $this->heads->willStillAsk(...)));
-    }
-
-    private function lines(): OwnerWaitLines
-    {
-        return new OwnerWaitLines($this->ledger->readOfKinds(...OwnerWaitLines::KINDS));
     }
 
     /**

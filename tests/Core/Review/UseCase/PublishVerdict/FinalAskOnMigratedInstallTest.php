@@ -73,8 +73,8 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
-use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -1571,17 +1571,17 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
-    private function listedInAnotherProject(int $number): OpenChange
-    {
-        return new OpenChange(new ChangeId('https://github.com/acme/gadget/pull/'.$number), new CommitId(str_repeat((string) $number, 40)), new DateTimeImmutable('2026-11-25T09:00:00+00:00'));
-    }
-
     /**
      * @return list<string>
      */
     private function placeLines(): array
     {
         return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value, iterator_to_array($this->fixture->ledger()->readOfKinds(...OwnerWaitLines::KINDS), false));
+    }
+
+    private function listedInAnotherProject(int $number): OpenChange
+    {
+        return new OpenChange(new ChangeId('https://github.com/acme/gadget/pull/'.$number), new CommitId(str_repeat((string) $number, 40)), new DateTimeImmutable('2026-11-25T09:00:00+00:00'));
     }
 
     // The requests on the pull request and the owner's lines of the ledger, the two places a second request would show.

@@ -8,7 +8,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 
-// What the newest ledger line of one pull request says of its head's wait, and where that head first joined.
+// The newest ledger line of a pull request with the place of its head's first one, because the newest tells the state and the first the age.
 final readonly class StandingOwnerWait
 {
     public function __construct(
@@ -34,7 +34,7 @@ final readonly class StandingOwnerWait
         return LedgerEventKind::OwnerWaitEnded === $this->newest;
     }
 
-    // By priority, then age.
+    // By priority, then age, because a newer head must not pass an older one of the same priority.
     public function goesBefore(self $other): bool
     {
         return [$this->priority->rank(), $this->since] < [$other->priority->rank(), $other->since];

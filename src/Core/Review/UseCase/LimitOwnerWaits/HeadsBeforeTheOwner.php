@@ -17,6 +17,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskStep;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\CiOfAskedHeads;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\NewestCi;
@@ -36,6 +37,7 @@ final readonly class HeadsBeforeTheOwner
     public function __construct(
         private ListedHeads $listed,
         private WatchedHeads $heads,
+        private CiOfAskedHeads $ci,
         private OwedReads $owed,
         private ParkedQuestions $questions,
         private ReviewRounds $rounds,
@@ -75,6 +77,12 @@ final readonly class HeadsBeforeTheOwner
             && ($this->later->leaveAnotherLookAt($approved) || (!$approved->publishedAt() instanceof DateTimeImmutable && !$approved->hasStaleVerdicts()));
     }
 
+    // Encoded as a list, so no project name can end where the address begins.
+    private function keyOf(ListedHead $listed): string
+    {
+        return json_encode([$listed->project, ChangeAddress::canonical($listed->change), $listed->head], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
     /**
      * @return array<string, true>
      */
@@ -89,12 +97,6 @@ final readonly class HeadsBeforeTheOwner
         }
 
         return $requested;
-    }
-
-    // Encoded as a list, so no project name can end where the address begins.
-    private function keyOf(ListedHead $listed): string
-    {
-        return json_encode([$listed->project, ChangeAddress::canonical($listed->change), $listed->head], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     private function isWaiting(ListedHead $listed): bool
@@ -113,7 +115,7 @@ final readonly class HeadsBeforeTheOwner
     // Pending only while the watcher still owes the read, because no line says that CI turned green.
     private function waitsForCi(ListedHead $listed): bool
     {
-        return match ($this->heads->newestCiSinceItWasReady($listed)) {
+        return match ($this->ci->newestSinceItWasReady($listed)) {
             NewestCi::Red => true,
             NewestCi::Pending => $this->owed->isOwedOn($listed),
             null => false,

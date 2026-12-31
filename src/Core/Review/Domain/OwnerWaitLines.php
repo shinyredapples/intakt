@@ -49,7 +49,7 @@ final readonly class OwnerWaitLines
         $this->next = $position + 1;
     }
 
-    // Null for a head that never joined, that left, or whose pull request has a newer head.
+    // Null also once the pull request has a newer head, because the older one's place ends with it.
     public function of(ListedHead $head): ?StandingOwnerWait
     {
         $standing = $this->byChange[self::keyOf($head)] ?? null;
@@ -57,7 +57,7 @@ final readonly class OwnerWaitLines
         return $standing instanceof StandingOwnerWait && $standing->head->head === $head->head && !$standing->hasEnded() ? $standing : null;
     }
 
-    // As it would stand if it joined now, behind every head of its priority unless it joined before.
+    // Behind every head of its priority unless it joined before, because a newcomer must not pass an older one.
     public function joining(ListedHead $head, TaskPriority $priority): StandingOwnerWait
     {
         $before = $this->byChange[self::keyOf($head)] ?? null;

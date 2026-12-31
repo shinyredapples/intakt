@@ -20,8 +20,9 @@ use Intakt\Core\Review\UseCase\LimitOwnerWaits\HeadsBeforeTheOwner;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaceNotDecided;
 use Intakt\Core\Review\UseCase\LimitOwnerWaits\OwnerPlaces;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\CiOfAskedHeads;
 use Intakt\Core\Watcher\Contract\ListedHead;
-use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\CiLine;
 use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -48,7 +49,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(OwnerWaitLines::class)]
 #[CoversClass(StandingOwnerWait::class)]
 #[CoversClass(OwnerWaitCapMustBePositive::class)]
-#[CoversClass(WatchedHeads::class)]
+#[CoversClass(CiOfAskedHeads::class)]
+#[CoversClass(CiLine::class)]
 #[CoversClass(TaskPriority::class)]
 final class OwnerPlacesOnSqliteTest extends KernelTestCase
 {
@@ -247,37 +249,7 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
 
     private function places(?Ledger $ledger = null): OwnerPlaces
     {
-        return $this->fixture->ownerPlaces($ledger, $this->cap, $this->locks, $this->tasks);
-    }
-
-    private function head(int $number): ListedHead
-    {
-        return new ListedHead('alpha', 'https://github.com/acme/widgets/pull/'.$number, str_repeat((string) $number, 40));
-    }
-
-    private function list(int $number): void
-    {
-        $this->entities()->persist(new SeenChange('alpha', $this->head($number)->change, $this->open($number)));
-        $this->entities()->flush();
-    }
-
-    private function close(int $number): void
-    {
-        $this->entities()->createQuery(sprintf('DELETE FROM %s s WHERE s.change = :change', SeenChange::class))->execute(['change' => $this->head($number)->change]);
-    }
-
-    private function open(int $number): OpenChange
-    {
-        return new OpenChange(new ChangeId($this->head($number)->change), new CommitId($this->head($number)->head), new DateTimeImmutable('2026-12-20T10:00:00+00:00'));
-    }
-
-    // Approved and looked at again, as the publication leaves a head whose request it put off.
-    private function ready(int $number): void
-    {
-        $this->list($number);
-        $this->fixture->publishedAtHead($this->head($number)->change, $this->head($number)->head);
-        $rounds = $this->fixture->transactions();
-        $rounds->lookAgainSoon($rounds->latestJudgedAt('alpha', $this->head($number)->change, $this->head($number)->head) ?? self::fail('The round was judged.'));
+        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), $this->locks, $this->fixture->headsBeforeTheOwner(), $this->tasks, $this->tasks, $this->cap);
     }
 
     private function waitingForTheOwner(int $number): void
@@ -287,29 +259,18 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         $this->request($number);
     }
 
-    private function request(int $number): void
+    // Looked at again, because only such a head still comes to ask.
+    private function ready(int $number): void
     {
-        $this->fixture->askTheOwnerAt($this->head($number)->change, $this->head($number)->head, 'round-'.$number);
+        $this->list($number);
+        $this->fixture->publishedAtHead($this->head($number)->change, $this->head($number)->head);
+        $rounds = $this->fixture->transactions();
+        $rounds->lookAgainSoon($rounds->latestJudgedAt('alpha', $this->head($number)->change, $this->head($number)->head) ?? self::fail('The round was judged.'));
     }
 
-    private function question(int $number): void
+    private function head(int $number): ListedHead
     {
-        $this->append(LedgerEventKind::OwnerDecisionsShown, $number, ['decisions' => [['decision' => 'protected_paths:a']]]);
-        $this->append(LedgerEventKind::OwnerAsked, $number, ['decision' => 'protected_paths:a']);
-    }
-
-    private function ci(LedgerEventKind $said, int $number): void
-    {
-        $this->append($said, $number, []);
-    }
-
-    /**
-     * @param array<string, mixed> $fields
-     */
-    private function append(LedgerEventKind $kind, int $number, array $fields): void
-    {
-        $head = $this->head($number);
-        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode(['project' => $head->project, 'change' => $head->change, 'head' => $head->head, ...$fields], JSON_THROW_ON_ERROR)))->succeeded());
+        return new ListedHead('alpha', 'https://github.com/acme/widgets/pull/'.$number, str_repeat((string) $number, 40));
     }
 
     private function ownerDecides(OwnerDecisionKind $kind, int $number): void
@@ -323,6 +284,47 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
     private function lines(): array
     {
         return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.substr((string) PayloadFields::of($line)->text('head'), 0, 1), iterator_to_array($this->fixture->ledger()->readOfKinds(...OwnerWaitLines::KINDS), false));
+    }
+
+    private function list(int $number): void
+    {
+        $this->entities()->persist(new SeenChange('alpha', $this->head($number)->change, $this->open($number)));
+        $this->entities()->flush();
+    }
+
+    private function request(int $number): void
+    {
+        $this->fixture->askTheOwnerAt($this->head($number)->change, $this->head($number)->head, 'round-'.$number);
+    }
+
+    private function ci(LedgerEventKind $said, int $number): void
+    {
+        $this->append($said, $number, []);
+    }
+
+    private function question(int $number): void
+    {
+        $this->append(LedgerEventKind::OwnerDecisionsShown, $number, ['decisions' => [['decision' => 'protected_paths:a']]]);
+        $this->append(LedgerEventKind::OwnerAsked, $number, ['decision' => 'protected_paths:a']);
+    }
+
+    private function close(int $number): void
+    {
+        $this->entities()->createQuery(sprintf('DELETE FROM %s s WHERE s.change = :change', SeenChange::class))->execute(['change' => $this->head($number)->change]);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function append(LedgerEventKind $kind, int $number, array $fields): void
+    {
+        $head = $this->head($number);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode(['project' => $head->project, 'change' => $head->change, 'head' => $head->head, ...$fields], JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    private function open(int $number): OpenChange
+    {
+        return new OpenChange(new ChangeId($this->head($number)->change), new CommitId($this->head($number)->head), new DateTimeImmutable('2026-12-20T10:00:00+00:00'));
     }
 
     private function entities(): EntityManagerInterface

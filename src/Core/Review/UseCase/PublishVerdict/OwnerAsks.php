@@ -38,7 +38,6 @@ use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Plugin\Forge\Contract\StatusPublication;
-use Throwable;
 
 // The requests about a whole head, once per head on the forge and in the ledger: one as soon as a verdict shows a need, else one at the end, for a head no question about its decisions covers and only when nothing but the owner's approval is missing, because such a head of a pull request handed to Intakt merges only with that approval: docs/design/05-architecture/08-merge.md
 final readonly class OwnerAsks
@@ -50,6 +49,8 @@ final readonly class OwnerAsks
     private const string QUEUED = 'Intakt approves this head; the owner is asked about it once fewer heads wait for an answer.';
     private const string OUTVOTED = 'Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.';
     private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
+
+    private PostingInAPlace $posting;
 
     public function __construct(
         private HandedOverChanges $handed,
@@ -66,6 +67,7 @@ final readonly class OwnerAsks
         private ReviewRounds $rounds,
         private OwnerPlaces $places,
     ) {
+        $this->posting = new PostingInAPlace($places, $behind);
     }
 
     // The place in the owner's queue last, because everything read before it can still say that the head is not ready. A head that needs none any longer leaves the queue; one with its request keeps its wait.
@@ -94,7 +96,7 @@ final readonly class OwnerAsks
         return $ask;
     }
 
-    // The request's place goes back when the forge took no request, because the owner then has nothing to answer.
+    // Only a request holds a place, because any other publication asks the owner nothing.
     /**
      * @param Closure(): bool $publish
      *
@@ -102,27 +104,7 @@ final readonly class OwnerAsks
      */
     public function whilePlaceIsHeld(ReviewRound $round, ?OwnerAsk $ask, Closure $publish): bool
     {
-        if (OwnerAskStep::Asking !== $ask?->step) {
-            return $publish();
-        }
-
-        $listed = new ListedHead($round->project(), $round->change(), $ask->verdict->head->hash);
-
-        try {
-            $published = $publish();
-        }
-        // Boundary: the place reserved for this request, because whatever stopped it, no other head may wait for a request nobody posted.
-        catch (Throwable $failure) {
-            $this->giveBackUnlessPosted($listed);
-
-            throw $failure;
-        }
-
-        if (!$published) {
-            $this->places->giveBack($listed);
-        }
-
-        return $published;
+        return OwnerAskStep::Asking === $ask?->step ? $this->posting->post(new ListedHead($round->project(), $round->change(), $ask->verdict->head->hash), $publish) : $publish();
     }
 
     // As the verdict arrives, about the head it judged and no other, because a class belongs to that head alone. Under the change's publication lock, which the caller holds.
@@ -223,23 +205,6 @@ final readonly class OwnerAsks
         $ready = $ask->verdict;
 
         return new OwnerAsk($ask->changes, $ask->cause, OwnerAskStep::Queued, new PublishedVerdict($ready->head, HeadStatus::Pending, $this->descriptionOf(OwnerAskStep::Queued, $ask->cause), $ready->comment, $ready->token, openFindings: $ready->openFindings));
-    }
-
-    // Kept while the forge cannot say, because GitHub can store a request and lose its answer, and the owner then reads it; the head's own next try asks again and settles it.
-    /**
-     * @throws OwnerPlaceNotDecided
-     */
-    private function giveBackUnlessPosted(ListedHead $listed): void
-    {
-        try {
-            $posted = $this->behind->isPostedAbout($listed);
-        } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited) {
-            return;
-        }
-
-        if (!$posted) {
-            $this->places->giveBack($listed);
-        }
     }
 
     // Null when no verdict may raise a request, because the head is refused, unprotected or asked about elsewhere (the loop's own, or a dependency bot's at the end).

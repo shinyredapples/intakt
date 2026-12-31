@@ -19,7 +19,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use LogicException;
 use Override;
 
-// A task behind each pull request a test names by its number, with that number and a priority the test can change, and none behind any other.
+// A task only behind the pull requests a test names by number, because most heads of these tests need no priority.
 final class PrioritizedTasks implements IssueOfChange, WorkSource
 {
     /**
