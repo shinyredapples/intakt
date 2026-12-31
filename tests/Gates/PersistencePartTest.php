@@ -119,6 +119,7 @@ final class PersistencePartTest extends SandboxTestCase
 
         self::assertSame($code, $result->exitCode);
         self::assertSame(['--group', 'persistence', '/tests/ATest.php'], $this->ranIn($sandbox));
+        self::assertStringNotContainsString('slowest test files', $result->output);
     }
 
     #[TestWith([0])]

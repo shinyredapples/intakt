@@ -34,8 +34,10 @@ status=0
 vendor/bin/phpunit --group persistence "${log[@]}" "${files[@]}" || status=$?
 
 # The slowest files, because the parts hold as many files each but not as much work.
-echo "slowest test files of part $part of $parts, in seconds:"
-php -r 'require "vendor/autoload.php"; $durations = new Intakt\Gates\TestDurations(getcwd()); foreach ($durations->slowest($durations->read([$argv[1]])) as $file => $seconds) { printf("%7.1f %s\n", $seconds, $file); }' "$report" \
-  || echo "the times could not be read"
-[ -z "$report" ] || rm -f "$report" || true
+if [ -n "$report" ]; then
+  echo "slowest test files of part $part of $parts, in seconds:"
+  php -r 'require "vendor/autoload.php"; $durations = new Intakt\Gates\TestDurations(getcwd()); foreach ($durations->slowest($durations->read([$argv[1]])) as $file => $seconds) { printf("%7.1f %s\n", $seconds, $file); }' "$report" \
+    || echo "the times could not be read"
+  rm -f "$report" || true
+fi
 exit "$status"

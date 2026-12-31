@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception\DriverException;
+use Intakt\Tests\Support\FolderOfThisProcess;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[Group('persistence')]
 #[CoversNothing]
@@ -51,13 +52,31 @@ final class MigratedDatabaseTest extends KernelTestCase
     public function testATableTheMappingDoesNotKnowIsAsTheMigrationsLeftItAfterATestChangedIt(): void
     {
         MigratedDatabase::in(self::bootKernel());
+        $columns = $this->columnsOfTheConversations();
         $this->connection()->executeStatement('ALTER TABLE reviewer_conversation ADD left_behind INTEGER');
+        self::assertContains('left_behind', $this->columnsOfTheConversations());
 
         self::ensureKernelShutdown();
         MigratedDatabase::in(self::bootKernel());
 
-        $this->expectException(DriverException::class);
-        $this->connection()->fetchOne('SELECT left_behind FROM reviewer_conversation');
+        self::assertNotSame([], $columns);
+        self::assertSame($columns, $this->columnsOfTheConversations());
+    }
+
+    public function testACopyThatBrokeOffIsReplacedAlsoWhenItIsNewerThanTheDatabase(): void
+    {
+        $folder = FolderOfThisProcess::named('migrated-database');
+        $files = new Filesystem();
+        $files->remove($folder->path.'/migrated.db');
+        $files->dumpFile($folder->path.'/migrated.db.part', 'broken off');
+        $files->touch($folder->path.'/migrated.db.part', time() + 60);
+        $folder->removeAtTheEnd();
+
+        MigratedDatabase::in(self::bootKernel());
+        self::ensureKernelShutdown();
+        MigratedDatabase::in(self::bootKernel());
+
+        self::assertNotSame([], $this->connection()->fetchFirstColumn('SELECT version FROM doctrine_migration_versions'));
     }
 
     public function testADatabaseInMemoryKeepsTheTablesOfTheMigrations(): void
@@ -77,6 +96,17 @@ final class MigratedDatabaseTest extends KernelTestCase
                 $_ENV['DATABASE_URL'] = $url;
             }
         }
+    }
+
+    // From a query, because the schema filter hides this table from the schema manager.
+    /**
+     * @return list<string>
+     */
+    private function columnsOfTheConversations(): array
+    {
+        $result = $this->connection()->executeQuery('SELECT * FROM reviewer_conversation');
+
+        return array_map($result->getColumnName(...), range(0, $result->columnCount() - 1));
     }
 
     /**
