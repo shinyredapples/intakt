@@ -886,9 +886,10 @@ final class PushApprovalCommandTest extends TestCase
     {
         $answered = $this->answeredHead('approve');
         $this->repository->resetTo('main');
+        // Another first commit, because the same commits made again within one second get the same names, and the answered one would still be needed.
+        $this->repository->commitFile('notes.txt', "rewritten\n");
         $this->riskyHead();
         $this->repository->commitFile('gates/rule', "one\n");
-        $this->repository->commitFile('notes.txt', "rewritten\n");
         $this->repository->removeObject($answered);
 
         $this->execute();
