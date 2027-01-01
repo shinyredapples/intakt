@@ -343,7 +343,7 @@ It hands over the merge of a sent-back head in a later turn, before and after th
 
 `FinalAskOnMigratedInstallTest` lands a rework on the approval of its first head: the container's watcher and GitHub reader run over recorded answers, and the landing job over a bare remote. It dismisses the review, deletes the comment and sends the first head back, each before the landing, while git prepares the merge and while CI runs on it.
 
-It also changes one part of the dependency and adds a protected path. `DependencyDecisionOpenTest` covers which answers count, an approval withdrawn on a clean merge of main, a forge that does not answer and a busy lock.
+It also changes one part of the dependency and adds a protected path. `DependencyDecisionOpenTest` covers which answers count, an approval withdrawn or a part of the change sent back on a clean merge of main, a forge that does not answer and a busy lock.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
