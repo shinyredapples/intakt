@@ -151,7 +151,7 @@ On top, the **Security engineer** runs two separate sessions that never see what
 
 ## Layer 7: merging exactly what was checked
 
-- Intakt merges **exactly the version that was reviewed and passed CI**. If anything was pushed in between, the merge refuses. The only shortcut: a merge of main without conflicts, or a change that touches only documentation, keeps the reviews for the parts it did not touch, and the touched parts are reviewed again.
+- Intakt merges **exactly the version that was reviewed and passed CI**. If anything was pushed in between, the merge refuses. Two shortcuts: a push that only merges main in without conflicts keeps the reviews, and after a change that touches only documentation, just the touched parts are reviewed again.
 - Intakt **recommends protecting main on GitHub** (planned, as a step of setup): no force-pushes, no deletion, required checks. GitHub offers this protection only where your plan does: a public repository can always have it, but a private repository on GitHub's free plan cannot enforce it. Wherever main is not protected that way, the dashboard is to say so, and that the watchdog below is then main's only guard (planned too: the dashboard does not show this yet).
 - **A watchdog looks at every new commit on main** (planned) before each step and merge. It does more than notice that main's history was rewritten: for every new commit it judges how that commit got onto main, and a commit passes only when it arrived in a way the watchdog trusts.
 

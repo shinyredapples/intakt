@@ -223,7 +223,7 @@ final readonly class ReviewWithReviewerHandler
      */
     private function preparedUnlessEnded(RoundReviewer $reviewer, ReviewLane $lane): ?PreparedReview
     {
-        $prepared = $this->preparedOrFailure($reviewer, $lane);
+        $prepared = $this->requestOrFailure($reviewer, $lane);
 
         if (!$prepared instanceof PreparedReview || $this->replacedHeads->endedInItsAttempt($reviewer)) {
             return null;
@@ -236,7 +236,7 @@ final readonly class ReviewWithReviewerHandler
     /**
      * @throws BriefLocked
      */
-    private function preparedOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?PreparedReview
+    private function requestOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?PreparedReview
     {
         try {
             return new PreparedReview($this->requestFor($reviewer, $lane), $this->keptReviews->reviewFor($reviewer));
