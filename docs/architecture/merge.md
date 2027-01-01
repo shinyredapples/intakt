@@ -113,7 +113,7 @@ The fourth prints the Maintainer's input for its own sent-back pull requests ([T
 
 The fifth asks the owner once about a protected head handed to Intakt, when it needs nothing but that approval ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts), issues #6087 and #6093). The head holds no build slot while it waits, and an approval the owner withdraws makes it wait again without a second request.
 
-The sixth keeps the verdicts and the approval when somebody pushes a [clean merge of main](handed-to-intakt.md#intakts-review-counts) and nothing else, also when main changed the same protected file (issue #6338). Intakt itself merges main into no waiting head, so while main moves, a waiting head gets no new review, request or push.
+The sixth keeps the verdicts and the approval when somebody pushes a [clean merge of main](handed-to-intakt.md#intakts-review-counts) and nothing else, also when main changed the same protected file (issue #6338). A protected path the merge shows for the first time is asked about. Intakt itself merges main into no waiting head, so while main moves, a waiting head gets no new review, request or push.
 
 At most three heads wait for that approval at once; a further ready one is queued by priority, then age ([The owner's places](handed-to-intakt.md#the-owners-places), issue #6090). A held CI change that waits for its push approval takes one of the three places too (issue #6321). The landing step still refuses a protected head after the owner approved it (`LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`).
 

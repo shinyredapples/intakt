@@ -1593,7 +1593,7 @@ It also checks that a change without rounds reads no other pull request's addres
 
 `StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere. So does the round of a head the budget merges while [landing has it](#the-round-budget).
 
-A round that [kept an earlier decision](#a-kept-decision) is left out, because the round that gave the decision is already counted.
+A round that [kept an earlier decision](#a-kept-decision) counts as the round that gave it, through every clean merge in a row. So one decision is one request for changes, whichever of its rounds was published, also when only the merged head's round was.
 
 Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped. So is a row whose `contained_main` is false: the head did not hold main when its CI ran, so the failure may be main's (#5862).
 
