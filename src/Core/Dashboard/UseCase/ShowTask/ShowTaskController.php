@@ -11,6 +11,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Platform\Contract\Redactor;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -31,7 +32,7 @@ final readonly class ShowTaskController
     #[Route('/tasks/{project}/{task}', name: DashboardRoutes::SHOW_TASK, methods: ['GET'])]
     public function __invoke(Request $request, string $project, string $task): Response
     {
-        $steps = $this->buildSteps->latestRunOf($this->ledger->readInOrder(), $project, $task);
+        $steps = $this->buildSteps->latestRunOf($this->ledger->readOfKind(LedgerEventKind::BuildStepEnded), $project, $task);
 
         if ([] === $steps) {
             throw new NotFoundHttpException('The ledger holds no build step of this task.');

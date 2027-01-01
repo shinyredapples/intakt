@@ -494,11 +494,11 @@ final class LedgerRounds
             null => $completed,
         };
 
-        if (!$this->payloads->isEveryCheckedFindingRecorded($row, $verdict)) {
+        $findings = $this->payloads->checkedFindingsOf($row);
+        if (!$this->payloads->isEveryCheckedFindingRecorded($row, $verdict, $findings ?? [])) {
             $completed = $completed->withFindingsMissing();
         }
 
-        $findings = $this->payloads->checkedFindingsOf($row);
         $marked = $this->checkedFindings($verdict, $findings ?? []);
         $completed = null === $findings ? $completed->checkedFromMarksOnly($marked, $row->recordedAt) : $completed->checkedWith($marked, $row->recordedAt);
         $completed = $completed->withDropped($this->droppedFindings($row));

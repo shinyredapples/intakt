@@ -49,6 +49,8 @@ Trends stays current: **Up next** as rounds open and reviewers start, **Passes**
 
 Open `/history` to read the ledger as a table, newest first. Two sub-tabs above it, **Ledger** and **Trends**, switch between this page and Trends; press Tab to reach them and Enter to open one.
 
+History opens with the latest 250 entries. Choose **Older entries** to go back another 250 or **Latest entries** to return to the start. Filters apply to the current page. Choose **Load all entries** to filter the entire history. This can take longer on a busy installation.
+
 Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column. A secret never shows, only its fingerprint.
 
 Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project.

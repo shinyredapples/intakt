@@ -103,7 +103,9 @@ final readonly class LedgerReviewPages
      */
     public function listedRoundsInStartOrder(): array
     {
-        return $this->rounds($this->ledger->readInOrder())->listedInStartOrder();
+        $events = $this->ledger->readOfKinds(LedgerEventKind::ReviewStarted, LedgerEventKind::JudgeDone, LedgerEventKind::ReviewerFindingsRecorded, ...RoundPayloads::REVIEWER_ROWS);
+
+        return $this->rounds($events)->listedInStartOrder();
     }
 
     // Complete with each round's cost and replay mark, which the list leaves out, because the trends count them; one read serves the figures and the board's cards alike.
@@ -139,7 +141,32 @@ final readonly class LedgerReviewPages
 
     public function boardOf(RecordedEvents $events): Board
     {
-        return new Board($this->clock->now(), $this->reviewsOf($events), $this->tasks($events));
+        $rounds = $this->filled($this->newRounds($this->statuses?->forBoard($events)), $events);
+
+        return new Board($this->clock->now(), $rounds->reviews(), $this->tasks($events));
+    }
+
+    // The status report needs each decision and reviewer, but no findings or pricing, so the caller reads replay marks only for the rounds it lists.
+    public function statusBoardOf(RecordedEvents $events): Board
+    {
+        $rounds = $this->newRounds($this->statuses?->forBoard($events));
+        foreach ($events as $row) {
+            if (in_array($row->event->kind, [...BoardCardRows::PLACING, ...RoundPayloads::REVIEWER_ROWS], true)) {
+                $rounds->add($row);
+            }
+        }
+
+        return new Board($this->clock->now(), $rounds->withHistory($rounds->cards()), $this->tasks($events));
+    }
+
+    // Only active reviews need their reviewer history because the lanes display neither prices nor past decisions.
+    public function lanesOf(RecordedEvents $events): Board
+    {
+        $tasks = $this->tasks($events);
+        $read = $this->cardReadWith($events, $tasks, null);
+        $running = $read->board()->runningReviews();
+
+        return new Board($this->clock->now(), $read->withReviewers(array_reverse($running)), $tasks);
     }
 
     // The board's running reviews from the rows that place cards alone and without a status, because a round's progress publishes these lines and may wait on them before a reviewer's call (#5451); the lines and never the board, because a board read this way would answer for a column, cost or replay mark it never read.

@@ -184,7 +184,7 @@ final class LiveTrendsTest extends KernelTestCase
             throw new RuntimeException('Failed read '.$reads.'.');
         };
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturnCallback($failing);
+        $ledger->method('readOfKinds')->willReturnCallback($failing);
         $ledger->method('readOfKind')->willReturnCallback($failing);
 
         $this->trendsOn($ledger, new PublishedLiveEvents())->publishTheTrends();
@@ -200,7 +200,7 @@ final class LiveTrendsTest extends KernelTestCase
     public function testALedgerThatCannotBeReadIsLoggedWithTheRoundAndNotThrown(): void
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willThrowException(new RuntimeException('The ledger is gone.'));
+        $ledger->method('readOfKinds')->willThrowException(new RuntimeException('The ledger is gone.'));
         $round = Uuid::v7();
 
         $this->trendsOn($ledger, new PublishedLiveEvents())->publishLatest($round);
@@ -213,7 +213,7 @@ final class LiveTrendsTest extends KernelTestCase
     public function testALedgerThatCannotBeReadDuringAReplayIsLoggedWithoutARoundAndNotThrown(): void
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willThrowException(new RuntimeException('The ledger is gone.'));
+        $ledger->method('readOfKinds')->willThrowException(new RuntimeException('The ledger is gone.'));
 
         $this->trendsOn($ledger, new PublishedLiveEvents())->publishTheTrends();
 

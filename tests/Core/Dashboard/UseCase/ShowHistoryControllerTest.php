@@ -38,6 +38,25 @@ final class ShowHistoryControllerTest extends DashboardPageTestCase
         self::assertSame('low → high', $crawler->filter('.ledger tbody tr')->last()->filter('.change')->text());
     }
 
+    public function testOlderHistoryKeepsItsPlaceWhenAnEntryArrivesAndAllEntriesRemainAvailable(): void
+    {
+        $this->browser->disableReboot();
+        foreach (range(1, 251) as $number) {
+            $this->record(['actor' => 'owner-'.$number, 'project' => 'alpha']);
+        }
+        $first = $this->browser->request('GET', '/history?project=alpha');
+        self::assertCount(250, $first->filter('.ledger .who'));
+        self::assertSame('owner-251', $first->filter('.ledger .who')->first()->text());
+        $older = $first->selectLink('Older entries')->link();
+        self::assertStringContainsString('project=alpha', $older->getUri());
+        $this->record(['actor' => 'new', 'project' => 'alpha']);
+
+        $last = $this->browser->click($older);
+        self::assertCount(1, $last->filter('.ledger .who'));
+        self::assertSame('owner-1', $last->filter('.ledger .who')->text());
+        self::assertCount(252, $this->browser->click($last->selectLink('Load all entries')->link())->filter('.ledger .who'));
+    }
+
     // The test environment has no hub key (MERCURE_JWT_SECRET is empty), so no listener can be authorized, as when the hub is down or not set up.
     public function testTheHistoryPageListsEveryRowWithoutAStreamSourceWhenTheHubCannotAuthorizeAListener(): void
     {

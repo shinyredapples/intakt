@@ -33,7 +33,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A `reviewer_started` without `model` has none (`ReviewerStarted::$model` is null), and a `verdict_received` without `mode` is `Live`. A `judge_done` without `findings`, or with `findings` that is not a list, has no recorded finding text. A `findings` entry without `merged` (every one written before act entries were recorded) reads with none, through the default of `VerdictStepDoneFinding::$merged`.
 - The Ledger contract's `PayloadFields::of()` is a bounded decode (depth 8) shared by readers of several modules, `LedgerFailingHeads`, `LedgerWaitingHeads` and `LedgerBuildSteps` among them here. It reads a line by typed field (`text()`, `number()`, `has()`, `lacks()`, and `within()` for a nested object); a line with invalid JSON or a payload that is not an object has no fields. `LedgerBuildSteps` uses `has()` to tell a `run` written as `null` (left out) from a row written before runs were named.
-- `Infrastructure/LedgerReviews::newestFirst()` reads the lists (`/reviews` and search's `SearchIndex`) from `LedgerReviewPages::listedRoundsInStartOrder()`. That feeds the ledger to a fresh `LedgerRounds` (below) and returns `LedgerRounds::listedInStartOrder()`: every round, its reviewers, findings, ending and state decided by the same code as on its review page, in the ledger order of its first readable `review_started`.
+- `Infrastructure/LedgerReviews::newestFirst()` reads the lists (`/reviews` and search's `SearchIndex`) from `LedgerReviewPages::listedRoundsInStartOrder()`. That feeds starts, judge decisions, reviewer events and finding reports to a fresh `LedgerRounds` (below) and returns `LedgerRounds::listedInStartOrder()`: every round, its reviewers, findings, ending and state decided by the same code as on its review page, in the ledger order of its first readable `review_started`.
 
   The lists leave out a round's cost, tokens and replay mark, which they do not show, so a list read asks `RoundCosts` and `ReplayMarks` nothing (#2418; test `LedgerReviewsTest`).
 
@@ -179,7 +179,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Placement comes before pricing (#4858, part 2 of #4837): `LedgerReviewPages::cardReadOf(events)` returns an `Infrastructure/BoardCardRead`. Its `board()` holds every card placed and counted, with no cost and no replay mark, for the redirects, the counts and the page selection.
 
-  A dashboard worker reuses immutable round starts and verdict marks for up to five minutes. `RoundPayloads` keys them by the full payload and, for starts, the recording time. Its in-memory cache holds at most 4,096 entries and skips payloads over 8 KiB. Every page still reads the ledger and decides current status afresh.
+  A dashboard worker reuses immutable round starts and verdict marks for up to five minutes. `RoundPayloads` keys them by the full payload and, for starts, the recording time. Its in-memory cache holds at most 4,096 entries and skips payloads over 8 KiB. Separate caches for reviewer and usage events each hold up to 12,288 entries of at most 1 KiB each, keyed by event kind and full payload. Pages read live status afresh.
+
+  Lanes reads placement and build events, then loads reviewer history for running rounds. Status uses decisions and reviewer marks from one ledger read and looks up replay marks for the rounds it displays. Projects reads placement and watcher events together. Trends skips unrelated event kinds and computes each round's token totals once.
 
   Placement reads only the rows that place a card (#4859, part 3 of #4837): `cardRead()` takes `build_step_ended` and `Infrastructure/BoardCardRows::PLACING` (`review_started`, `judge_done`, `head_forgotten`, `head_reopened`) in one `Ledger::readOfKinds()`, in append order, so a close still compares with a start by place. `cardReadOf(events)` keeps only those kinds of the events it is given (`BoardCardRows::place()`).
 
@@ -323,7 +325,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `Board::emptyLineOf(column)` is the column's `BoardColumn::emptyLine()` while it has no card and null otherwise, `Board::nobodyWorkingLine()` the Status page's line while no lane runs and null otherwise, and `Board::nobodyWorkingNowLine()` Working now's line while `Board::workingNow()` holds no card and null otherwise (#3386, see Needs you and Working now below), both on the first day and after (#2731).
 
-  `LedgerReviewPages::boardOf()` and `cardReadOf()` (the Lanes page, the status, the Projects page and the live push) also pass the board one `Domain/BuildTask` (project, task, `inFlight`) per task `LedgerBuildSteps::in()` reads: a task is in flight while the latest step of its latest run passed and is not that run's last step (the row's `final`), and at rest after a failed step or a passed last step.
+  `LedgerReviewPages::boardOf()`, `lanesOf()` and `statusBoardOf()` also pass the board one `Domain/BuildTask` (project, task, `inFlight`) per task `LedgerBuildSteps::in()` reads: a task is in flight while the latest step of its latest run passed and is not that run's last step (the row's `final`), and at rest after a failed step or a passed last step.
 
   The last step is `pull_request`; a run recorded before that step existed, and a rework run (`intakt:build:rework`), end at a passed `push` whose payload has no `next` key, and `LedgerBuildSteps` marks that row `final` too, while a newer build run's passed `push` carries `next: pull_request`. `Board::isFirstDay()` holds while the board has no card and no task (#1792, decision D5).
 
@@ -1392,11 +1394,11 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A row without an actor shows **Dashboard** as its Who when its source is the dashboard (a `reviewer_stop_requested` row) and **Intakt** otherwise. Each row with a project carries `data-project`, so the shell's project filter hides and shows it in the page. A row with no project stays shown for every project.
 
-  The filter of this page offers more than `filter_projects()`. The controller passes `project_names`, `FilterProjects::namesWith()` of `History::projects()`: the distinct non-empty projects of the rows, after the round join, in the same natural, case-insensitive name order. So a project that only the watcher's events name (`main_boot_failed`, for example) can be chosen. The filter of the other pages is unchanged.
+  The filter of this page offers more than `filter_projects()`. The controller passes `project_names`, the sorted union of `FilterProjects::names()` and `History::projects()`, the distinct non-empty projects of the rows, after the round join, in the same natural, case-insensitive name order. So a project that only the watcher's events name (`main_boot_failed`, for example) can be chosen. The filter of the other pages is unchanged.
 
   Its filter also offers the projects its rows name, and a live filter update keeps them. The controller passes those outside `FilterProjects::names()` as `page_projects`, and their options carry `data-page-option` (`_options.html.twig`, compared strictly). The shell's live filter update (see [Live updates](live-updates.md)) holds only `FilterProjects::names()`. It puts the marked options it lacks back in their name order before restoring the tab's choice, so a History-only project and its choice stay.
 
-  `?project=` only passes `linked_project`, which marks that option of the top bar filter selected, as on `/reviews`. Every row stays in the page, so switching the filter back to All projects shows them again. The page has an empty state ("No history yet").
+  `?project=` only passes `linked_project`, which marks that option of the top bar filter selected, as on `/reviews`. The page renders the newest 250 rows. An `after` cursor selects rows older than the given event ID, so new arrivals leave page boundaries intact. Filters apply to the rendered rows. `?all=1` renders the entire history. The page has an empty state ("No history yet").
 
   Part 2 (#3743) lays the rows out as the mock's `table.ledger`: columns When, Source, What, Change, Until, and `data-project` on each `tr`. Change holds the value before, muted, and the value after, bold, as two `b` around `span.arrow`. The table sits inside `.table-scroll` (`tabindex="0"`, `role="region"`, `aria-label="History"`), so the keyboard scrolls a table wider than a phone.
 

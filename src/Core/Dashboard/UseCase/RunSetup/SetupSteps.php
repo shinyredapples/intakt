@@ -74,7 +74,7 @@ final readonly class SetupSteps
      */
     private function failingMainsByProject(): array
     {
-        $failing = $this->failingMains->in($this->ledger->readInOrder());
+        $failing = $this->failingMains->in($this->ledger->readOfKinds(...FailingMains::KINDS));
 
         // Redacted as on the board, because a boot reason can quote a tool's output.
         return array_combine(

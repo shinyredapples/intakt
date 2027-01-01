@@ -222,6 +222,8 @@ final class DoctrineLedgerTest extends KernelTestCase
         $events->addEventListener([Events::postLoad], $listener);
 
         try {
+            self::assertEquals($expected, $ledger->readInOrder());
+            self::assertEquals($expected, $ledger->readOfKind($kind));
             self::assertEquals($expected, $ledger->readOfKinds($kind));
             self::assertEquals($expected, $ledger->readOfKindsFrom($first, new Subjects('r1'), $kind));
             self::assertSame(0, $listener->loaded);

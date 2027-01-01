@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\UseCase\ShowLanes;
 
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -26,7 +28,7 @@ final readonly class ShowLanesController
     #[Route('/lanes', name: DashboardRoutes::SHOW_LANES, methods: ['GET'])]
     public function __invoke(Request $request): Response
     {
-        $board = $this->reviewPages->boardOf($this->ledger->readInOrder());
+        $board = $this->reviewPages->lanesOf($this->ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING));
 
         return new Response($this->pages->render($request, 'dashboard/lanes.html.twig', [
             'working' => $board->whoIsWorking(),

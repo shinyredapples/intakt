@@ -366,7 +366,7 @@ final class ListReviewsControllerTest extends DashboardPageTestCase
         $betweenReads = function (DashboardLedger $ledger) use (&$betweenReads): void {
             foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
                 if (LedgerFailingHeads::class === ($frame['class'] ?? null)) {
-                    $ledger->beforeTheNextFullRead(static function (DashboardLedger $ledger): void {
+                    $ledger->beforeTheNextReadOfKinds(static function (DashboardLedger $ledger): void {
                         $ledger->cancelCiOfHead('alpha', '7', 'a');
                     });
 
@@ -374,9 +374,9 @@ final class ListReviewsControllerTest extends DashboardPageTestCase
                 }
             }
 
-            $ledger->beforeTheNextFullRead($betweenReads);
+            $ledger->beforeTheNextReadOfKinds($betweenReads);
         };
-        $this->ledger->beforeTheNextFullRead($betweenReads);
+        $this->ledger->beforeTheNextReadOfKinds($betweenReads);
 
         $cards = $this->browser->request('GET', '/reviews')->filter('#failing-heads article[data-project="alpha"]');
 

@@ -10,10 +10,19 @@
     </div>
 </div>
 {{ include('dashboard/_history_subtabs.html.twig', {current: 'ledger'}, with_context = false) }}
-{% if history.rows is empty %}
+{% if offer_all or show_latest %}
+{% set route = constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_HISTORY') %}
+<nav class="subtabs" aria-label="History pages">
+    {% if show_latest %}<a href="{{ path(route, {project: linked_project}) }}">Latest entries</a>{% endif %}
+    {% if older %}<a href="{{ path(route, {project: linked_project, after: older}) }}">Older entries</a>{% endif %}
+    {% if offer_all %}<a href="{{ path(route, {project: linked_project, all: 1}) }}">Load all entries</a>{% endif %}
+</nav>
+{% if offer_all %}<p class="muted">Filters apply to the entries on this page.</p>{% endif %}
+{% endif %}
+{% if rows is empty %}
 {# A target of its own, because the first live update replaces it with the table (stream/history_row.stream.html.twig). #}
 <div id="history-empty">{{ include('dashboard/components/empty.html.twig', {title: 'No history yet', text: 'Nothing has been recorded yet.', pose: enum('Intakt\\Core\\Dashboard\\Domain\\MascotPose').Waiting}, with_context = false) }}</div>
 {% else %}
-{{ include('dashboard/_history_table.html.twig', {rows: history.rows, project_names: project_names, linked_project: linked_project}, with_context = false) }}
+{{ include('dashboard/_history_table.html.twig', {rows: rows, project_names: project_names, linked_project: linked_project}, with_context = false) }}
 {% endif %}
 {% endblock %}

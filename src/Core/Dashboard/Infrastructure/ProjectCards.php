@@ -73,11 +73,11 @@ final readonly class ProjectCards
      */
     private function read(): array
     {
-        $placing = $this->ledger->readOfKinds(...BoardCardRows::PLACING);
-        $cards = $this->reviewPages->cardReadOf($placing);
+        $placing = $this->ledger->readOfKinds(...BoardCardRows::PLACING, ...WatcherLines::ALL);
+        $cards = $this->reviewPages->cardReadAt(new BoardLedgerMoment($placing, []));
         $ordered = $this->checkedLastFirst($this->reviewsOf($cards->board()), $placing);
         $reviews = $this->spentOn($this->withReviewersOfTheShown($cards, $ordered));
-        $failing = $this->failingHeads->in($this->ledger->readOfKinds(...WatcherLines::ALL));
+        $failing = $this->failingHeads->in($placing);
         $overdue = $this->overdueIn($cards->board());
 
         return array_map(fn (string $name): ProjectCard => $this->cardOf(

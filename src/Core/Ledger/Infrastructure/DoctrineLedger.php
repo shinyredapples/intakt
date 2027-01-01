@@ -46,7 +46,7 @@ use Throwable;
 #[AsAlias(Ledger::class)]
 final readonly class DoctrineLedger implements Ledger
 {
-    private const string EVENT_COLUMNS = 'SELECT id, kind, payload, recorded_at, subject FROM ledger_event WHERE ';
+    private const string EVENT_COLUMNS = 'SELECT id, kind, payload, recorded_at, subject FROM ledger_event ';
 
     // SQLite refuses an expression deeper than 1000, and each text adds one LIKE to the OR chain, so a long list is read in parts.
     private const int TEXTS_PER_QUERY = 200;
@@ -88,18 +88,18 @@ final readonly class DoctrineLedger implements Ledger
 
     public function readInOrder(): RecordedEvents
     {
-        return $this->recordedEventsOf([]);
+        return $this->readRows($this->manager()->getConnection()->executeQuery(self::EVENT_COLUMNS.'ORDER BY position'));
     }
 
     public function readOfKind(LedgerEventKind $kind): RecordedEvents
     {
-        return $this->recordedEventsOf(['kind' => $kind->value]);
+        return $this->readOfKinds($kind);
     }
 
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
         return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->readRows($this->manager()->getConnection()->executeQuery(
-            self::EVENT_COLUMNS.'kind IN (?) ORDER BY position',
+            self::EVENT_COLUMNS.'WHERE kind IN (?) ORDER BY position',
             [$values],
             [ArrayParameterType::STRING],
         )));
@@ -246,7 +246,7 @@ final readonly class DoctrineLedger implements Ledger
             $types['subjects'] = ArrayParameterType::STRING;
         }
 
-        return $this->manager()->getConnection()->executeQuery(self::EVENT_COLUMNS.$where.' ORDER BY position', $parameters, $types);
+        return $this->manager()->getConnection()->executeQuery(self::EVENT_COLUMNS.'WHERE '.$where.' ORDER BY position', $parameters, $types);
     }
 
     // Both mention reads share the chunking and the append order, so an event named in two chunks is kept once and the reads cannot drift apart.

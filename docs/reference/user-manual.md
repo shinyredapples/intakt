@@ -513,6 +513,10 @@ The Full record opens the newest round once the verdict step has decided it, and
 
 `/reviews/<round id>/findings/<finding id>` is a finding's own page: its urgency, how many reviewers reported it, its short title (the first sentence for an older finding) with the kind symbol when the kind is recorded, its file and line, a "Where it sits" map when the finding names a file or quotes code (the file name over a few placeholder rows with the finding's line marked and "Line N" under them, or five unmarked rows and "Line not recorded" when the line is not known, and beside it, under "Quoted by the reviewer", every code span of the finding's text as the reviewer wrote it; left out when there is neither), its whole text when that goes on, each reviewer who reported it with the model, the role and the severity they gave (also when they reported it under an id the judge merged into it; a reviewer who gave several severities shows each), and the judge's call with the merged ids and how many reports it kept once (one per reviewer and per id that reviewer reported; the number of ids instead when Intakt did not record who reported what). A pass judged before Intakt recorded who reported what says so. It answers `404 Not Found` for an unknown round, a pass that is not judged and an id that is not one of the pass's judged findings (a merged id has no page of its own). The code around the finding is not shown, because Intakt does not store it: the rows of the map stand for lines without their text. The page is as it was when opened; it takes no live updates of its own.
 
+### The History page
+
+Open `/history` to see what changed and who changed it. History opens with the latest 250 entries. Choose **Older entries** to go back another 250 or **Latest entries** to return to the start. Filters apply to the current page. Choose **Load all entries** to filter the entire history. This can take longer on a busy installation.
+
 ### The Trends page
 
 `/trends` (the **Trends** sub-tab of **History** in the menu) shows how the reviews went, read from the ledger's review rounds of every project, whatever the project filter shows.

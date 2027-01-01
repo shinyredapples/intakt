@@ -74,6 +74,7 @@ final class RoundPayloadsTest extends TestCase
         ), new DateTimeImmutable('2026-11-01T12:00:00Z'));
 
         $report = $reader->reviewerFindingsOf($row);
+        self::assertSame($report, $reader->reviewerFindingsOf(clone $row));
 
         self::assertNotNull($report);
         self::assertSame(['F1'], [...$report->findings]);

@@ -26,6 +26,7 @@ use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Disk\Infrastructure\FlooredDiskSpace;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\UseCase\UpdateMirror\MirrorsOnDisk;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Tests\Core\Disk\ControlledFreeSpaceReader;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -54,6 +55,19 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(ControlledFreeSpaceReader::class)]
 final class ShowLanesControllerTest extends DashboardPageTestCase
 {
+    public function testIdleLanesSkipCompletedReviewerAndUsageHistory(): void
+    {
+        $this->ledger->startRoundOf('42', 'round-1', 1);
+        $this->ledger->judgeRound('round-1');
+
+        $this->browser->request('GET', '/lanes');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(0, $this->ledger->fullReads());
+        self::assertSame(0, $this->ledger->readsOfKind(LedgerEventKind::UsageRecorded));
+        self::assertSame(0, $this->ledger->readsOfKind(LedgerEventKind::ReviewerStarted));
+    }
+
     public function testTheStatusPageNamesTheSameStatusLineAsTheBoardUnderAPathBackToNow(): void
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);
