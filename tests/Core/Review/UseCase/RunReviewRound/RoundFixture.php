@@ -87,6 +87,7 @@ use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\DecideRound\RecurringP1s;
 use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\BudgetHandOvers;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalatedHeads;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
@@ -133,6 +134,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RoundOpening;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
+use Intakt\Core\Review\UseCase\RunReviewRound\SettledHeads;
 use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
@@ -856,7 +858,10 @@ final readonly class RoundFixture
 
     private function keptReviews(EntityManagerInterface $entities, Ledger $ledger): KeptReviews
     {
-        return new KeptReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
+        $rounds = $this->rounds($entities, $ledger);
+        $reading = new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
+
+        return new KeptReviews($rounds, new StoredVerdicts($this->serializer), $reading, new SettledHeads($rounds, $reading, new EscalatedHeads($ledger, $this->ledgerPayloads(), new StandingHandOvers($ledger, $this->ledgerPayloads())), new WatchedHeads($ledger)));
     }
 
     // The real board on the fixture's own database, so a head a test hands to landing is seen where the review reads it.

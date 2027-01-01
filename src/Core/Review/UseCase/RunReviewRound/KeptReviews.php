@@ -30,11 +30,12 @@ final readonly class KeptReviews
         private ReviewRounds $rounds,
         private StoredVerdicts $verdicts,
         private RoundLedgerReading $ledger,
+        private SettledHeads $settled,
         private CleanMainMerges $merges = new CleanMainMerges(),
     ) {
     }
 
-    // The newest judged round of the head main was merged into, or null when the head is another kind of push, when the task, the check command or the panel changed since, or when this head was judged already: a second review of one head is asked for on purpose. Null too while the head of any judged round of the change cannot be read, because that round may be the one that counts.
+    // The newest judged round of the head main was merged into, or null when the head is another kind of push, when the task, the check command or the panel changed since, or when this head was judged already: a second review of one head is asked for on purpose. Null while anything newer stands against that round. Null too while the head of any judged round of the change cannot be read, because that round may be the one that counts.
     public function keptBy(ReviewRound $round): ?ReviewRound
     {
         try {
@@ -90,7 +91,8 @@ final readonly class KeptReviews
 
         $reviewed = $this->rounds->latestJudgedAt($round->project(), $round->change(), $merged);
 
-        return $reviewed instanceof ReviewRound && $this->stands($reviewed, $identity) && !$this->repeatsARole($reviewed) ? $reviewed : null;
+        // Settled first, because that reads the rounds again and so shows a withdrawal another worker committed since.
+        return $reviewed instanceof ReviewRound && $this->settled->isSettled($reviewed) && $this->stands($reviewed, $identity) && !$this->repeatsARole($reviewed) ? $reviewed : null;
     }
 
     // Null when git cannot tell, also when the checkout is gone, because a full review is always right and a verdict kept on a guess is not.
