@@ -112,6 +112,18 @@ final class PushRequestTest extends TestCase
         yield 'a line separator' => ["gates/x\u{2028}bin/check"];
         yield 'a direction override' => ["gates/\u{202E}txt.sh"];
         yield 'bytes that are no UTF-8' => ["gates/caf\xe9"];
+        yield 'a space at the end' => ['gates/rule '];
+        yield 'a space at the start' => [' gates/rule'];
+        yield 'two spaces in a row' => ['gates/a  rule'];
+        yield 'a no-break space' => ["gates/a\u{A0}rule"];
+        yield 'a tab' => ["gates/a\trule"];
+        yield 'an accent of its own after the letter' => ["gates/cafe\u{301}"];
+        yield 'a Cyrillic letter that looks Latin' => ["gates/rul\u{435}"];
+    }
+
+    public function testAFileNameWithSingleSpacesInsideIsListed(): void
+    {
+        self::assertSame("gates/my own rule\n~gates/x!", new UnchangedFloors(self::ANSWERED, new Paths('gates/my own rule', '~gates/x!'))->lines());
     }
 
     // Left out, because the list only informs and a line of it must be exactly one file that stayed.

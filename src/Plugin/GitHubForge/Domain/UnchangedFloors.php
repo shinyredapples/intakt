@@ -11,8 +11,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class UnchangedFloors
 {
-    // No control, format, line or paragraph character, because such a path can read as another line or another path.
-    private const string ONE_LINE = '/\A[^\p{C}\p{Zl}\p{Zp}]+\z/u';
+    // Visible ASCII with single spaces inside, because a hidden character, an edge space or a look-alike letter makes a path read as another file.
+    private const string READS_AS_ITSELF = '/\A[!-~]++(?: [!-~]++)*+\z/';
 
     public function __construct(
         public string $answered,
@@ -20,9 +20,9 @@ final readonly class UnchangedFloors
     ) {
     }
 
-    // A path that cannot stand on its own line is left out, because the list only informs. A path that is no UTF-8 matches nothing, so it is left out too.
+    // Any other path is left out, because the list only informs and the owner must not take a changed file for an unchanged one.
     public function lines(): string
     {
-        return implode("\n", array_filter([...$this->paths], static fn (string $path): bool => 1 === preg_match(self::ONE_LINE, $path)));
+        return implode("\n", array_filter([...$this->paths], static fn (string $path): bool => 1 === preg_match(self::READS_AS_ITSELF, $path)));
     }
 }
