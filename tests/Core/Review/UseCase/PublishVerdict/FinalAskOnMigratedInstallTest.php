@@ -1864,7 +1864,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([2, [['approve', 'tightens'], ['approve', 'tightens']]], [$vendor->calls, $this->votesAndClassesOf($this->startedRoundAtTheHead())]);
         self::assertSame([$reviewed], $this->keptFrom());
         self::assertSame([ProtectedAskState::Approved, [self::WAITS, self::ANSWERED, self::ANSWERED]], [$this->answerAtTheHead(), $this->statuses()]);
-        // One question and one approval, both of the first head, and a queued round on the merged one only after its red CI turned green.
+        // Every line of both heads, because a second question or a round queued before CI turned green would show as one line more.
         self::assertSame([
             'change_handed_to_intakt first',
             'hand_over_publication_queued first',
@@ -2486,6 +2486,15 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $container->set(StaleVerdicts::class, new StaleVerdicts($standing, $container->get('command.bus'), $container->get(StartedRounds::class), $container->get(WatcherLedger::class), $container->get(OpenFindingsWrites::class)));
     }
 
+    // The watcher decides when a round starts and records it; only the boot and the checkout are scripted, because the project names no work tree to make them from. Before the first pass, because a service the container already made cannot be replaced.
+    private function letTheWatcherStartRoundsOnGit(): void
+    {
+        $gate = self::createStub(HeadGate::class);
+        $gate->method('admit')->willReturnArgument(1);
+        self::getContainer()->set(BootGate::class, $gate);
+        self::getContainer()->set(StartReviewAtHeadHandler::class, fn (StartReviewAtHead $command): QueuedRound => new QueuedRound($this->startedOnGit(RoundFixture::TASK), $this->scenario->work->path));
+    }
+
     private function approvedHeadBesideTheSameFileOnMain(): string
     {
         $reviewed = $this->reviewedHeadBesideTheSameFileOnMain(self::neutral());
@@ -2516,6 +2525,19 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return $first."\n".str_repeat("kept\n", 12).$last."\n";
     }
 
+    // Every line that names one of the heads, because a second request, review or publication would show as one line more.
+    /**
+     * @param array<string, string> $heads
+     *
+     * @return list<string>
+     */
+    private function linesWithTheirHeads(array $heads): array
+    {
+        $lines = array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.array_search(PayloadFields::of($line)->text('head'), $heads, true), iterator_to_array($this->fixture->ledger()->readInOrder(), false));
+
+        return array_values(array_filter($lines, static fn (string $line): bool => !str_ends_with($line, ' ')));
+    }
+
     private function mainChangesTheSameFile(): void
     {
         $this->scenario->commitOn('main', 'bin/check', self::checkOf('first', 'changed on main'));
@@ -2527,6 +2549,16 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->mainChangesTheSameFile();
         $this->head = $this->scenario->mergeMainOn('intakt/task');
         $this->showTheMergedHead();
+    }
+
+    // With the head's edit in the file it renames, because git then carries that edit to the new name by itself.
+    private function mainRenames(string $from, string $to): void
+    {
+        $this->scenario->work->checkout('main');
+        new Filesystem()->mkdir(dirname($this->scenario->work->path.'/'.$to));
+        new Filesystem()->rename($this->scenario->work->path.'/'.$from, $this->scenario->work->path.'/'.$to);
+        $this->scenario->unsignedCommitOn('main', 'main.txt', "moved\n");
+        $this->scenario->updateMainInTheMirror();
     }
 
     private function showTheMergedHead(): void
@@ -2579,15 +2611,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return $this->fixture->startHandlerOn($this->fixture->bus)(new RunReviewRound(new ReviewTarget($subject, $identity), $like->panel, $like->round));
     }
 
-    // The watcher decides when a round starts and records it; only the boot and the checkout are scripted, because the project names no work tree to make them from. Before the first pass, because a service the container already made cannot be replaced.
-    private function letTheWatcherStartRoundsOnGit(): void
-    {
-        $gate = self::createStub(HeadGate::class);
-        $gate->method('admit')->willReturnArgument(1);
-        self::getContainer()->set(BootGate::class, $gate);
-        self::getContainer()->set(StartReviewAtHeadHandler::class, fn (StartReviewAtHead $command): QueuedRound => new QueuedRound($this->startedOnGit(RoundFixture::TASK), $this->scenario->work->path));
-    }
-
     /**
      * @return array{?ProtectedAskState, int, list<string>}
      */
@@ -2613,32 +2636,9 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         return self::getContainer()->get(StartedRounds::class)->roundAt('alpha', $this->listed())?->roundId() ?? self::fail('The watcher started no round for the head.');
     }
 
-    // Every line that names one of the heads, because a second request, review or publication would show as one line more.
-    /**
-     * @param array<string, string> $heads
-     *
-     * @return list<string>
-     */
-    private function linesWithTheirHeads(array $heads): array
-    {
-        $lines = array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.array_search(PayloadFields::of($line)->text('head'), $heads, true), iterator_to_array($this->fixture->ledger()->readInOrder(), false));
-
-        return array_values(array_filter($lines, static fn (string $line): bool => !str_ends_with($line, ' ')));
-    }
-
     private function reviewCycles(): int
     {
         return $this->fixture->changeRequests()->completedCycles('alpha', RecordedHandedOverPull::ADDRESS);
-    }
-
-    // With the head's edit in the file it renames, because git then carries that edit to the new name by itself.
-    private function mainRenames(string $from, string $to): void
-    {
-        $this->scenario->work->checkout('main');
-        new Filesystem()->mkdir(dirname($this->scenario->work->path.'/'.$to));
-        new Filesystem()->rename($this->scenario->work->path.'/'.$from, $this->scenario->work->path.'/'.$to);
-        $this->scenario->unsignedCommitOn('main', 'main.txt', "moved\n");
-        $this->scenario->updateMainInTheMirror();
     }
 
     /**

@@ -38,7 +38,7 @@ final readonly class KeptDecisions
         return null === $votes ? null : $decided->keptIn($round->id()->toRfc4122(), $votes);
     }
 
-    // Null when one reviewer does not stand by its verdict. A reviewer without a counted vote there has none here either.
+    // Null when one reviewer does not stand by its verdict, because the whole round is then decided anew. A reviewer without a counted vote there has none here either.
     /**
      * @return ?array<string, Decision>
      */
