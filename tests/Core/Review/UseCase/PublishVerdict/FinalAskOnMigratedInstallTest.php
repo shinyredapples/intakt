@@ -38,6 +38,8 @@ use Intakt\Core\Review\Contract\AskAboutVerdict;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Panel;
+use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ProtectedClass;
 use Intakt\Core\Review\Contract\PublicationHolds;
@@ -45,6 +47,7 @@ use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewBrief;
+use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
 use Intakt\Core\Review\Contract\Verdict;
@@ -134,6 +137,7 @@ use Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot\BuildOnASlot;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Review\UseCase\LimitOwnerWaits\AfterFirstReadOf;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\StandingQueryBus;
@@ -236,6 +240,9 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private string $head = '';
 
     private int $judged = 0;
+
+    // Set by a test whose two reviewers share one role, as two rules of a panel can give them.
+    private string $secondRole = 'role-2';
 
     public function testAProtectedHeadIsAskedAboutOnItsFirstPassAndHoldsNoBuildSlotWhileItWaits(): void
     {
@@ -2155,6 +2162,22 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([['replaced', 'with_the_maintainer'], null], [$outcomes, $landing->holderOf('alpha')]);
     }
 
+    // The second reviewer rejects, because only then does the first one's approval in its place show.
+    public function testACleanMergeKeepsNoVoteWhenTwoReviewersOfARoundShareARole(): void
+    {
+        $this->secondRole = 'role-1';
+        $vendor = new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, [new Finding('N1', Severity::P2, 'bin/check', 1, null, 'The first line drops a check.', FixableBy::Developer, false, null, null)], [], [], protected: ProtectedClass::Neutral, protected_reason: 'It keeps the rest.')], otherwise: self::judged(ProtectedClass::Neutral));
+        $this->reviewedHeadBesideTheSameFileOnMain($vendor);
+        $this->mergeMainAlone();
+        $this->pull->ciConclusion = null;
+        $this->passAt('+20 minutes');
+
+        $anew = $this->reviewedOnGit($vendor);
+
+        self::assertSame([['approve', 'neutral'], ['changes', 'neutral']], $this->votesAndClassesOf($anew));
+        self::assertSame([], $this->keptFrom());
+    }
+
     protected function setUp(): void
     {
         $this->savedServer = $_SERVER;
@@ -2701,9 +2724,11 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     {
         $like = $this->fixture->commandFor(RecordedHandedOverPull::ADDRESS, 2);
         $subject = new ReviewSubject('alpha', $this->scenario->work->path, $task, $this->scenario->work->diff($this->pull->mainInHead, $this->head));
-        $identity = new VerdictIdentity(new CommitRange(new CommitId($this->pull->mainInHead), new CommitId($this->head)), $this->fixture->identityFor($task, $this->head)->terms);
+        [$first, $second] = $like->panel->reviewers;
+        $panel = new Panel([$first, new PanelReviewer(new ReviewerRole($this->secondRole, $second->role->prompt), $second->model, $second->budget)], $like->panel->quorum);
+        $identity = new VerdictIdentity(new CommitRange(new CommitId($this->pull->mainInHead), new CommitId($this->head)), SampleIdentity::of($task, $panel, $this->head)->terms);
 
-        return $this->fixture->startHandlerOn($this->fixture->bus)(new RunReviewRound(new ReviewTarget($subject, $identity), $like->panel, $like->round));
+        return $this->fixture->startHandlerOn($this->fixture->bus)(new RunReviewRound(new ReviewTarget($subject, $identity), $panel, $like->round));
     }
 
     /**

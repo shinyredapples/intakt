@@ -43,14 +43,7 @@ final readonly class KeptReviews
             return null;
         }
 
-        $merged = $this->mergedHeadOf($round->checkoutRoot(), $identity);
-        if (null === $merged || $this->rounds->latestJudgedAt($round->project(), $round->change(), $identity->commits->head->hash) instanceof ReviewRound) {
-            return null;
-        }
-
-        $reviewed = $this->rounds->latestJudgedAt($round->project(), $round->change(), $merged);
-
-        return $reviewed instanceof ReviewRound && $this->stands($reviewed, $identity) ? $reviewed : null;
+        return $this->standingBefore($round, $identity);
     }
 
     public function reviewFor(RoundReviewer $reviewer): ?VendorReview
@@ -87,6 +80,21 @@ final readonly class KeptReviews
         return new VendorReview(null === $proof ? $kept : $kept->provedBy($proof), $before->substitute());
     }
 
+    /**
+     * @throws RecordedIdentityMalformed
+     */
+    private function standingBefore(ReviewRound $round, VerdictIdentity $identity): ?ReviewRound
+    {
+        $merged = $this->mergedHeadOf($round->checkoutRoot(), $identity);
+        if (null === $merged || $this->rounds->latestJudgedAt($round->project(), $round->change(), $identity->commits->head->hash) instanceof ReviewRound) {
+            return null;
+        }
+
+        $reviewed = $this->rounds->latestJudgedAt($round->project(), $round->change(), $merged);
+
+        return $reviewed instanceof ReviewRound && $this->stands($reviewed, $identity) && !$this->repeatsARole($reviewed) ? $reviewed : null;
+    }
+
     // Null when git cannot tell, also when the checkout is gone, because a full review is always right and a verdict kept on a guess is not.
     private function mergedHeadOf(string $checkout, VerdictIdentity $identity): ?string
     {
@@ -101,6 +109,14 @@ final readonly class KeptReviews
     {
         return ReplayMark::Replay !== $reviewed->replayMark()
             && Standing::Stale !== $reviewed->standingAt($identity, new HeadMove(HeadMoveKind::CleanMergeOfBase, new Paths()))->standing;
+    }
+
+    // Because only the role tells whose vote is whose, and a panel may name one role in two of its rules. Asked of the earlier round alone, because its verdicts stand only while both rounds have the same panel.
+    private function repeatsARole(ReviewRound $reviewed): bool
+    {
+        $roles = array_map(static fn (RoundReviewer $reviewer): string => $reviewer->roleName(), $reviewed->reviewers());
+
+        return count(array_unique($roles)) < count($roles);
     }
 
     // Null when the ledger does not know each finding by an id, because one recorded anew would be a second finding beside the first.
