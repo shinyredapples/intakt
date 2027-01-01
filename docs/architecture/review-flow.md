@@ -1439,7 +1439,9 @@ A review of the owner dismissed on GitHub voids approvals ([which ones](forge-co
 
 Heads that show the same owner decision share its answer, so a void on one of them, or on a head Intakt never read, also ends every approval of that decision up to that time on the others; an approval given later counts.
 
-<a id="answers-on-earlier-heads"></a>**Answers on earlier heads** (issue #6294). After the question step, `OwnerApprovedHeads::recordEarlierFor()` reads the other heads that ever showed a decision of the listed head the owner was asked about (`WatchedHeads::otherHeadsSharingItsDecisions()`). For a clean merge of main it also reads the heads merged from, and the other such merges that show a part of the same change. It records each answer on the head it was given on, under the same lock and rules, so the listed head follows in that pass.
+<a id="answers-on-earlier-heads"></a>**Answers on earlier heads** (issue #6294). After the question step, `OwnerApprovedHeads::recordEarlierFor()` reads the other heads that ever showed a decision of the listed head the owner was asked about (`WatchedHeads::otherHeadsSharingItsDecisions()`). It records each answer on the head it was given on, under the same lock and rules, so the listed head follows in that pass.
+
+For a clean merge of main it also reads the heads it was merged from, and the other merges of them that show a part of the same change.
 
 A dismissed review there voids approvals as above. An approval recorded before the read that GitHub no longer shows, because its comment was deleted or edited, is void too, up to its own time ([how it is told apart](forge-contract.md#owner-decisions-are-read-per-head)). The later head then waits again, with no second request. While the head stays the listed one, a watcher pass does not notice a deleted comment.
 
