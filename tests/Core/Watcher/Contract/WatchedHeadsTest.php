@@ -596,19 +596,18 @@ final class WatchedHeadsTest extends TestCase
     public function testASendBackOfAPartEndsNoApprovalOfAnotherDecisionOfTheSameHead(): void
     {
         $path = ['decision' => 'protected_paths:one', 'paths' => [['path' => 'bin/check']]];
-        $both = static fn (string $head, string $digest, array $line): array => [LedgerEventKind::OwnerDecisionsShown, ['head' => $head, 'decisions' => [$path, self::packages($digest, 'acme/tool', 'acme/probe')], ...$line]];
 
         $heads = $this->after([
             self::showsIn('path', $path),
             [LedgerEventKind::OwnerAsked, ['head' => 'path', 'decision' => 'protected_paths:one']],
             self::approved('path', '10:00:00'),
-            $both('a', 'one', []),
+            [LedgerEventKind::OwnerDecisionsShown, ['decisions' => [$path, self::packages('one', 'acme/tool', 'acme/probe')]]],
             [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
             self::showsIn('b', self::packages('two', 'acme/tool'), 'a'),
             self::sentBack('b', '11:00:00'),
             self::showsIn('packages', self::packages('one', 'acme/tool', 'acme/probe')),
             self::approved('packages', '12:00:00'),
-            $both('c', 'three', ['clean_merge_of' => 'a']),
+            [LedgerEventKind::OwnerDecisionsShown, ['head' => 'c', 'decisions' => [$path, self::packages('three', 'acme/tool', 'acme/probe')], 'clean_merge_of' => 'a']],
         ]);
 
         self::assertSame(ProtectedAskState::Approved, $heads->protectedAskStateAt('widget', self::FIX, 'c'));
@@ -682,7 +681,7 @@ final class WatchedHeadsTest extends TestCase
         self::assertSame(['r', ProtectedAskState::Open], [$ask?->round, $ask?->state]);
     }
 
-    // The question was settled by the send-back, and the request at the end replaced it.
+    // On the request and not on the question, because the send-back settled that one.
     public function testARequestAtTheEndAfterASendBackStillWaitsAfterTwoCleanMerges(): void
     {
         $shown = self::packages('one', 'acme/tool');

@@ -79,7 +79,7 @@ final readonly class DecisionAnswers
         return OwnerDecisionKind::Approval === $this->newestCarriedOn($decision)?->kind;
     }
 
-    // What a head without an answer of its own takes over.
+    // For a head without an answer of its own, because there a rejected part of the decision must hold all of it.
     private function newestCarriedOn(string $decision): ?OwnerHeadDecision
     {
         return $this->newestAmong($decision, $this->decisions->headsThatEndACarriedApproval($decision));
