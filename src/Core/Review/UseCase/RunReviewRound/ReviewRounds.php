@@ -185,6 +185,18 @@ final readonly class ReviewRounds
         return array_any($this->ofEverySpelling($handOver->project, $handOver->change), static fn (ReviewRound $round): bool => $round->headHash() === $handOver->head && ($round->publishedAt() ?? $since) > $since);
     }
 
+    // Read publication columns once because the board places every card in the same snapshot.
+    /**
+     * @return array<string, array<string, array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}>>
+     */
+    public function latestPublications(): array
+    {
+        /** @var list<array{project: string, id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->entities->createQuery('SELECT r.subject.project AS project, r.id AS id, r.change.change AS change, r.state AS state, '.self::PUBLICATION_COLUMNS.' FROM '.ReviewRound::class.' r ORDER BY r.change.number DESC')->getArrayResult();
+
+        return SpellingsOfChange::byProject($rows, fn (array $ordered): array => $this->publicationIn($ordered, $ordered[0]));
+    }
+
     // The latest round of ofEverySpelling() as columns, because the board asks it for every card and must not load each round's diff; read from the database, so it sees what other workers committed.
     /**
      * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}|null

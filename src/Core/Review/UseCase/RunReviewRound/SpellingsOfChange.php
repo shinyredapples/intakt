@@ -9,6 +9,35 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 
 final readonly class SpellingsOfChange
 {
+    // Group before ordering because the board needs one publication for each change across all projects.
+    /**
+     * @template T of array{project: string, change: string, ...}
+     * @template V
+     *
+     * @param list<T>                       $rows
+     * @param Closure(non-empty-list<T>): V $publication
+     *
+     * @return array<string, array<string, V>>
+     */
+    public static function byProject(array $rows, Closure $publication): array
+    {
+        $groups = [];
+        foreach ($rows as $row) {
+            $groups[$row['project']][ChangeAddress::canonical($row['change'])][] = $row;
+        }
+
+        $latest = [];
+        foreach ($groups as $project => $changes) {
+            foreach ($changes as $change => $rounds) {
+                $ordered = self::newestFirst($rounds, static fn (array $row): string => $row['change'], $rounds[0]['change']);
+                assert([] !== $ordered);
+                $latest[$project][$change] = $publication($ordered);
+            }
+        }
+
+        return $latest;
+    }
+
     // The canonical sequence first, because the rounds migration Version20261122100000 left under another spelling predate it; among those the highest number decides, as ReviewRounds::judgedUnderAnOldSpelling() orders them. The rounds come sorted by number, highest first.
     /**
      * @template T

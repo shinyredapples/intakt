@@ -179,9 +179,13 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Placement comes before pricing (#4858, part 2 of #4837): `LedgerReviewPages::cardReadOf(events)` returns an `Infrastructure/BoardCardRead`. Its `board()` holds every card placed and counted, with no cost and no replay mark, for the redirects, the counts and the page selection.
 
+  A dashboard worker reuses immutable round starts and verdict marks for up to five minutes. `RoundPayloads` keys them by the full payload and, for starts, the recording time. Its in-memory cache holds at most 4,096 entries and skips payloads over 8 KiB. Every page still reads the ledger and decides current status afresh.
+
   Placement reads only the rows that place a card (#4859, part 3 of #4837): `cardRead()` takes `build_step_ended` and `Infrastructure/BoardCardRows::PLACING` (`review_started`, `judge_done`, `head_forgotten`, `head_reopened`) in one `Ledger::readOfKinds()`, in append order, so a close still compares with a start by place. `cardReadOf(events)` keeps only those kinds of the events it is given (`BoardCardRows::place()`).
 
   The board page uses `cardReadAt(moment)` instead, with the rows its banners use and the build tasks of the kept state from one `BoardLedgerRead` (see Build tasks below), so the cards and the banners show one moment of the ledger (test `ShowBoardControllerTest::testTheCardsArePlacedFromTheSameLedgerReadAsTheBanners`).
+
+  Inside that snapshot, `LatestRoundStatus::forBoard()` reads publication columns once for all cards. It groups review starts and CI events from the same ledger read by project and canonical change address. Each card checks its own events in append order. The grouped data lives only for this board read.
 
   A placed card has no reviewers and no panel decision, so columns, counts, order and page membership come from the placing rows alone and match `boardOf()` (test `BoardPageSelectionOnSqliteTest`, 45 reviews with three tied in one second).
 

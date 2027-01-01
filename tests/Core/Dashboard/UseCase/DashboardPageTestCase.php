@@ -157,6 +157,7 @@ abstract class DashboardPageTestCase extends WebTestCase
         $container->set(ReplayMarks::class, new ReplayMarks($this->replayMarks));
         // The published status in memory too, for the same reason; read through a stub, because the container refuses a second replacement.
         $statuses = self::createStub(LatestRoundStatus::class);
+        $statuses->method('forBoard')->willReturnSelf();
         $statuses->method('ofRound')->willReturnCallback(fn (): ?ReviewStatus => $this->publishedStatusRead instanceof Closure ? ($this->publishedStatusRead)() : $this->publishedStatus);
         $container->set(StoredLatestRoundStatus::class, $statuses);
         // No stored reviewer, because every page with an unjudged round reads the ended ones from a table and a page test creates no schema.

@@ -33,6 +33,38 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RecordedEvent::class)]
 final class RoundPayloadsTest extends TestCase
 {
+    public function testARepeatedStartReusesItsDecodingOnlyForTheSamePayloadAndTime(): void
+    {
+        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $row = new RecordedEvent(Uuid::v7(), new LedgerEvent(
+            LedgerEventKind::ReviewStarted,
+            '{"round":"r1","project":"alpha","reviewers":2,"number":1}',
+        ), new DateTimeImmutable('2026-11-01T12:00:00Z'));
+
+        $first = $reader->startOf($row);
+        self::assertNotNull($first);
+        self::assertSame($first, $reader->startOf(clone $row));
+        $later = new RecordedEvent($row->id, $row->event, $row->recordedAt->modify('+1 second'));
+        self::assertSame($later->recordedAt, $reader->startOf($later)?->startedAt);
+        $bad = new RecordedEvent($row->id, new LedgerEvent(LedgerEventKind::ReviewStarted, '{}'), $row->recordedAt);
+        self::assertNull($reader->startOf($bad));
+    }
+
+    public function testARepeatedVerdictReusesItsMarksWithoutReusingThemForDifferentText(): void
+    {
+        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $row = new RecordedEvent(Uuid::v7(), new LedgerEvent(
+            LedgerEventKind::JudgeDone,
+            '{"round":"r1","act":[],"follow_ups":[]}',
+        ), new DateTimeImmutable('2026-11-01T12:00:00Z'));
+
+        $first = $reader->verdictStepOf($row);
+        self::assertNotNull($first);
+        self::assertSame($first, $reader->verdictStepOf(clone $row));
+        $bad = new RecordedEvent($row->id, new LedgerEvent(LedgerEventKind::JudgeDone, '{}'), $row->recordedAt);
+        self::assertNull($reader->verdictStepOf($bad));
+    }
+
     public function testAnUnknownSeverityKeepsTheReportersFindingIdsAndLeavesTheSeveritiesOut(): void
     {
         $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Ledger;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Events;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -200,6 +201,33 @@ final class DoctrineLedgerTest extends KernelTestCase
         $payloads = array_map(static fn (RecordedEvent $event): string => $event->event->payload, iterator_to_array($ledger->readOfKinds(LedgerEventKind::ReviewStarted, LedgerEventKind::HeadForgotten)));
 
         self::assertSame(['closed', 'started', 'closed again'], $payloads);
+    }
+
+    public function testBulkReadsPreserveTheEventWithoutLoadingManagedRecords(): void
+    {
+        $ledger = $this->ledger('2026-10-27 12:00:00', 'Europe/Berlin');
+        $kind = LedgerEventKind::ReviewStarted;
+        $first = $ledger->append(new LedgerEvent($kind, 'started', 'r1'))->id;
+        self::assertInstanceOf(Uuid::class, $first);
+        $expected = $ledger->readOfKind($kind);
+        $listener = new class {
+            public int $loaded = 0;
+
+            public function postLoad(): void
+            {
+                ++$this->loaded;
+            }
+        };
+        $events = $this->entityManager()->getEventManager();
+        $events->addEventListener([Events::postLoad], $listener);
+
+        try {
+            self::assertEquals($expected, $ledger->readOfKinds($kind));
+            self::assertEquals($expected, $ledger->readOfKindsFrom($first, new Subjects('r1'), $kind));
+            self::assertSame(0, $listener->loaded);
+        } finally {
+            $events->removeEventListener([Events::postLoad], $listener);
+        }
     }
 
     public function testAReadOfNoKindReadsNothing(): void

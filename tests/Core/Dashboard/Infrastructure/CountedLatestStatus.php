@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
 
@@ -14,6 +15,11 @@ final class CountedLatestStatus implements LatestRoundStatus
 
     public function __construct(private readonly ReviewStatus $status)
     {
+    }
+
+    public function forBoard(RecordedEvents $events): self
+    {
+        return $this;
     }
 
     public function of(string $project, string $change): ReviewStatus

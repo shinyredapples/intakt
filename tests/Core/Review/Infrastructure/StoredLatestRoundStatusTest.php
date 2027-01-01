@@ -887,6 +887,25 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
     }
 
+    public function testTheBoardReadsPublicationsOnceAndUsesOnlyTheCiLinesOfItsSnapshot(): void
+    {
+        $first = $this->publishedRound(HeadStatus::Success, change: self::PULL);
+        $second = $this->publishedRound(HeadStatus::Success, change: 'other');
+        $this->watcherLine(LedgerEventKind::HeadRed, self::PULL);
+        $events = $this->fixture->ledger()->readInOrder();
+        $this->watcherLine(LedgerEventKind::HeadPending, self::PULL);
+        $status = $this->latestStatus();
+        $queries = $this->resetQueries();
+
+        $board = $status->forBoard($events);
+
+        self::assertSame(ReviewStatus::WithBuilder, $board->ofRound('alpha', 'https://github.com/Acme/widgets/pull/7/', $first));
+        self::assertSame(ReviewStatus::Approved, $board->ofRound('alpha', 'other', $second));
+        self::assertNull($board->ofRound('alpha', 'other', $first));
+        self::assertCount(1, $this->roundReadsIn($queries));
+        self::assertSame(ReviewStatus::Approved, $status->ofRound('alpha', self::PULL, $first));
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());

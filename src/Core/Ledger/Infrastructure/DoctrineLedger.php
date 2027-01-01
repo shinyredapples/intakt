@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Core\Ledger\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
@@ -13,6 +15,7 @@ use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\Exception\NotSupported;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\DBAL\Result;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Exception\EntityManagerClosed;
 use Doctrine\ORM\OptimisticLockException;
@@ -43,6 +46,8 @@ use Throwable;
 #[AsAlias(Ledger::class)]
 final readonly class DoctrineLedger implements Ledger
 {
+    private const string EVENT_COLUMNS = 'SELECT id, kind, payload, recorded_at, subject FROM ledger_event WHERE ';
+
     // SQLite refuses an expression deeper than 1000, and each text adds one LIKE to the OR chain, so a long list is read in parts.
     private const int TEXTS_PER_QUERY = 200;
 
@@ -93,7 +98,11 @@ final readonly class DoctrineLedger implements Ledger
 
     public function readOfKinds(LedgerEventKind ...$kinds): RecordedEvents
     {
-        return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->recordedEventsOf(['kind' => $values]));
+        return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->readRows($this->manager()->getConnection()->executeQuery(
+            self::EVENT_COLUMNS.'kind IN (?) ORDER BY position',
+            [$values],
+            [ArrayParameterType::STRING],
+        )));
     }
 
     // Each branch names kind, subject and place, so the subject index seeks the asked subjects instead of walking other rounds' rows (#4859); an unknown id compares with null and reads nothing.
@@ -101,11 +110,7 @@ final readonly class DoctrineLedger implements Ledger
     {
         $about = array_values(array_unique([...$subjects]));
 
-        return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->eventsOf(array_filter(
-            $this->recordsFrom($first, $about, $values),
-            // The index finds the rows, and the comparison here keeps only the exact subject, as in readOfKindAbout(), because a database collation may ignore case.
-            static fn (EventRecord $record): bool => null === $record->subject() || in_array($record->subject(), $about, true),
-        )));
+        return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->readRows($this->recordsFrom($first, $about, $values), $about));
     }
 
     // Released like every read (released()), which here also keeps pages from adding up to the whole kind in the entity manager.
@@ -181,6 +186,37 @@ final readonly class DoctrineLedger implements Ledger
         return $this->ofKinds($kinds, fn (array $values): RecordedEvents => $this->eventsMentioning($texts, static fn (QueryBuilder $query): QueryBuilder => $query->andWhere('event.kind IN (:kinds)')->setParameter('kinds', $values)));
     }
 
+    // Bulk reads return immutable values directly because tracking and detaching every ledger row dominates a board read.
+    /**
+     * @param list<string>|null $about
+     */
+    private function readRows(Result $rows, ?array $about = null): RecordedEvents
+    {
+        $connection = $this->manager()->getConnection();
+        $events = [];
+
+        try {
+            /** @var array{string, string, string, string, ?string} $row */
+            foreach ($rows->iterateNumeric() as $row) {
+                [$id, $name, $payload, $at, $subject] = $row;
+                $kind = LedgerEventKind::tryFrom($name);
+                // The database collation may ignore case, so check the exact subject here too.
+                if (null === $kind || (null !== $about && null !== $subject && !in_array($subject, $about, true))) {
+                    continue;
+                }
+
+                $uuid = $connection->convertToPHPValue($id, UuidType::NAME);
+                $moment = $connection->convertToPHPValue($at, 'utc_datetime_immutable');
+                assert($uuid instanceof Uuid && $moment instanceof DateTimeImmutable);
+                $events[] = new RecordedEvent($uuid, new LedgerEvent($kind, $payload, $subject), $moment);
+            }
+        } finally {
+            $rows->free();
+        }
+
+        return new RecordedEvents($events);
+    }
+
     // Each kind bound once, so a caller that repeats a kind cannot push a query past SQLite's parameter limit, and no kind reads nothing, because an empty IN list is not valid SQL.
     /**
      * @param array<LedgerEventKind>                $kinds
@@ -196,28 +232,21 @@ final readonly class DoctrineLedger implements Ledger
     /**
      * @param list<string> $about
      * @param list<string> $kinds
-     *
-     * @return list<EventRecord>
      */
-    private function recordsFrom(Uuid $first, array $about, array $kinds): array
+    private function recordsFrom(Uuid $first, array $about, array $kinds): Result
     {
-        $manager = $this->registry->getManager();
-        assert($manager instanceof EntityManagerInterface);
-        $query = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event')
-            ->setParameter('kinds', $kinds)
-            ->setParameter('first', $first, UuidType::NAME)
-            ->orderBy('event.position', 'ASC');
-        $branch = static fn (string $bound, string $subject): string => '(event.kind IN (:kinds) AND '.$subject
-            .' AND event.position >= (SELECT '.$bound.'.position FROM '.EventRecord::class.' '.$bound.' WHERE '.$bound.'.id = :first))';
+        $branch = static fn (string $subject): string => '(kind IN (:kinds) AND '.$subject.' AND position >= (SELECT position FROM ledger_event WHERE id = :first))';
+        $where = $branch('subject IS NULL');
+        $parameters = ['kinds' => $kinds, 'first' => $first];
+        $types = ['kinds' => ArrayParameterType::STRING, 'first' => UuidType::NAME];
 
-        // An empty IN list is not valid SQL, so no subject keeps only the rows appended without one.
-        if ([] === $about) {
-            $query->where($branch('bound', 'event.subject IS NULL'));
-        } else {
-            $query->where($branch('bound', 'event.subject IS NULL').' OR '.$branch('subjectBound', 'event.subject IN (:subjects)'))->setParameter('subjects', $about);
+        if ([] !== $about) {
+            $where .= ' OR '.$branch('subject IN (:subjects)');
+            $parameters['subjects'] = $about;
+            $types['subjects'] = ArrayParameterType::STRING;
         }
 
-        return $this->loaded(static fn (): mixed => $query->getQuery()->getResult());
+        return $this->manager()->getConnection()->executeQuery(self::EVENT_COLUMNS.$where.' ORDER BY position', $parameters, $types);
     }
 
     // Both mention reads share the chunking and the append order, so an event named in two chunks is kept once and the reads cannot drift apart.
@@ -278,6 +307,29 @@ final readonly class DoctrineLedger implements Ledger
         return $this->loaded(static fn (): mixed => $repository->findBy($criteria, ['position' => 'ASC']));
     }
 
+    // A read that fails while hydrating may already have put earlier rows in the identity map, so those are released before the failure goes on; records managed before the read stay as they were. The read returns a list of records, one record or null.
+    /**
+     * @param Closure(): mixed $read
+     *
+     * @return list<EventRecord>
+     */
+    private function loaded(Closure $read): array
+    {
+        $unitOfWork = $this->manager()->getUnitOfWork();
+        $before = $this->managedRecords($unitOfWork);
+
+        try {
+            $found = $read();
+            // Boundary: the identity map after any failed read, because a record a failed read left managed collides with the next append (#5356); the failure is rethrown unchanged.
+        } catch (Throwable $failure) {
+            $this->released(array_diff_key($this->managedRecords($unitOfWork), $before));
+
+            throw $failure;
+        }
+
+        return $this->released(array_filter(is_array($found) ? $found : [$found], static fn (mixed $record): bool => $record instanceof EventRecord));
+    }
+
     /**
      * @param array<EventRecord> $records
      */
@@ -321,29 +373,6 @@ final readonly class DoctrineLedger implements Ledger
         $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
 
         return new EventRecord(new UuidV7(UuidV7::generate($now)), $event->kind->value, $event->payload, $now, $event->subject);
-    }
-
-    // A read that fails while hydrating may already have put earlier rows in the identity map, so those are released before the failure goes on; records managed before the read stay as they were. The read returns a list of records, one record or null.
-    /**
-     * @param Closure(): mixed $read
-     *
-     * @return list<EventRecord>
-     */
-    private function loaded(Closure $read): array
-    {
-        $unitOfWork = $this->manager()->getUnitOfWork();
-        $before = $this->managedRecords($unitOfWork);
-
-        try {
-            $found = $read();
-            // Boundary: the identity map after any failed read, because a record a failed read left managed collides with the next append (#5356); the failure is rethrown unchanged.
-        } catch (Throwable $failure) {
-            $this->released(array_diff_key($this->managedRecords($unitOfWork), $before));
-
-            throw $failure;
-        }
-
-        return $this->released(array_filter(is_array($found) ? $found : [$found], static fn (mixed $record): bool => $record instanceof EventRecord));
     }
 
     private function manager(): EntityManagerInterface

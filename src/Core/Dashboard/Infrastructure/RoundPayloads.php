@@ -28,6 +28,7 @@ use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageUnsettled;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 // The writers' payload classes describe today's rows, so a row written before a key existed is read with the value the pages always showed for it; any other row that does not deserialize reads as null and is skipped.
 final readonly class RoundPayloads
@@ -47,27 +48,40 @@ final readonly class RoundPayloads
         LedgerEventKind::CatchUpOwed,
     ];
 
+    // Keys cover every input because workers share immutable decodings across requests. Large rows bypass the cache to bound memory.
+    private const int MAX_BYTES = 8192;
+    private ArrayAdapter $decoded;
+
     public function __construct(private LedgerPayloads $payloads)
     {
+        $this->decoded = new ArrayAdapter(
+            defaultLifetime: 300,
+            deepClone: false,
+            maxItems: 4096,
+        );
     }
 
     public function startOf(RecordedEvent $recorded): ?ReviewedRound
     {
-        $numbered = $this->payloads->of($recorded, ReviewStarted::class, new PayloadDefaults(...self::UNNAMED_START));
-
-        if ($numbered instanceof ReviewStarted) {
-            return $this->reviewedRound($numbered, $numbered->number, $recorded);
+        $payload = $recorded->event->payload;
+        if (strlen($payload) > self::MAX_BYTES) {
+            return $this->decodeStart($recorded);
         }
 
-        $unnumbered = $this->payloads->of($recorded, UnnumberedStart::class);
+        $key = 'start.'.hash('sha256', $recorded->recordedAt->format('U.u e').'|'.$payload);
 
-        return $unnumbered instanceof UnnumberedStart && null === $unnumbered->number ? $this->reviewedRound($unnumbered->asStarted(), null, $recorded) : null;
+        return $this->decoded->get($key, fn (): ?ReviewedRound => $this->decodeStart($recorded));
     }
 
     // Only the judge's marks, with no findings, because the call stands where the finding text was not recorded (rounds judged before it was) or an entry is unreadable; checkedFindingsOf() reads the findings.
     public function verdictStepOf(RecordedEvent $recorded): ?VerdictStepDone
     {
-        return $this->payloads->ofWithout($recorded, VerdictStepDone::class, new PayloadDefaults(...self::UNRECORDED_FINDINGS));
+        $payload = $recorded->event->payload;
+        if (strlen($payload) > self::MAX_BYTES) {
+            return $this->decodeVerdict($recorded);
+        }
+
+        return $this->decoded->get('verdict.'.hash('sha256', $payload), fn (): ?VerdictStepDone => $this->decodeVerdict($recorded));
     }
 
     /**
@@ -141,6 +155,24 @@ final readonly class RoundPayloads
     public function usageIn(array $rows): RoundUsage
     {
         return RoundUsage::from($rows, $this->payloads);
+    }
+
+    private function decodeStart(RecordedEvent $recorded): ?ReviewedRound
+    {
+        $numbered = $this->payloads->of($recorded, ReviewStarted::class, new PayloadDefaults(...self::UNNAMED_START));
+
+        if ($numbered instanceof ReviewStarted) {
+            return $this->reviewedRound($numbered, $numbered->number, $recorded);
+        }
+
+        $unnumbered = $this->payloads->of($recorded, UnnumberedStart::class);
+
+        return $unnumbered instanceof UnnumberedStart && null === $unnumbered->number ? $this->reviewedRound($unnumbered->asStarted(), null, $recorded) : null;
+    }
+
+    private function decodeVerdict(RecordedEvent $recorded): ?VerdictStepDone
+    {
+        return $this->payloads->ofWithout($recorded, VerdictStepDone::class, new PayloadDefaults(...self::UNRECORDED_FINDINGS));
     }
 
     // Live when the mode is absent or unreadable, because a verdict recorded before the field existed was an ordinary one and its reviewer has answered either way.

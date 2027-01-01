@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Build\Contract\PullRequestHead;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Merge\Contract\LandingBoards;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
@@ -28,6 +29,7 @@ use Symfony\Component\Uid\Uuid;
 // From the status the forge took, because until then the people on the pull request cannot see the verdict, and after it an approval waits for CI or the merge while a request for changes waits for the builder.
 final readonly class StoredLatestRoundStatus implements LatestRoundStatus
 {
+    /** @param ?array<string, array<string, array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}>> $publications */
     public function __construct(
         private ReviewRounds $rounds,
         private WatchedHeads $heads,
@@ -35,25 +37,41 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         private ParkedQuestions $questions,
         private LandingBoards $landing,
         private UnjudgedRounds $unjudged,
+        private ?array $publications = null,
     ) {
+    }
+
+    public function forBoard(RecordedEvents $events): self
+    {
+        return clone($this, ['heads' => $this->heads->withCiHistory($events), 'publications' => $this->rounds->latestPublications()]);
     }
 
     public function of(string $project, string $change): ?ReviewStatus
     {
-        $latest = $this->rounds->latestPublicationOf($project, $change);
+        $latest = $this->publicationOf($project, $change);
 
         return null === $latest ? null : $this->statusOf($project, $change, $latest);
     }
 
     public function ofRound(string $project, string $change, string $round): ?ReviewStatus
     {
-        $latest = $this->rounds->latestPublicationOf($project, $change);
+        $latest = $this->publicationOf($project, $change);
 
         if (null === $latest || !Uuid::isValid($round) || !$latest['id']->equals(Uuid::fromString($round))) {
             return null;
         }
 
         return $this->statusOf($project, $change, $latest);
+    }
+
+    /**
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}|null
+     */
+    private function publicationOf(string $project, string $change): ?array
+    {
+        return null === $this->publications
+            ? $this->rounds->latestPublicationOf($project, $change)
+            : ($this->publications[$project][ChangeAddress::canonical($change)] ?? null);
     }
 
     // A parked question to the owner on the listed head waits on the owner whatever the round's state. A judged round without a status the forge took with its latest publication (not published yet, published before migration Version20261212110000, or published again by the release before after a rollback) is in review, so the judge's call places it on the board until its next publication keeps the status.
