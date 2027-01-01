@@ -33,6 +33,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Merge\UseCase\Land\DependencyDecisionOpen;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\AskAboutVerdict;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -2094,6 +2095,37 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([1, 1], [count($this->keptFrom()), $this->reviewCycles()]);
         // One of each reviewer, because the kept verdicts repeat the findings under the ids they have.
         self::assertCount(2, $this->fixture->storedFindings(RecordedHandedOverPull::ADDRESS));
+    }
+
+    // The work tree stays on the branch while a round is judged, because the key of a P1 holds the file it names.
+    public function testACleanMergeOfAHeadHandedOverForAP1ThatCameBackTwiceDoesNotGoToLanding(): void
+    {
+        // Before any round, because the rig empties the tables it lands from.
+        $landing = $this->landingOnTheRemote();
+        $this->move = HeadMoveKind::CleanMergeOfBase;
+        $sameP1 = new VerdictPerRole(otherwise: new Verdict(Decision::Changes, [new Finding('N1', Severity::P1, 'src/Thing.php', 1, null, 'The first line loses the order.', FixableBy::Developer, false, 'The task asks for the order.', null)], [], [])->provedBy(ApprovalProof::CheckoutRead));
+        $this->openPullOf('src/Thing.php');
+        $this->pull->ciConclusion = null;
+        $handedOver = '';
+        foreach (['first', 'second', 'third'] as $minutes => $content) {
+            $this->push('src/Beside.php', $content."\n");
+            $this->scenario->work->checkout('intakt/task');
+            $handedOver = $this->reviewedOnGit($sameP1);
+            $this->passAt('+'.$minutes.' minutes');
+        }
+        $this->mergeMainAlone();
+        $this->passAt('+9 minutes');
+        $this->reviewedOnGit($sameP1);
+        $this->passAt('+10 minutes');
+        $this->passAt('+12 minutes');
+
+        foreach ($this->fixture->queuedHandOffs() as $handOff) {
+            $this->fixture->handOff($handOff, $landing->queue());
+        }
+
+        $outcomes = array_map(static fn (RecordedEvent $line): ?string => PayloadFields::of($line)->text('outcome'), iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::BudgetHeadSettled), false));
+        self::assertSame([[$handedOver], 1], [$this->keptFrom(), count(iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::RecurringP1HandedOver), false))]);
+        self::assertSame([['replaced', 'with_the_maintainer'], null], [$outcomes, $landing->holderOf('alpha')]);
     }
 
     protected function setUp(): void

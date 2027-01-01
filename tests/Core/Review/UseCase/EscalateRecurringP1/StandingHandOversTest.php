@@ -86,6 +86,40 @@ final class StandingHandOversTest extends KernelTestCase
         self::assertNull($this->outcome());
     }
 
+    public function testAHandOverStandsThroughEveryCleanMergeThatKeepsTheHandedOverDecisionUntilAHeadIsJudgedAnewWithoutTheP1(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $this->keptAt('e', $this->keptAt('d', $this->roundAtTheThirdHead()));
+        self::assertTrue($this->isRefused());
+
+        // On the merged head itself, because a second look at it shows no newer head.
+        $this->judgedAt('e', null);
+        self::assertTrue($this->isRefused());
+
+        $this->judgedAt('f', null);
+        self::assertFalse($this->isRefused());
+    }
+
+    public function testACleanMergeHoldsWhatTheHeadItWasMadeOnHolds(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $clean = $this->judgedAt('d', null);
+        $this->keptAt('e', $clean);
+        self::assertFalse($this->isRefused());
+
+        $this->keptAt('f', $this->roundAtTheThirdHead());
+        self::assertTrue($this->isRefused());
+    }
+
+    public function testACleanMergeOfAHeadThatCannotBeReadAnyMoreReleasesNothing(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $this->keptAt('d', $this->roundAtTheThirdHead());
+        $this->makeUnreadable(3);
+
+        self::assertTrue($this->isRefused());
+    }
+
     public function testAJudgedRoundThatFlagsNothingButWhoseHeadCannotBeReadKeepsTheRefusal(): void
     {
         $this->handedOverOnTheThirdHead();
@@ -616,6 +650,32 @@ final class StandingHandOversTest extends KernelTestCase
     private function outcome(): mixed
     {
         return $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
+    private function isRefused(): bool
+    {
+        try {
+            $this->outcome();
+
+            return false;
+        } catch (TaskHandedOverOnRecurringP1) {
+            return true;
+        }
+    }
+
+    private function roundAtTheThirdHead(): string
+    {
+        return array_first($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver))['round'] ?? self::fail('No round was handed over.');
+    }
+
+    // As VerdictStepDone::keptIn() writes it: the act list of the round it keeps, without the keys.
+    private function keptAt(string $head, string $from): string
+    {
+        $round = $this->fixture->startAtHead(self::CHANGE, str_repeat($head, 40));
+        $payload = ['round' => $round, 'act' => ['F1'], 'follow_ups' => [], 'findings' => [], 'p1_keys' => new stdClass(), 'kept_from' => $from];
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+
+        return $round;
     }
 
     private function outcomeWhileJudgedDuringEveryRead(): void

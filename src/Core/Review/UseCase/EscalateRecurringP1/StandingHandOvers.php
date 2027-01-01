@@ -153,6 +153,7 @@ final readonly class StandingHandOvers
             return false;
         }
 
+        $heads = $this->headsAsDecided($heads, $events);
         $flagged = $this->flaggedIn($events);
         $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
 
@@ -177,6 +178,34 @@ final readonly class StandingHandOvers
 
         return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round] || isset($latest[$handOver->round]))
             || array_any($holding, static fn (array $keys, string $id): bool => $firstOnItsHead >= $position[$id]);
+    }
+
+    // A head with a kept decision counts as the head that decision was made on, through every clean merge in a row, because merging main in fixes nothing and nobody judged it anew. Null when that head cannot be read, because nothing then shows that it is a newer one.
+    /**
+     * @param array<string, ?string>                      $heads
+     * @param list<VerdictStepDone|RecurringP1HandedOver> $events
+     *
+     * @return array<string, ?string>
+     */
+    private function headsAsDecided(array $heads, array $events): array
+    {
+        $before = [];
+
+        foreach ($events as $event) {
+            $merged = $event instanceof VerdictStepDone && null !== $event->keptFrom ? $heads[$event->round] : null;
+
+            if ($event instanceof VerdictStepDone && null !== $merged) {
+                $before[$merged] = $heads[$event->keptFrom] ?? null;
+            }
+        }
+
+        return array_map(static function (?string $head) use ($before): ?string {
+            while (null !== $head && array_key_exists($head, $before)) {
+                $head = $before[$head];
+            }
+
+            return $head;
+        }, $heads);
     }
 
     /**
