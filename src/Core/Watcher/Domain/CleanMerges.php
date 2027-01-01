@@ -54,7 +54,7 @@ final readonly class CleanMerges
         return $this->names[$decision] ?? $decision;
     }
 
-    // The head this one merges main into, or null when it is no such merge, when it shows nothing for the owner, or when it shows a kind of decision the merged head did not: main can move a file the head changed into a protected path, and nobody was asked about that.
+    // The head this one merges main into, or null when it is no such merge, when it shows nothing for the owner, or when it shows a kind of decision the merged head did not, because main can move a file the head changed into a protected path and nobody was asked about that.
     public function headKeptBy(string $head): ?string
     {
         $merged = $this->mergedHeads[$head] ?? null;

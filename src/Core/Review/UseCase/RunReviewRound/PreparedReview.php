@@ -7,12 +7,14 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Review\Contract\ProtectedPart;
 use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 
 // What a reviewer is asked, beside the review a clean merge of main keeps, because the answer then gives only the class of the protected part.
 final readonly class PreparedReview
 {
     public function __construct(
+        public RoundReviewer $reviewer,
         public ReviewRequest $request,
         public ?VendorReview $kept,
     ) {

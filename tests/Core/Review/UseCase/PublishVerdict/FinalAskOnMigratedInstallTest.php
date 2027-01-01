@@ -47,6 +47,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictNeed;
+use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerWaitLines;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
@@ -66,6 +67,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictsBehindRequests;
+use Intakt\Core\Review\UseCase\RunReviewRound\EndedReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\KeptReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\PreparedReview;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -77,6 +79,7 @@ use Intakt\Core\Watcher\Contract\OwnerAnswers;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\CleanMerges;
+use Intakt\Core\Watcher\Domain\HeadAsks;
 use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -133,6 +136,7 @@ use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\PinnableClock;
+use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -177,8 +181,10 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(DependencyDecisionOpen::class)]
 #[CoversClass(CleanMainMerges::class)]
 #[CoversClass(CleanMerges::class)]
+#[CoversClass(HeadAsks::class)]
 #[CoversClass(KeptReviews::class)]
 #[CoversClass(PreparedReview::class)]
+#[CoversClass(EndedReviews::class)]
 #[CoversClass(KeptDecisions::class)]
 final class FinalAskOnMigratedInstallTest extends KernelTestCase
 {
@@ -1906,6 +1912,8 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     {
         yield 'a loosening class' => [self::loosening(), 'loosens', 'loosening_class'];
         yield 'no class, because the call failed' => [new VerdictPerRole(failure: new RuntimeException('gone')), null, 'missing_class'];
+        yield 'no class, because the answer was unreadable' => [new VerdictPerRole(failure: VerdictUnreadable::becauseKeySafe('no verdict')), null, 'missing_class'];
+        yield 'no class, because no provider is left' => [new VerdictPerRole(failure: new NoProviderLeft('none', new RuntimeException('gone'))), null, 'missing_class'];
     }
 
     #[DataProvider('classesThatAskAboutAMergedHead')]
@@ -1921,6 +1929,34 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([['approve', $class], ['approve', $class]], $this->votesAndClassesOf($kept));
         self::assertSame([[$need, $this->head]], array_map(static fn (array $request): array => [$request[0], $request[2]], $this->verdictRequests()));
         self::assertSame(ProtectedAskState::Open, $this->answerAtTheHead());
+    }
+
+    public function testACleanMergeWithoutAProtectedPartKeepsTheVotesWithoutCallingAReviewer(): void
+    {
+        $this->move = HeadMoveKind::CleanMergeOfBase;
+        $this->openPullOf('src/Thing.php');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        $reviewed = $this->reviewedOnGit(new VerdictPerRole());
+        $this->passAt('+10 minutes');
+        $this->mergeMainAlone();
+        $vendor = self::rejecting(ProtectedClass::Neutral);
+
+        $kept = $this->reviewedOnGit($vendor);
+
+        self::assertSame([0, [['approve', null], ['approve', null]]], [$vendor->calls, $this->votesAndClassesOf($kept)]);
+        self::assertSame([$reviewed], $this->keptFrom());
+    }
+
+    public function testAChangedTaskGetsAFullReviewAlsoOnACleanMerge(): void
+    {
+        $this->approvedHeadBesideTheSameFileOnMain();
+        $this->mergeMainAlone();
+
+        $anew = $this->reviewedOnGit(self::rejecting(ProtectedClass::Neutral), 'Another task.');
+
+        self::assertSame([['changes', 'neutral'], ['changes', 'neutral']], $this->votesAndClassesOf($anew));
+        self::assertSame([], $this->keptFrom());
     }
 
     public function testARejectionIsKeptWithItsFindingsAndCountsAsOneReviewCycle(): void
@@ -2405,24 +2441,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->pull->pushed($this->head);
     }
 
-    // On the work tree's own commits, because only git there can show that a head merges main and nothing else.
-    private function reviewedOnGit(VerdictPerRole $vendor): string
-    {
-        $like = $this->fixture->commandFor(RecordedHandedOverPull::ADDRESS, 2);
-        $subject = new ReviewSubject('alpha', $this->scenario->work->path, RoundFixture::TASK, $this->scenario->work->diff($this->pull->mainInHead, $this->head));
-        $identity = new VerdictIdentity(new CommitRange(new CommitId($this->pull->mainInHead), new CommitId($this->head)), $like->target->identity->terms);
-        $sent = count($this->fixture->bus->messages);
-        $roundId = $this->fixture->startHandlerOn($this->fixture->bus)(new RunReviewRound(new ReviewTarget($subject, $identity), $like->panel, $like->round));
-        $this->entities()->persist(new StartedRound('alpha', $this->listed(), $roundId));
-        $this->entities()->flush();
-        foreach (array_filter(array_slice($this->fixture->bus->messages, $sent), static fn (object $message): bool => $message instanceof ReviewWithReviewer) as $message) {
-            $this->arrives($message, $vendor);
-        }
-        $this->judge($vendor);
-
-        return $roundId;
-    }
-
     private static function rejecting(ProtectedClass $class): VerdictPerRole
     {
         return new VerdictPerRole(otherwise: new Verdict(
@@ -2433,6 +2451,24 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
             protected: $class,
             protected_reason: 'It keeps the rest.',
         ));
+    }
+
+    // On the work tree's own commits, because only git there can show that a head merges main and nothing else.
+    private function reviewedOnGit(VerdictPerRole $vendor, string $task = RoundFixture::TASK): string
+    {
+        $like = $this->fixture->commandFor(RecordedHandedOverPull::ADDRESS, 2);
+        $subject = new ReviewSubject('alpha', $this->scenario->work->path, $task, $this->scenario->work->diff($this->pull->mainInHead, $this->head));
+        $identity = new VerdictIdentity(new CommitRange(new CommitId($this->pull->mainInHead), new CommitId($this->head)), $this->fixture->identityFor($task, $this->head)->terms);
+        $sent = count($this->fixture->bus->messages);
+        $roundId = $this->fixture->startHandlerOn($this->fixture->bus)(new RunReviewRound(new ReviewTarget($subject, $identity), $like->panel, $like->round));
+        $this->entities()->persist(new StartedRound('alpha', $this->listed(), $roundId));
+        $this->entities()->flush();
+        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
+            $this->arrives($message, $vendor);
+        }
+        $this->judge($vendor);
+
+        return $roundId;
     }
 
     /**
@@ -2452,7 +2488,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
      */
     private function keptFrom(): array
     {
-        return array_values(array_filter(array_map(static fn (RecordedEvent $line): ?string => PayloadFields::of($line)->text('kept_from'), iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::JudgeDone), false))));
+        return array_values(array_filter(array_map(static fn (RecordedEvent $line): ?string => PayloadFields::of($line)->text('kept_from'), iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::JudgeDone), false)), is_string(...)));
     }
 
     private static function neutral(): VerdictPerRole

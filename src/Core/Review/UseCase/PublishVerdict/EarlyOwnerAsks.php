@@ -76,13 +76,24 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
      */
     public function askAbout(ListedHead $listed): void
     {
-        if ($this->heads->areOwnerDecisionsSettledAt($listed)) {
-            return;
+        if (!$this->heads->areOwnerDecisionsSettledAt($listed)) {
+            $this->askAboutEach($listed, $this->readings->at($listed));
         }
+    }
 
-        $decisions = $this->readings->at($listed);
-
-        // Again now that the head is read, because the owner may have decided on it or have its request already, or may have answered on the head this one only merges main into, and one answer is enough.
+    // Settled again now that the head is read, because the owner may have decided on it or have its request already, or may have answered on the head this one only merges main into, and one answer is enough.
+    /**
+     * @param list<ShownDecision> $decisions
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeRateLimited
+     * @throws ForgeReadFailed
+     * @throws ForgeWriteFailed
+     * @throws ReviewTextHoldsSecret
+     * @throws OwnerAskNotRecorded
+     */
+    private function askAboutEach(ListedHead $listed, array $decisions): void
+    {
         if ([] === $decisions || $this->heads->areOwnerDecisionsSettledAt($listed)) {
             return;
         }

@@ -96,6 +96,8 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 `RoundLedger::judgeDone()` records the counted decision of each reviewer that gave a verdict under `votes` in `judge_done` (reviewer id to `approve`, `changes` or `blocked`).
 
+<a id="a-kept-decision"></a>**A kept decision** (#6338). On a [clean merge of main](handed-to-intakt.md#intakts-review-counts) the verdict step is skipped when every reviewer's stored verdict still says what it said on the head before, its class of the protected part aside. `UseCase\DecideRound\KeptDecisions` then records that round's decision again, and `judge_done` names the round as `kept_from`. It carries no P1 keys and settles no rejected finding a second time.
+
 `ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result. It also holds the vote of a reviewer without a verdict, and `publishedFromRows()` gives the [task report](task-report.md#the-other-loops-tasks) a round's published verdict from its rows.
 
 The Review callers (those two and the round budget in `DecidedRounds`) decide a round through `UseCase\ReviewChange\RoundDecision`: `votesOf()` turns each reviewer into a vote (blocked without a verdict, the counted vote else, the given verdict for a round judged before votes were counted) and `of()` gives `blocked` for a replay or a round without a quorum, else `ChangeDecision` over the quorum.
@@ -169,7 +171,7 @@ The other tests:
 
 **A split vote converges from the second reviewed head** (#4609, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the counted votes, `JudgedRounds` passes them to `Domain\CountedVotes::withSplitApproval()` with the round's reviewed-head position, each Code reviewer's verdict as given and the act list.
 
-The position (`ReviewedHeads::positionOf()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
+The position (`ReviewedHeads::positionOf()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none. Neither does a round that [kept an earlier decision](#a-kept-decision).
 
 From position 2, exactly one Code vote short of approval becomes `approve`: a `changes` whose findings are all P2 or P3 and none tagged (`Finding::isTagged()`: a `tags` entry or the `security` kind). It needs a Code reviewer whose own verdict is `approve`, every Code reviewer voting and no P1 or tagged finding on the act list.
 
@@ -1590,6 +1592,8 @@ It also checks that a change without rounds reads no other pull request's addres
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
 `StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere. So does the round of a head the budget merges while [landing has it](#the-round-budget).
+
+A round that [kept an earlier decision](#a-kept-decision) is left out, because the round that gave the decision is already counted.
 
 Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped. So is a row whose `contained_main` is false: the head did not hold main when its CI ran, so the failure may be main's (#5862).
 

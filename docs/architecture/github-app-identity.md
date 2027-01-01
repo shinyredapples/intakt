@@ -113,7 +113,7 @@ GitHub lists at most 300 files of a comparison, so a list of 300 or more files, 
 
 `headMoveSince()` is `unmoved` for the same sha; otherwise `compare/<earlier>...<head>`: status `ahead` is `commits` with the compared file paths (both paths of a rename), anything else (diverged, behind, or a 404 for an earlier head GitHub no longer knows) is `rewritten`, and so is an `ahead` comparison of 300 or more files or without `files`, because a list that may be incomplete cannot prove that only documentation changed.
 
-`headMoveSince()` never answers `clean-merge-of-base`, because the API cannot prove that a merge added nothing of its own, so a merge of the base is reviewed again as `commits`.
+`headMoveSince()` never answers `clean-merge-of-base`, because the API cannot prove that a merge added nothing of its own, so a merge of the base is `commits` and the new head gets a round. That round still keeps the earlier votes when its own checkout proves the merge clean ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 `fileAtHead()` reads `contents/<path>?ref=<head sha>` with the raw media type, each path segment URL-encoded; a 404 is `FileNotFoundAtHead`, and the answer goes through `FileContent::ofBytes()`, so one with a NUL byte anywhere is named by its size as the local git forge names it.
 

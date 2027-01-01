@@ -193,28 +193,6 @@ final readonly class DecidedRounds
         });
     }
 
-    /**
-     * @param Closure(ReviewRound): ?BudgetOutcome $decide
-     */
-    private function recordOnce(ReviewRound $round, Closure $decide): bool
-    {
-        $recorded = false;
-        $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($decide, &$recorded): void {
-            $this->findings->lockChangeOf($locked);
-
-            if (!$this->failedJudgings->isRecorded($locked->id()->toRfc4122()) && $this->findings->markJudged($locked)) {
-                if (BudgetOutcome::Merge === $decide($locked)) {
-                    $this->handOffs->queue($locked);
-                }
-
-                $this->ends->ended($locked->id()->toRfc4122());
-                $recorded = true;
-            }
-        });
-
-        return $recorded;
-    }
-
     // Counted once, with the judgement, and recorded with it, so every reader of the round counts the same votes and the same open P2s.
     private function votesOf(ReviewRound $round, DecidedFindings $judged): CountedVotes
     {
@@ -260,5 +238,27 @@ final readonly class DecidedRounds
 
         return Decision::Changes === $published
             && array_any($votes, static fn (PanelVerdict $vote): bool => ReviewLane::Code === $vote->lane && Decision::Blocked !== $vote->verdict->verdict);
+    }
+
+    /**
+     * @param Closure(ReviewRound): ?BudgetOutcome $decide
+     */
+    private function recordOnce(ReviewRound $round, Closure $decide): bool
+    {
+        $recorded = false;
+        $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($decide, &$recorded): void {
+            $this->findings->lockChangeOf($locked);
+
+            if (!$this->failedJudgings->isRecorded($locked->id()->toRfc4122()) && $this->findings->markJudged($locked)) {
+                if (BudgetOutcome::Merge === $decide($locked)) {
+                    $this->handOffs->queue($locked);
+                }
+
+                $this->ends->ended($locked->id()->toRfc4122());
+                $recorded = true;
+            }
+        });
+
+        return $recorded;
     }
 }

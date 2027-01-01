@@ -2709,7 +2709,7 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 For a change to protected paths, or a dependency change the policy sends to you, Intakt asks on the first pushed head that shows it, while CI and the reviews still run. The comment says what was found. Answer on that head, also after a later push, or on a later head that keeps the change, with an approving review or an `approve <full commit id>` comment.
 
-Each early question gets its own `owner_asked` event, with the change it asks about and without a round. Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again.
+Each early question gets its own `owner_asked` event, with the change it asks about and without a round. Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again. A push that only merges main in without conflicts keeps your approval, also when main changed the same file.
 
 Files you list as a [hard floor](#hard-floors) get a question of their own, which names the floor of each file. Your approval carries to a rework that touches the same listed files and leaves each one as you approved it, whatever else it changes. A file changed, added, renamed or deleted there asks you again.
 
@@ -3681,7 +3681,7 @@ When that part and its list of paths are themselves over 100000 bytes, the revie
 
 The reviewer is shown the whole diff, without the earlier verdict, when Intakt cannot tell the change's id and state of every finding in it. That happens, for example, with a round that never completed.
 
-A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head.
+A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head, unless that head only merges main in without conflicts.
 
 The reviewer is shown the whole diff again when the earlier head is not part of the new history (a rebase or a rewrite), when merging main into the earlier head conflicts, when the delta is empty or not shorter than the whole diff, or when git cannot compute it. The same holds when the delta touches a generated, vendored or lock file: a `vendor/`, `node_modules/` or `generated/` folder, a `.lock`, `.min.js`, `.min.css` or `.generated.` file, `package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`.
 

@@ -26,7 +26,7 @@ final readonly class DecisionLines
         $this->merges = CleanMerges::in($lines);
     }
 
-    // The head this one merges main into and nothing else, when the owner's answers there cover everything this one shows.
+    // Null also when the owner's answers there do not cover everything this head shows, because nobody was asked about the rest.
     public function headKeptBy(string $head): ?string
     {
         return $this->merges->headKeptBy($head);
