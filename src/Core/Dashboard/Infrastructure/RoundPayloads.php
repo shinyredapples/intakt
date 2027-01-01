@@ -30,6 +30,8 @@ use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageUnsettled;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 // The writers' payload classes describe today's rows, so a row written before a key existed is read with the value the pages always showed for it; any other row that does not deserialize reads as null and is skipped.
 final readonly class RoundPayloads
@@ -56,8 +58,10 @@ final readonly class RoundPayloads
     private ArrayAdapter $calls;
     private ArrayAdapter $findings;
 
-    public function __construct(private LedgerPayloads $payloads)
-    {
+    public function __construct(
+        private LedgerPayloads $payloads,
+        private RequestStack $requests = new RequestStack(),
+    ) {
         $this->decoded = new ArrayAdapter(
             defaultLifetime: 300,
             deepClone: false,
@@ -84,7 +88,7 @@ final readonly class RoundPayloads
     public function startOf(RecordedEvent $recorded): ?ReviewedRound
     {
         $payload = $recorded->event->payload;
-        if (strlen($payload) > self::MAX_BYTES) {
+        if (!$this->canCache($payload, self::MAX_BYTES)) {
             return $this->decodeStart($recorded);
         }
 
@@ -97,7 +101,7 @@ final readonly class RoundPayloads
     public function verdictStepOf(RecordedEvent $recorded): ?VerdictStepDone
     {
         $payload = $recorded->event->payload;
-        if (strlen($payload) > self::MAX_BYTES) {
+        if (!$this->canCache($payload, self::MAX_BYTES)) {
             return $this->decodeVerdict($recorded);
         }
 
@@ -113,7 +117,7 @@ final readonly class RoundPayloads
         $payload = $recorded->event->payload;
         $decode = fn (): ?array => $this->payloads->entriesOf($recorded, 'findings', VerdictStepDoneFinding::class);
 
-        return strlen($payload) > self::MAX_BYTES ? $decode() : $this->findings->get(hash('sha256', $payload), $decode);
+        return $this->canCache($payload, self::MAX_BYTES) ? $this->findings->get(hash('sha256', $payload), $decode) : $decode();
     }
 
     // False when an entry of the row's findings does not deserialize, or when an id the judge marked (on the act list, as a follow-up or in an entry's merges) is not among the findings read, because a count must not read part of the round as the whole; a row without findings is the marks-only kind the callers tell apart.
@@ -178,6 +182,12 @@ final readonly class RoundPayloads
         return RoundUsage::decodedBy($rows, $this->usageOf(...));
     }
 
+    // Background workers page through large ledgers, so they must release each page of decoded calls before reading the next.
+    private function canCache(string $payload, int $limit): bool
+    {
+        return strlen($payload) <= $limit && $this->requests->getCurrentRequest() instanceof Request;
+    }
+
     private function decodeStart(RecordedEvent $recorded): ?ReviewedRound
     {
         $numbered = $this->payloads->of($recorded, ReviewStarted::class, new PayloadDefaults(...self::UNNAMED_START));
@@ -220,7 +230,7 @@ final readonly class RoundPayloads
     private function smallRow(ArrayAdapter $cache, RecordedEvent $row, Closure $decode): ?object
     {
         $event = $row->event;
-        if (strlen($event->payload) > 1024) {
+        if (!$this->canCache($event->payload, 1024)) {
             return $decode($row);
         }
 

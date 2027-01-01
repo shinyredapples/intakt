@@ -179,6 +179,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Placement comes before pricing (#4858, part 2 of #4837): `LedgerReviewPages::cardReadOf(events)` returns an `Infrastructure/BoardCardRead`. Its `board()` holds every card placed and counted, with no cost and no replay mark, for the redirects, the counts and the page selection.
 
+  Only HTTP requests use the decoding caches. Background workers release decoded usage after each page so a watcher pass can process a large ledger within its memory budget.
+
   A dashboard worker reuses immutable round starts and verdict marks for up to five minutes. `RoundPayloads` keys them by the full payload and, for starts, the recording time. Its in-memory cache holds at most 4,096 entries and skips payloads over 8 KiB. Separate caches for reviewer and usage events each hold up to 12,288 entries of at most 1 KiB each, keyed by event kind and full payload. Pages read live status afresh.
 
   Reviews and Trends reuse checked findings keyed by the full verdict payload for up to five minutes. The worker keeps at most 2,048 such entries and skips verdicts larger than 8 KiB. Trends uses the same usage cache as the dashboard while streaming starts before endings. The budget merge list checks the budget field before decoding a candidate verdict in full.

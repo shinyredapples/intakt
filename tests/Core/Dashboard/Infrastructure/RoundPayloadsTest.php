@@ -19,6 +19,8 @@ use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(RoundPayloads::class)]
@@ -35,7 +37,7 @@ final class RoundPayloadsTest extends TestCase
 {
     public function testARepeatedStartReusesItsDecodingOnlyForTheSamePayloadAndTime(): void
     {
-        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $reader = $this->reader();
         $row = new RecordedEvent(Uuid::v7(), new LedgerEvent(
             LedgerEventKind::ReviewStarted,
             '{"round":"r1","project":"alpha","reviewers":2,"number":1}',
@@ -52,7 +54,7 @@ final class RoundPayloadsTest extends TestCase
 
     public function testARepeatedVerdictReusesItsMarksWithoutReusingThemForDifferentText(): void
     {
-        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $reader = $this->reader();
         $row = new RecordedEvent(Uuid::v7(), new LedgerEvent(
             LedgerEventKind::JudgeDone,
             '{"round":"r1","act":[],"follow_ups":[]}',
@@ -67,7 +69,7 @@ final class RoundPayloadsTest extends TestCase
 
     public function testFindingsAreReusedOnlyForIdenticalPayloads(): void
     {
-        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $reader = $this->reader();
         $row = new RecordedEvent(Uuid::v7(), new LedgerEvent(
             LedgerEventKind::JudgeDone,
             '{"findings":[{"id":"F1","severity":"P1","text":"first"}]}',
@@ -83,7 +85,7 @@ final class RoundPayloadsTest extends TestCase
 
     public function testPricingReusesDecodedCallsWithEndingsBeforeStarts(): void
     {
-        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $reader = $this->reader();
         $start = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::UsageRecorded, '{"call":"a","phase":"started","project":"p","tier":"standard"}'), new DateTimeImmutable('2026-11-01T12:00:00Z'));
         $end = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::UsageRecorded, '{"call":"a","phase":"settled","usages":[]}'), $start->recordedAt);
         $usage = $reader->usageIn([$end, $start]);
@@ -94,9 +96,25 @@ final class RoundPayloadsTest extends TestCase
         self::assertSame([$reader->usageOf($end)], [...$usage->endings]);
     }
 
+    public function testBackgroundPricingDoesNotRetainCallsAcrossPages(): void
+    {
+        $requests = new RequestStack();
+        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()), $requests);
+        $row = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::UsageRecorded, '{"call":"a","phase":"started","project":"p","tier":"standard"}'), new DateTimeImmutable('2026-11-01T12:00:00Z'));
+
+        $first = $reader->usageOf($row);
+        self::assertNotNull($first);
+        self::assertNotSame($first, $reader->usageOf($row));
+        $requests->push(new Request());
+        $cached = $reader->usageOf($row);
+        self::assertSame($cached, $reader->usageOf($row));
+        $requests->pop();
+        self::assertNotSame($cached, $reader->usageOf($row));
+    }
+
     public function testAnUnknownSeverityKeepsTheReportersFindingIdsAndLeavesTheSeveritiesOut(): void
     {
-        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $reader = $this->reader();
         $row = new RecordedEvent(Uuid::v7(), new LedgerEvent(
             LedgerEventKind::ReviewerFindingsRecorded,
             '{"round":"r1","reviewer":"r2","findings":["F1"],"severities":{"F1":"P9"}}',
@@ -108,5 +126,13 @@ final class RoundPayloadsTest extends TestCase
         self::assertNotNull($report);
         self::assertSame(['F1'], [...$report->findings]);
         self::assertNull($report->severities);
+    }
+
+    private function reader(): RoundPayloads
+    {
+        $requests = new RequestStack();
+        $requests->push(new Request());
+
+        return new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()), $requests);
     }
 }
