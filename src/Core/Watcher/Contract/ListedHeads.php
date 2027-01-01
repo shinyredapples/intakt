@@ -25,6 +25,18 @@ final readonly class ListedHeads
         return array_find($this->openHeadsOf($project), static fn (ListedHead $listed): bool => ChangeAddress::sameChange($listed->change, $change))?->head;
     }
 
+    // A rerun can pass without a pending line or a new round, so only the watcher's current observation tells whether the red line still stands.
+    public function wasReadGreen(ListedHead $listed): bool
+    {
+        $query = sprintf('SELECT COUNT(s.change) FROM %s s WHERE s.project = :project AND s.change = :change AND s.head = :head AND s.greenHead = s.head AND s.greenSince IS NOT NULL', SeenChange::class);
+
+        return 0 < (int) $this->entities->createQuery($query)
+            ->setParameter('project', $listed->project)
+            ->setParameter('change', $listed->change)
+            ->setParameter('head', $listed->head)
+            ->getSingleScalarResult();
+    }
+
     // With the address as the forge lists it, because the landing queue compares a head's address with the listing's exactly.
     public function lastReadOf(string $project, string $change): ?LastRead
     {

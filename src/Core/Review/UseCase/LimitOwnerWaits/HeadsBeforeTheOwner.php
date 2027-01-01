@@ -116,7 +116,7 @@ final readonly class HeadsBeforeTheOwner
     private function waitsForCi(ListedHead $listed): bool
     {
         return match ($this->ci->newestSinceItWasReady($listed)) {
-            NewestCi::Red => true,
+            NewestCi::Red => !$this->listed->wasReadGreen($listed),
             NewestCi::Pending => $this->owed->isOwedOn($listed),
             null => false,
         };
