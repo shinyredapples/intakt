@@ -23,23 +23,46 @@ final readonly class KeptDecisions
     ) {
     }
 
-    // Null unless every reviewer of the round stands by its kept verdict, because one new verdict makes it a new decision. Without the P1 keys, because a finding that was only carried along did not come back.
+    // Null unless every reviewer of the round stands by its kept verdict, because one new verdict makes it a new decision. The reviewed round is found once for all of them, because a look at git that fails in between would leave a vote out. Without the P1 keys, because a finding that was only carried along did not come back.
     public function of(ReviewRound $round): ?VerdictStepDone
     {
         $reviewed = $this->kept->keptBy($round);
         $decided = $reviewed instanceof ReviewRound ? $this->ledger->judgeDoneOf($reviewed->id()->toRfc4122()) : null;
 
-        if (!$reviewed instanceof ReviewRound || !$decided instanceof VerdictStepDone || !array_all($round->reviewers(), $this->standsByItsKeptVerdict(...))) {
+        if (!$reviewed instanceof ReviewRound || !$decided instanceof VerdictStepDone) {
             return null;
         }
 
-        return $decided->keptIn($round->id()->toRfc4122(), $this->votesOf($round, $decided));
+        $votes = $this->votesKeptFrom($reviewed, $round, $decided);
+
+        return null === $votes ? null : $decided->keptIn($round->id()->toRfc4122(), $votes);
     }
 
-    private function standsByItsKeptVerdict(RoundReviewer $reviewer): bool
+    // Null when one reviewer does not stand by its verdict. A reviewer without a counted vote there has none here either.
+    /**
+     * @return ?array<string, Decision>
+     */
+    private function votesKeptFrom(ReviewRound $reviewed, ReviewRound $round, VerdictStepDone $decided): ?array
+    {
+        $votes = [];
+
+        foreach ($round->reviewers() as $reviewer) {
+            $before = $this->kept->reviewerIn($reviewed, $reviewer);
+
+            if (!$before instanceof RoundReviewer || !$this->standsByTheVerdictOf($before, $reviewer)) {
+                return null;
+            }
+
+            $votes[$reviewer->id()->toRfc4122()] = $decided->votes[$before->id()->toRfc4122()] ?? null;
+        }
+
+        return array_filter($votes, static fn (?Decision $vote): bool => $vote instanceof Decision);
+    }
+
+    private function standsByTheVerdictOf(RoundReviewer $before, RoundReviewer $reviewer): bool
     {
         $stored = $this->verdicts->ofReviewer($reviewer);
-        $kept = $this->kept->reviewFor($reviewer)?->verdict;
+        $kept = $this->kept->reviewOf($before, $reviewer->round())?->verdict;
 
         return $stored instanceof Verdict && $kept instanceof Verdict && $this->saying($stored) === $this->saying($kept);
     }
@@ -48,23 +71,5 @@ final readonly class KeptDecisions
     private function saying(Verdict $verdict): string
     {
         return json_encode([$verdict->verdict, $verdict->findings, $verdict->follow_ups], JSON_THROW_ON_ERROR);
-    }
-
-    /**
-     * @return array<string, Decision>
-     */
-    private function votesOf(ReviewRound $round, VerdictStepDone $decided): array
-    {
-        $votes = [];
-
-        foreach ($round->reviewers() as $reviewer) {
-            $vote = $decided->votes[$this->kept->reviewerBefore($reviewer)?->id()->toRfc4122() ?? ''] ?? null;
-
-            if (null !== $vote) {
-                $votes[$reviewer->id()->toRfc4122()] = $vote;
-            }
-        }
-
-        return $votes;
     }
 }

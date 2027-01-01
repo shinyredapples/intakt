@@ -8,9 +8,12 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\NewestCi;
+use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\CleanMerges;
 use Intakt\Core\Watcher\Domain\DecisionAnswers;
+use Intakt\Core\Watcher\Domain\HeadAsks;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -20,6 +23,8 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(WatchedHeads::class)]
 #[CoversClass(DecisionAnswers::class)]
+#[CoversClass(CleanMerges::class)]
+#[CoversClass(HeadAsks::class)]
 #[UsesClass(ListedHead::class)]
 final class WatchedHeadsTest extends TestCase
 {
@@ -370,6 +375,85 @@ final class WatchedHeadsTest extends TestCase
         yield 'a dependency bot\'s' => [[[LedgerEventKind::OwnerDecisionsShown, ['decisions' => [['decision' => 'protected_paths:one']], 'author' => 'dependency_bot']]], false];
         yield 'a request about the head' => [[self::shows('a', 'protected_paths:one'), [LedgerEventKind::OwnerAsked, ['round' => 'r']]], false];
         yield 'approved itself' => [[self::shows('a', 'protected_paths:one'), self::approved('a', '10:00:00')], false];
+    }
+
+    /**
+     * @param array<string, mixed> $approved
+     * @param array<string, mixed> $merged
+     */
+    #[DataProvider('decisionsOfAMergedHead')]
+    public function testACleanMergeKeepsAnApprovalOnlyWhileItShowsNothingTheOwnerDidNotSee(array $approved, array $merged, ?ProtectedAskState $state): void
+    {
+        $heads = $this->after([self::showsIn('a', $approved), self::approved('a', '10:00:00'), self::showsIn('b', $merged, 'a')]);
+
+        self::assertSame($state, $heads->protectedAskStateAt('widget', self::FIX, 'b'));
+        self::assertSame($state instanceof ProtectedAskState, $heads->areOwnerDecisionsSettledAt(new ListedHead('widget', self::FIX, 'b')));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, array<string, mixed>, ?ProtectedAskState}>
+     */
+    public static function decisionsOfAMergedHead(): iterable
+    {
+        $paths = static fn (string $decision, string ...$paths): array => ['decision' => $decision, 'paths' => array_map(static fn (string $path): array => ['path' => $path], array_values($paths))];
+        $floor = static fn (string $digest, string ...$floors): array => [...$paths('protected_paths:floors:'.$digest, 'gates/rule'), 'floors' => [['path' => 'gates/rule', 'floors' => array_map(static fn (string $floor): array => ['floor' => $floor], array_values($floors))]]];
+        $findings = static fn (string $digest, string ...$reasons): array => ['decision' => 'dependency_change:'.$digest, 'findings' => array_map(static fn (string $reason): array => ['subject' => 'acme/tool', 'reason' => $reason], array_values($reasons))];
+
+        yield 'the same path under another digest' => [$paths('protected_paths:one', 'bin/check'), $paths('protected_paths:two', 'bin/check'), ProtectedAskState::Approved];
+        yield 'fewer paths, because main took one over' => [$paths('protected_paths:one', 'bin/check', 'bin/probe'), $paths('protected_paths:two', 'bin/check'), ProtectedAskState::Approved];
+        yield 'another path of the same kind' => [$paths('protected_paths:one', 'bin/check'), $paths('protected_paths:two', 'bin/check', 'bin/probe'), null];
+        yield 'two paths that read alike once redacted' => [$paths('protected_paths:one', 'bin/[redacted]'), $paths('protected_paths:two', 'bin/[redacted]', 'bin/[redacted]'), null];
+        yield 'the same floor under another digest' => [$floor('one', 'permissions'), $floor('two', 'permissions'), ProtectedAskState::Approved];
+        yield 'another floor on the same path' => [$floor('one', 'permissions'), $floor('two', 'permissions', 'approval_system'), null];
+        yield 'another reason of the same package' => [$findings('one', 'ships binaries'), $findings('two', 'ships binaries', 'is a Composer plugin'), null];
+        yield 'another kind of decision' => [$paths('protected_paths:one', 'bin/check'), $findings('two', 'ships binaries'), null];
+    }
+
+    public function testAnApprovalOfAMergeThatShowsLessCoversNoHeadThatShowsMore(): void
+    {
+        $wide = ['decision' => 'protected_paths:one', 'paths' => [['path' => 'bin/check'], ['path' => 'bin/probe']]];
+        $narrow = ['decision' => 'protected_paths:two', 'paths' => [['path' => 'bin/check']]];
+
+        $heads = $this->after([
+            self::showsIn('a', $wide),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'protected_paths:one']],
+            self::showsIn('b', $narrow, 'a'),
+            self::approved('b', '10:00:00'),
+            self::showsIn('c', $wide),
+        ]);
+
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Open], [$heads->protectedAskStateAt('widget', self::FIX, 'b'), $heads->protectedAskStateAt('widget', self::FIX, 'c')]);
+    }
+
+    // Long enough that a reading that looks at each earlier head twice would never end.
+    public function testManyCleanMergesInARowWithoutAnAnswerAreReadOnceEach(): void
+    {
+        $shown = ['decision' => 'protected_paths:one', 'paths' => [['path' => 'bin/check']]];
+        $merges = array_map(static fn (int $merge): array => self::showsIn('head-'.$merge, $shown, 'head-'.($merge - 1)), range(1, 60));
+
+        $heads = $this->after([self::showsIn('head-0', $shown), ...$merges]);
+
+        self::assertNotInstanceOf(ProtectedAsk::class, $heads->protectedAskAt('widget', self::FIX, 'head-60'));
+        self::assertNotInstanceOf(ProtectedAskState::class, $heads->protectedAskStateAt('widget', self::FIX, 'head-60'));
+    }
+
+    public function testARequestAtTheEndIsStillTheOneThatWaitsAfterTwoCleanMerges(): void
+    {
+        $shown = ['decision' => 'protected_paths:one', 'paths' => [['path' => 'bin/check']]];
+
+        $ask = $this->after([self::showsIn('a', $shown), [LedgerEventKind::OwnerAsked, ['round' => 'r']], self::showsIn('b', $shown, 'a'), self::showsIn('c', $shown, 'b')])->protectedAskAt('widget', self::FIX, 'c');
+
+        self::assertSame(['r', ProtectedAskState::Open], [$ask?->round, $ask?->state]);
+    }
+
+    /**
+     * @param array<string, mixed> $decision
+     *
+     * @return array{LedgerEventKind, array<string, mixed>}
+     */
+    private static function showsIn(string $head, array $decision, ?string $cleanMergeOf = null): array
+    {
+        return [LedgerEventKind::OwnerDecisionsShown, ['head' => $head, 'decisions' => [$decision], ...null === $cleanMergeOf ? [] : ['clean_merge_of' => $cleanMergeOf]]];
     }
 
     /**

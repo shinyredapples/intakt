@@ -26,10 +26,19 @@ final readonly class DecisionLines
         $this->merges = CleanMerges::in($lines);
     }
 
-    // Null also when the owner's answers there do not cover everything this head shows, because nobody was asked about the rest.
-    public function headKeptBy(string $head): ?string
+    // The heads main was merged into cleanly before this one, the newest first and through every such merge in a row, because main can be merged in again before the owner answers. Only to the first that shows something the head before it did not, because nobody was asked about that.
+    /**
+     * @return list<string>
+     */
+    public function headsKeptSince(string $head): array
     {
-        return $this->merges->headKeptBy($head);
+        $heads = [];
+
+        while (null !== $head = $this->merges->headKeptBy($head)) {
+            $heads[] = $head;
+        }
+
+        return $heads;
     }
 
     // Null while the head was never read, because that differs from a head that shows nothing; the newest reading counts.
@@ -171,17 +180,6 @@ final readonly class DecisionLines
         $heads = $this->headsThatEndApprovals($decision);
 
         return null !== $from && array_any($this->lines, fn (RecordedEvent $line, int $position): bool => $position > $from && LedgerEventKind::OwnerSentBackHead === $line->event->kind && in_array($this->headOf($line), $heads, true));
-    }
-
-    // Through every clean merge in a row, because main can be merged in again before the owner answers.
-    /**
-     * @return list<string>
-     */
-    private function headsKeptSince(string $head): array
-    {
-        $kept = $this->headKeptBy($head);
-
-        return null === $kept ? [] : [$kept, ...$this->headsKeptSince($kept)];
     }
 
     private function questionAbout(string $decision): ?RecordedEvent

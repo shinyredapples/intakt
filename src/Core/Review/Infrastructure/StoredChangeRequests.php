@@ -74,18 +74,25 @@ final readonly class StoredChangeRequests implements ChangeRequests
         return CycleTally::of($this->publishedRequests($project, $change), $this->redCiSendBacksOf($project, $change));
     }
 
+    // By the round that gave each decision, because a clean merge of main keeps it and sends nothing back a second time, while only the merged head's round may have been published.
     public function publishedRequests(string $project, string $change): int
     {
-        return count(array_filter(
+        $published = array_filter(
             $this->rounds->ofEverySpelling($project, $change),
-            fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $this->asksForChanges($round) && !$this->isKept($round),
-        ));
+            fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $this->asksForChanges($round),
+        );
+
+        return count(array_unique(array_map(fn (ReviewRound $round): string => $this->decidedBy($round->id()->toRfc4122()), $published)));
     }
 
-    // Counted once with the round that gave the decision, because a clean merge of main sends nothing back a second time.
-    private function isKept(ReviewRound $round): bool
+    // Through every merge in a row, because a kept decision names only the round right before it.
+    private function decidedBy(string $round): string
     {
-        return null !== $this->judgeSteps->judgeDoneOf($round->id()->toRfc4122())?->keptFrom;
+        while (null !== $kept = $this->judgeSteps->judgeDoneOf($round)?->keptFrom) {
+            $round = $kept;
+        }
+
+        return $round;
     }
 
     private function asksForChanges(ReviewRound $round): bool

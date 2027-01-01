@@ -12,9 +12,9 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 final readonly class CleanMerges
 {
     /**
-     * @param array<string, list<string>> $shown
-     * @param array<string, string>       $mergedHeads
-     * @param array<string, string>       $names
+     * @param array<string, array<string, ShownContent>> $shown
+     * @param array<string, string>                      $mergedHeads
+     * @param array<string, string>                      $names
      */
     private function __construct(
         private array $shown,
@@ -38,7 +38,7 @@ final readonly class CleanMerges
 
             $reading = PayloadFields::of($line);
             $head = $reading->text('head') ?? '';
-            $shown[$head] = array_map(static fn (PayloadFields $entry): string => $entry->text('decision') ?? '', $reading->each('decisions'));
+            $shown[$head] = array_column(array_map(static fn (PayloadFields $entry): array => [$entry->text('decision') ?? '', ShownContent::of($entry)], $reading->each('decisions')), 1, 0);
             // Kept over a later reading without it, because a dependency bot's head is recorded a second time with its author alone.
             $mergedHeads[$head] = $reading->text('clean_merge_of') ?? $mergedHeads[$head] ?? null;
         }
@@ -54,23 +54,23 @@ final readonly class CleanMerges
         return $this->names[$decision] ?? $decision;
     }
 
-    // The head this one merges main into, or null when it is no such merge, when it shows nothing for the owner, or when it shows a kind of decision the merged head did not, because main can move a file the head changed into a protected path and nobody was asked about that.
+    // The head this one merges main into, or null when it is no such merge, when it shows nothing for the owner, or when it shows something the merged head did not, because main can rename a file the head changed into a protected path and nobody was asked about that.
     public function headKeptBy(string $head): ?string
     {
         $merged = $this->mergedHeads[$head] ?? null;
-        $kinds = array_map(self::kindOf(...), $this->shown[$head] ?? []);
+        $shown = $this->shown[$head] ?? [];
 
-        if (null === $merged || [] === $kinds) {
+        if (null === $merged || [] === $shown) {
             return null;
         }
 
-        return [] === array_diff($kinds, array_map(self::kindOf(...), $this->shown[$merged] ?? [])) ? $merged : null;
+        return array_all($shown, fn (ShownContent $content): bool => array_any($this->shown[$merged] ?? [], $content->isWithin(...))) ? $merged : null;
     }
 
-    // Joined as groups and not followed from head to head, because main can take a change back, and the digests of two merges then name each other.
+    // Joined as groups and not followed from head to head, because main can take a change back, and the digests of two merges then name each other. Only what shows exactly the same, because an answer on a merge that shows less would otherwise count for the head that shows more.
     /**
-     * @param array<string, list<string>> $shown
-     * @param array<string, string>       $mergedHeads
+     * @param array<string, array<string, ShownContent>> $shown
+     * @param array<string, string>                      $mergedHeads
      *
      * @return array<string, string>
      */
@@ -79,21 +79,13 @@ final readonly class CleanMerges
         $names = [];
 
         foreach ($mergedHeads as $head => $merged) {
-            $before = array_column(array_map(static fn (string $decision): array => [self::kindOf($decision), $decision], $shown[$merged] ?? []), 1, 0);
-
-            foreach ($shown[$head] as $decision) {
-                $kept = $before[self::kindOf($decision)] ?? $decision;
+            foreach ($shown[$head] as $decision => $content) {
+                $kept = array_find_key($shown[$merged] ?? [], $content->isSameAs(...)) ?? $decision;
                 [$from, $to] = [$names[$decision] ?? $decision, $names[$kept] ?? $kept];
                 $names = [...array_map(static fn (string $name): string => $name === $from ? $to : $name, $names), $from => $to, $decision => $to];
             }
         }
 
         return $names;
-    }
-
-    // Everything before the digest, because a head shows at most one decision of each kind.
-    private static function kindOf(string $decision): string
-    {
-        return substr($decision, 0, (int) strrpos($decision, ':'));
     }
 }

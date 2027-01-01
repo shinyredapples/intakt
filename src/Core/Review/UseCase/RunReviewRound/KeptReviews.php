@@ -53,17 +53,30 @@ final readonly class KeptReviews
         return $reviewed instanceof ReviewRound && $this->stands($reviewed, $identity) ? $reviewed : null;
     }
 
-    // What the reviewer of the same role said of the reviewed head, or null when it has to judge this one itself. Without its class, which belongs to the head it was given on, and without the findings it resolved, because the change's ledger closed those with that round. With the substitute that gave it, because its catch-up review is still owed once this head lands.
     public function reviewFor(RoundReviewer $reviewer): ?VendorReview
     {
-        $before = $this->reviewerBefore($reviewer);
-        $verdict = $before instanceof RoundReviewer ? $this->verdicts->ofReviewer($before) : null;
+        $reviewed = $this->keptBy($reviewer->round());
+        $before = $reviewed instanceof ReviewRound ? $this->reviewerIn($reviewed, $reviewer) : null;
 
-        if (!$before instanceof RoundReviewer || !$verdict instanceof Verdict || $verdict->isFailedReview()) {
+        return $before instanceof RoundReviewer ? $this->reviewOf($before, $reviewer->round()) : null;
+    }
+
+    // Of a round the caller found once with keptBy(), because a second look could fail or find a newer round, and one decision would then mix two answers.
+    public function reviewerIn(ReviewRound $reviewed, RoundReviewer $reviewer): ?RoundReviewer
+    {
+        return array_find($reviewed->reviewers(), static fn (RoundReviewer $before): bool => $before->roleName() === $reviewer->roleName());
+    }
+
+    // What the reviewer said of the reviewed head, for the round of the head that keeps it, or null when that round has to be judged anew. Without its class, which belongs to the head it was given on, and without the findings it resolved, because the change's ledger closed those with that round. With the substitute that gave it, because its catch-up review is still owed once this head lands.
+    public function reviewOf(RoundReviewer $before, ReviewRound $round): ?VendorReview
+    {
+        $verdict = $this->verdicts->ofReviewer($before);
+
+        if (!$verdict instanceof Verdict || $verdict->isFailedReview()) {
             return null;
         }
 
-        $findings = $this->repeatedIn($reviewer->round(), $before, $verdict);
+        $findings = $this->repeatedIn($round, $before, $verdict);
         if (null === $findings) {
             return null;
         }
@@ -72,13 +85,6 @@ final readonly class KeptReviews
         $proof = $this->ledger->proofsOf($before->round()->id()->toRfc4122())[$before->id()->toRfc4122()] ?? null;
 
         return new VendorReview(null === $proof ? $kept : $kept->provedBy($proof), $before->substitute());
-    }
-
-    public function reviewerBefore(RoundReviewer $reviewer): ?RoundReviewer
-    {
-        $reviewed = $this->keptBy($reviewer->round());
-
-        return $reviewed instanceof ReviewRound ? array_find($reviewed->reviewers(), static fn (RoundReviewer $before): bool => $before->roleName() === $reviewer->roleName()) : null;
     }
 
     // Null when git cannot tell, also when the checkout is gone, because a full review is always right and a verdict kept on a guess is not.
