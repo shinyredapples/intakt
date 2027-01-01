@@ -48,10 +48,10 @@ final readonly class OwnerPushAnswer
         };
     }
 
-    // The commit of the owner's newest answer to any of the commits asked about, each by the rules of in().
+    // By the rules of in() for each commit asked about (the array holds the place of its request), so the same words count.
     /**
      * @param list<IssueComment> $comments
-     * @param array<string, int> $asked    the place of each commit's request
+     * @param array<string, int> $asked
      *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited

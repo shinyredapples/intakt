@@ -15,7 +15,7 @@ use Intakt\Core\Git\Domain\ProtectedPathRefused;
 use NoDiscard;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// File entries compared as the floor decision reads them (ListProtectedChanges): mode and object of each path in the commit's tree.
+// Each path's mode and object in the commit's tree, because the floor decision (ListProtectedChanges) compares file entries so.
 final readonly class UnchangedFloorPathsOfRepository implements UnchangedFloorPaths
 {
     /**

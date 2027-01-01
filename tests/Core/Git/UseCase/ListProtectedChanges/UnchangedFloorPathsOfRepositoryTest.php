@@ -68,7 +68,7 @@ final class UnchangedFloorPathsOfRepositoryTest extends TestCase
         yield 'renamed' => [static function (TemporaryRepository $repository): string {
             rename($repository->path.'/gates/rule', $repository->path.'/gates/other');
 
-            // The commit of another file stages the rename with it.
+            // Another file, because its commit stages the rename with it.
             return $repository->commitFile('src/thing.php', "renamed\n");
         }];
     }

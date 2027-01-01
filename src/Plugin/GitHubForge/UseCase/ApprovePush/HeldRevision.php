@@ -9,7 +9,7 @@ use Intakt\Plugin\GitHubForge\Domain\HeldChange;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// One commit of an issue's change that a push is decided about, with the git directory that holds it and what the scan found.
+// Kept together, because a decision and its request must be about the same commit, repository and scan.
 #[Exclude]
 final readonly class HeldRevision
 {

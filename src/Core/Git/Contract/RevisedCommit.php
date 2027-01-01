@@ -6,7 +6,7 @@ namespace Intakt\Core\Git\Contract;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// One commit of a project's change in the git directory that holds it, which can be a local one that was never pushed.
+// The git directory and not only the project, because a held commit was never pushed, so the project's mirror lacks it.
 #[Exclude]
 final readonly class RevisedCommit
 {

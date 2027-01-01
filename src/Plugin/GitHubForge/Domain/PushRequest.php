@@ -43,7 +43,7 @@ final readonly class PushRequest
             : throw ChangeNotShown::because(sprintf('the request with its diff is %d characters, more than one comment holds (%d), so the change must be split', mb_strlen($body), self::MAX_CHARACTERS));
     }
 
-    // The commit a text asks about, if it is laid out as a request; whether it is one the owner may answer is the caller's to check.
+    // By the layout alone, because whether the comment is one the owner may answer is the caller's to check.
     public function commitAskedIn(string $body): ?string
     {
         if (!str_starts_with($body, self::OPENING)) {
@@ -126,7 +126,7 @@ final readonly class PushRequest
         ] : [];
     }
 
-    // The commit named by a hidden line that the given pattern follows.
+    // Anchored by what follows the line, because the diff before it may hold the same words.
     private function commitOf(string $line, string $followedBy, string $body): ?string
     {
         $pattern = sprintf('/\n%s%s/', sprintf(preg_quote($line, '/'), self::COMMIT), $followedBy);

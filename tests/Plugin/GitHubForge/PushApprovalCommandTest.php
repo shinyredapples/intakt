@@ -982,7 +982,7 @@ final class PushApprovalCommandTest extends TestCase
         return $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
     }
 
-    // A held head with a file on each floor that the owner was asked about and answered.
+    // A file on each floor, so a test sees that one can stay while the other changes.
     private function answeredHead(string $command): string
     {
         $this->riskyHead();

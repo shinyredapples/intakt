@@ -29,7 +29,7 @@ final readonly class RequestOnIssue
     /**
      * @param list<IssueComment> $comments
      *
-     * @return array{string, ?int} the text, and the place of the comment that holds exactly it
+     * @return array{string, ?int}
      *
      * @throws ChangeNotShown
      * @throws ForgeReadFailed
@@ -80,7 +80,7 @@ final readonly class RequestOnIssue
     /**
      * @param list<IssueComment> $comments
      *
-     * @return array<string, int> the place of the first request for each other commit of the issue
+     * @return array<string, int>
      */
     private function earlierRequests(HeldRevision $held, array $comments): array
     {
