@@ -117,11 +117,11 @@ Intakt approves most changes to the rules itself, once its mechanical checks pas
 
 What counts as secrets handling is a fixed list of files and code areas in your project's settings in Intakt (the secret scan's rules, the code that keeps, passes on or hides passwords and keys), not every file with "secret" in its name. A test counts only if the list names it; changing it then asks you, like any other file there. A test not on the list can still reach you for another reason.
 
-The request and the notice on your phone tell you in plain words which limit it hit and which file changed; it is a question for you, not an alarm.
+The request and the notice on your phone tell you in plain words which limit it hit and which file changed; it is a question, not an alarm.
 
-If you approved a change and its fix hits the same limits with the same files, left exactly as you approved them, the fix does not ask you again; if it changes, adds or removes one of them, it does. A CI change held back until you allow the push is the exception: each new version of it is shown to you again before it is pushed.
+If you approved a change and its fix hits the same limits with the same files, left as you approved them, the fix does not ask you again; if it changes, adds or removes one, it does. A CI change held until you allow its push is the exception: Intakt shows you each new version in full, and names the listed files unchanged since your last answer.
 
-(Built: the question about the files you list, and the approval that stays with the fix. Planned: the rest; until then every rule change goes to you.)
+(Built: the question about the files you list, the approval that stays with the fix, and those names. Planned: the rest; until then every rule change goes to you.)
 
 The reason these two stay with you: the Security engineer reads text an attacker can shape, and a leaked secret cannot be undone afterwards. Changed tests of the checks and the start-up scripts do not need you by default: they go through the mechanical checks, the security review and the penetration test below. A CI edit or a change to the agents' instructions comes to you too unless one of those checks covers it. A Code reviewer who judges the protected part, as it stands now, as loosening the rules, or gives it no valid class, still sends the change to you. A reviewer's classification of the protected part, given on an older version of the change, never counts for the current one, even when a clean merge of main lets that reviewer's verdict on the untouched parts carry over.
 

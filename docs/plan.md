@@ -672,7 +672,7 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
 
   The question on the first head that shows a protected diff or an owner-decided dependency change, once per decision, is built for handed-over heads (#6088). So is reading an answer written on a head the branch moved past, and a withdrawal there, which makes the later head wait again (#6294). A later head that keeps the dependency change lands on the carried approval, which landing checks against the owner's newest answer each time it reads the pull request (#6295).
 
-  A floor approval carries to a rework with the same floors, paths and file entries (#6337), for the floor paths the owner lists under `approval_floors`; a rework that changes one asks again. Not built: a workflow scan that finds a floor hit no list names, and the held push request naming the floor paths unchanged since the owner's last answer.
+  A floor approval carries to a rework with the same floors, paths and file entries (#6337), for the floor paths the owner lists under `approval_floors`; a rework that changes one asks again. The request for a revised held push names the floor paths unchanged since the owner's last answer (#6342). Not built: a workflow scan that finds a floor hit no list names.
 
   The one request at the end, once per head and after a withdrawal not again, is built for handed-over heads (#6087) and shown on a migrated install, where the wait holds no build slot (#6093). "Every review approved" means there that the quorum is met and no reviewer asks for changes; a reviewer without a verdict counts as neither. The landing step refuses every protected head until the part that lands them (#6020).
 

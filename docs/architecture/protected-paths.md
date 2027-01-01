@@ -43,6 +43,8 @@ The configuration validates every entry by building `Domain/ProtectedPaths`, so 
 
 So a rework keeps the identity, and the owner's approval with it, when it hits the same floors on the same paths and leaves each file as it was, whatever else it changes. Another floor or path, other bytes, another mode, a deletion or a rename gives a new identity. The order of the lists does not matter.
 
+`Contract/UnchangedFloorPaths::of()` compares the same file entries between two commits, for the request of a [held push](workflow-risk-scan.md#the-unchanged-floor-files). It only informs: what it cannot read gives no path.
+
 `ProtectedHeads::of()` names the floors of each path too (`ProtectedChanges::$floors`), for the request that lists all protected paths; `ofLanding()` does not. Tests: `DecisionHeadsOfMirrorsTest`, `ProtectedHeadsOfMirrorsTest`.
 
 ## What counts as the change
