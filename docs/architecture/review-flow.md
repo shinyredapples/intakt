@@ -98,6 +98,8 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 <a id="a-kept-decision"></a>**A kept decision** (#6338). On a [clean merge of main](handed-to-intakt.md#intakts-review-counts) the verdict step is skipped when every reviewer's stored verdict still says what it said on the head before, its class of the protected part aside. `UseCase\DecideRound\KeptDecisions` then records that round's decision again, and `judge_done` names the round as `kept_from`. It carries no P1 keys and settles no rejected finding a second time.
 
+A kept round holds what the round it keeps holds: while a [hand-over for a recurring P1](#the-third-time) stands over that round, it stands over the kept one too. `KeptReviews` keeps nothing when two reviewers of the round share a role name, because only the name tells whose vote is whose, or when a judged round of the change has no readable identity. The merged head then gets a full review.
+
 `ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result. It also holds the vote of a reviewer without a verdict, and `publishedFromRows()` gives the [task report](task-report.md#the-other-loops-tasks) a round's published verdict from its rows.
 
 The Review callers (those two and the round budget in `DecidedRounds`) decide a round through `UseCase\ReviewChange\RoundDecision`: `votesOf()` turns each reviewer into a vote (blocked without a verdict, the counted vote else, the given verdict for a round judged before votes were counted) and `of()` gives `blocked` for a replay or a round without a quorum, else `ChangeDecision` over the quorum.
@@ -931,6 +933,8 @@ The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()`
 
 A decided round that flags a handed-over key counts like a handed-over round, even before its own hand-over is written. The hand-over stands until a head first seen after the newest such round is decided without the key, so returning to an earlier commit never releases it.
 
+A round that [kept its decision](#a-kept-decision) across a clean merge of main holds what its source round holds: `StandingHandOvers` counts its head as the head that decision was made on, through every such merge in a row. So the hand-over stands and the merged head does not go to landing. The kept round is no new recurrence and starts no escalation. Only a later head decided anew without the key releases the hand-over.
+
 Rounds from before the address migration have no order between spellings: a waiting round holds only later rounds of its spelling; when a key's flagging rounds lie under two spellings and three heads flag it, every flagging head is handed over; while a round flagging a handed-over key lies under an old spelling, nothing releases it.
 
 A decided round whose head cannot be read still names its keys, so it holds the hand-over the same way, also after a release. When it flags none, it is skipped and the newest decided round with a readable head settles it. Without any readable decided head the hand-over stands.
@@ -1435,7 +1439,7 @@ A review of the owner dismissed on GitHub voids approvals ([which ones](forge-co
 
 Heads that show the same owner decision share its answer, so a void on one of them, or on a head Intakt never read, also ends every approval of that decision up to that time on the others; an approval given later counts.
 
-<a id="answers-on-earlier-heads"></a>**Answers on earlier heads** (issue #6294). After the question step, `OwnerApprovedHeads::recordEarlierFor()` reads the other heads that ever showed a decision of the listed head the owner was asked about (`WatchedHeads::otherHeadsSharingItsDecisions()`). It records each answer on the head it was given on, under the same lock and rules, so the listed head follows in that pass.
+<a id="answers-on-earlier-heads"></a>**Answers on earlier heads** (issue #6294). After the question step, `OwnerApprovedHeads::recordEarlierFor()` reads the other heads that ever showed a decision of the listed head the owner was asked about (`WatchedHeads::otherHeadsSharingItsDecisions()`). For a clean merge of main it also reads the heads merged from, and the other such merges that show a part of the same change. It records each answer on the head it was given on, under the same lock and rules, so the listed head follows in that pass.
 
 A dismissed review there voids approvals as above. An approval recorded before the read that GitHub no longer shows, because its comment was deleted or edited, is void too, up to its own time ([how it is told apart](forge-contract.md#owner-decisions-are-read-per-head)). The later head then waits again, with no second request. While the head stays the listed one, a watcher pass does not notice a deleted comment.
 

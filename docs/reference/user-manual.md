@@ -2302,7 +2302,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   - **Approve:** an approving review of that version, or a comment whose whole text is `approve <full commit id of the head>`, written after the push and never edited. Recorded as `owner_approved_head`.
   - **Send back:** a review requesting changes on that version, or a comment that starts with `changes <full commit id of the head>`, with your note after it, and was never edited. Recorded as `owner_sent_back_head` with the note, secrets removed.
 
-  The later of the two wins, and in the same second the send-back does. An approval stands for every later review of the same version, so you give it once; a new push needs a new one, unless it only merges main in without conflicts. On a fork Intakt cannot read, approve with a review.
+  The later of the two wins, and in the same second the send-back does. An approval stands for every later review of the same version, so you give it once; a new push needs a new one, unless it only merges main in without conflicts and you gave no newer answer there. On a fork Intakt cannot read, approve with a review.
 
   An edited comment decides nothing, also when you edited it yourself: anyone with write access can edit your comment, and it still shows you as its author. To correct a note, write a new `changes` comment. A decision Intakt already recorded stays as it was before the edit, except an approval of [an earlier head](#pull-requests-handed-to-intakt).
 
@@ -2712,6 +2712,8 @@ For a change to protected paths, or a dependency change the policy sends to you,
 Each early question gets its own `owner_asked` event, with the change it asks about and without a round. Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again.
 
 A push that only merges main in without conflicts keeps your approval, also when main changed the same file. Intakt asks again when that merge brings a change of the head to a protected file, or a finding about a package, that you were not asked about, for example because main renamed the file. It also asks again when a name in such a change reads `[redacted]` and main changed that part too, because another file could read the same.
+
+Your newest answer still decides. When you send such a merged version back, or dismiss your approval there, the approval from before the merge no longer counts either, also when main is merged in again. Intakt asks you about the merged version, unless a question you can still answer is open.
 
 Files you list as a [hard floor](#hard-floors) get a question of their own, which names the floor of each file. Your approval carries to a rework that touches the same listed files and leaves each one as you approved it, whatever else it changes. A file changed, added, renamed or deleted there asks you again.
 
@@ -3683,7 +3685,7 @@ When that part and its list of paths are themselves over 100000 bytes, the revie
 
 The reviewer is shown the whole diff, without the earlier verdict, when Intakt cannot tell the change's id and state of every finding in it. That happens, for example, with a round that never completed.
 
-A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head, unless that head only merges main in without conflicts.
+A reviewer that missed a round, or whose review there failed, is scoped from the head it last really reviewed. The earlier verdict only chooses what the reviewer is shown; it never counts as a vote on the new head, unless that head only merges main in without conflicts and no two reviewers of the round share a role name.
 
 The reviewer is shown the whole diff again when the earlier head is not part of the new history (a rebase or a rewrite), when merging main into the earlier head conflicts, when the delta is empty or not shorter than the whole diff, or when git cannot compute it. The same holds when the delta touches a generated, vendored or lock file: a `vendor/`, `node_modules/` or `generated/` folder, a `.lock`, `.min.js`, `.min.css` or `.generated.` file, `package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`.
 
@@ -3865,7 +3867,7 @@ When the same P1 (on a key as above) is flagged on a third head of the change, I
 
 A head handed over for one P1 gets no escalation work for any other P1 either: no review, no reused verdict, no re-review, also when a later round on that head is judged.
 
-An escalation review already queued for that round is dropped. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a round on a head first seen after the handed-over round is judged without that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)).
+An escalation review already queued for that round is dropped. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a round on a head first seen after the handed-over round is judged without that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)). A push that only merges main in keeps the earlier review, so it lifts nothing.
 
 A judged round whose recorded head cannot be read never lifts the refusal. When it flags that P1, the refusal holds or comes back until a head first seen after it is judged without the P1; otherwise it changes nothing.
 
