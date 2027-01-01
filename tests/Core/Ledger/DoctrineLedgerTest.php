@@ -209,7 +209,7 @@ final class DoctrineLedgerTest extends KernelTestCase
         $kind = LedgerEventKind::ReviewStarted;
         $first = $ledger->append(new LedgerEvent($kind, 'started', 'r1'))->id;
         self::assertInstanceOf(Uuid::class, $first);
-        $expected = $ledger->readOfKind($kind);
+        $expected = new RecordedEvents([new RecordedEvent($first, new LedgerEvent($kind, 'started', 'r1'), new DateTimeImmutable('2026-10-27T11:00:00Z'))]);
         $listener = new class {
             public int $loaded = 0;
 

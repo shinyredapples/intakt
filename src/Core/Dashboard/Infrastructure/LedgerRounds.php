@@ -223,7 +223,7 @@ final class LedgerRounds
         return array_find($this->startRows, static fn (Uuid $row, string|int $round): bool => isset($wanted[$round]));
     }
 
-    // Complete with findings, reporters and tokens, because the review page, the Lanes page, the status and the charts show or count them.
+    // Complete with findings, reporters and tokens, because the Trends charts count them.
     /**
      * @return list<Review>
      */

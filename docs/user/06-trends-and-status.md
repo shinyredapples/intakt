@@ -57,7 +57,7 @@ Each row shows when something changed, who changed it, what happened and the pro
 
 On phones, the **Project** picker beside the chips remembers your choice across pages. Row details stack vertically.
 
-New changes appear at the top, follow your filters and leave keyboard focus in place. New projects join the picker. Reload to see changes missed while disconnected.
+Older pages stay fixed. New changes appear on the latest page and full history, respecting filters and focus. New projects join the picker. Reload after reconnecting.
 
 ## Now: what is running right now
 

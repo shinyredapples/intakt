@@ -173,7 +173,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   No install can show that state yet, because a `Review` lands only in Waiting on you (a published owner ask, open owner findings or a parked question on the listed head), In review or Done ([Shared status](#shared-status-of-a-published-review)).
 
-  `Infrastructure/LedgerReviewPages::board()` and `boardOf(events)` read the ledger into a fresh `LedgerRounds`, whose `reviews()` gives one complete `Domain/Review` per review (the grouping of `reviewOf()` above, read from each review's first round in ledger order, its other rounds skipped), and wrap them in a `Domain/Board`. The Lanes page and the status still read that board.
+  `Infrastructure/LedgerReviewPages::reviewsWithoutStatusOf(events)` reads Trends data into a fresh `LedgerRounds`. Its `reviews()` returns one complete `Domain/Review` per review, in the ledger order of each review's first round. Lanes and Status build their own boards without pricing the full history.
 
   The board page and its pushed columns read the card read instead (#4836, part 1 of #4833): `LedgerRounds::cards()` groups, sorts and places the same reviews with the same rules, so the columns, counts and Working now match the complete board (test `LedgerReviewPagesTest`).
 
@@ -193,7 +193,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Inside that snapshot, `LatestRoundStatus::forBoard()` reads publication columns once for all cards. It groups review starts and CI events from the same ledger read by project and canonical change address. Each card checks its own events in append order. The grouped data lives only for this board read.
 
-  A placed card has no reviewers and no panel decision, so columns, counts, order and page membership come from the placing rows alone and match `boardOf()` (test `BoardPageSelectionOnSqliteTest`, 45 reviews with three tied in one second).
+  A placed card has no reviewers and no panel decision, so columns, counts, order and page membership come from the placing rows alone and match `statusBoardOf()` (test `BoardPageSelectionOnSqliteTest`, 45 reviews with three tied in one second).
 
   `BoardCardRead::shownWith(cards)` then completes the cards given and every review in progress (`Board::runningReviews()`, for Working now). It reads their reviewer rows (`RoundPayloads::REVIEWER_ROWS`) and usage rows in one `Ledger::readOfKindsFrom(first, rounds, kinds)` from the oldest start row among those cards' rounds on (`LedgerRounds::firstStartRowOf()`), because every such row of a round, a settled call's row naming only its call too, is appended after the round's start.
 
@@ -227,7 +227,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It also prints the request's `ledger_event` queries and how many of them read the whole ledger (since #5267 none does: the project filter reads only the `review_started` rows, and since #5268 the shared read takes only the placing rows and the banners' lines), then the shared read's rows and time.
 
-  It then times the placed card read (`cardReadOf()->board()`), the card read with every card priced (`shownWith()` of every card) and `boardOf()` alone on one ledger read (through the board controller's collaborators, by reflection, since they are private services).
+  It then times the placed card read (`cardReadOf()->board()`), the card read with every card priced (`shownWith()` of every card) and full reviews without status (`reviewsWithoutStatusOf()`) on one ledger read (through the board controller's collaborators, by reflection, since they are private services).
 
   Then it times the card read apart from the banners (`cardRead()`, the live push's read, and `shownWith()` of every shown column's first page) and its placing alone, and counts the ledger's rows and the placing rows. It times the history read of that path by kind: the reviewer rows of the shown rounds by subject (rounds, rows, time), and the usage rows from the oldest shown start (rows, time).
 
@@ -329,7 +329,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `Board::emptyLineOf(column)` is the column's `BoardColumn::emptyLine()` while it has no card and null otherwise, `Board::nobodyWorkingLine()` the Status page's line while no lane runs and null otherwise, and `Board::nobodyWorkingNowLine()` Working now's line while `Board::workingNow()` holds no card and null otherwise (#3386, see Needs you and Working now below), both on the first day and after (#2731).
 
-  `LedgerReviewPages::boardOf()`, `lanesOf()` and `statusBoardOf()` also pass the board one `Domain/BuildTask` (project, task, `inFlight`) per task `LedgerBuildSteps::in()` reads: a task is in flight while the latest step of its latest run passed and is not that run's last step (the row's `final`), and at rest after a failed step or a passed last step.
+  `LedgerReviewPages::lanesOf()` and `statusBoardOf()` also pass the board one `Domain/BuildTask` (project, task, `inFlight`) per task `LedgerBuildSteps::in()` reads: a task is in flight while the latest step of its latest run passed and is not that run's last step (the row's `final`), and at rest after a failed step or a passed last step.
 
   The last step is `pull_request`; a run recorded before that step existed, and a rework run (`intakt:build:rework`), end at a passed `push` whose payload has no `next` key, and `LedgerBuildSteps` marks that row `final` too, while a newer build run's passed `push` carries `next: pull_request`. `Board::isFirstDay()` holds while the board has no card and no task (#1792, decision D5).
 
@@ -1208,7 +1208,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   It also covers a start whose handler names no round coming back to the Ready step, a second press, a wrong token, and a start after the variable was unset.
 - **Trends page (#2862, part 1 of #2858, decisions D1, D2, D7 and D8):** `dashboard_show_trends` at `GET /trends` (`UseCase/ShowTrends/ShowTrendsController`, `templates/dashboard/trends.html.twig`) is rendered through `LivePageRendering` like the other pages, so it carries only the shell's stream and adds no topic of its own.
 
-  It reads the ledger once (`Ledger::readInOrder()`) and passes those events to `LedgerReviewPages::reviewsOf()` (`LedgerRounds::reviews()`, built once per request and also used for Up next below). It flattens their rounds over every project into one list, in the order of their reviews, not sorted by start. Each round is completed with its tokens, cost and replay mark, which `listedRoundsInStartOrder()` leaves out.
+  It reads the relevant ledger kinds once (`Ledger::readOfKinds()`) and passes those events to `LedgerReviewPages::reviewsWithoutStatusOf()` (`LedgerRounds::reviews()`, built once per request and also used for Up next below). It flattens their rounds over every project into one list, in the order of their reviews, not sorted by start. Each round is completed with its tokens, cost and replay mark, which `listedRoundsInStartOrder()` leaves out.
 
   The page's `h1` is a visually hidden "Trends" (`.sr-only`), so the title stays the page name; the bench sentence is the prominent text below it, not the `h1`. The headline (`div.bench-headline`) comes first, then the tiles, then the charts.
 
@@ -1344,7 +1344,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   Tests: `ReviewsPerDayTest`, `ShowTrendsControllerTest`. Tests: `ReviewerCatchesTest`, `FindingDispositionCountsTest`, `ChartScaleTest`, `ReviewedRoundTest`, `ReviewTrendsTest`, `ShowTrendsControllerTest`, `TrendsFromAReviewRoundTest` (a round run through the Review module with the stand-in vendor, then `/trends` read from the ledger it wrote), `ShowComponentsControllerTest`, `RoundLedgerPayloadsTest`, `ReviewerFindingsRecordTest`, `DecideRoundTest`, `chart.test.mjs`.
 - **Trends Up next (#3159, part 1 of #2864, decisions D6 and D7):** the last section of `/trends`, `section#up-next.up-next` with the `h2` "Up next", shown in every state of the page, also before the first review and with `demo=0`, because it lists what the board shows in review now, not what the figures count.
 
-  `LedgerTrends::read()` builds it from the same events and the same `reviewsOf()` reviews it reads for the figures (so the rounds are built once and no round's replay mark is asked for twice), through a `Board` of those reviews and `Board::upNext()`, so it is the board's own state.
+  `LedgerTrends::read()` builds it from the same events and the same `reviewsWithoutStatusOf()` reviews it reads for the figures (so the rounds are built once and no round's replay mark is asked for twice), through a `Board` of those reviews and `Board::upNext()`, so it is the board's own state.
 
   `Domain/UpNext` takes the board's cards in their order (newest latest round first) and keeps each card's `Review::activeRound()`: its latest round while that is neither judged nor ended, so a round that ended without the verdict step's call is not listed, though the board keeps it in In review.
 

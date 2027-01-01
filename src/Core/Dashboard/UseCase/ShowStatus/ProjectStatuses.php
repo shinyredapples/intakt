@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
@@ -21,7 +22,10 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
+use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
+use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\RoundEnds;
@@ -60,7 +64,16 @@ final readonly class ProjectStatuses
      */
     public function now(DateTimeImmutable $now): array
     {
-        $events = $this->ledger->readInOrder();
+        $events = $this->ledger->readOfKinds(
+            LedgerEventKind::BuildStepEnded,
+            LedgerEventKind::TaskHandedOver,
+            LedgerEventKind::HandOverCompleted,
+            ...BoardCardRows::PLACING,
+            ...RoundPayloads::REVIEWER_ROWS,
+            ...WatcherLines::ALL,
+            ...LedgerMainChecks::KINDS,
+            ...LedgerPullRequestChecks::KINDS,
+        );
         $board = $this->reviewPages->statusBoardOf($events);
         $failing = $this->failingHeads->in($events);
         $sections = [

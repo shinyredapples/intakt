@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\OwnerNotices;
 use Intakt\Core\Budget\Contract\OwnerNoticesOfTheDay;
 use Intakt\Core\Dashboard\Domain\Board;
+use Intakt\Core\Dashboard\Domain\BoardColumn;
 use Intakt\Core\Dashboard\Domain\MeanwhileLine;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
@@ -72,7 +73,8 @@ final class WaitingPageReadingTest extends TestCase
         self::assertSame([['feat/a of alpha is in review, round 1', 'round-a']], $this->textsAndLinksOf($lines));
         self::assertSame([[], []], [$this->statuses->takeAsked(), $this->marks->roundsAsked()]);
 
-        $pages->board();
+        $read = $pages->cardRead();
+        $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
 
         self::assertSame([['round-a', 'round-b'], ['round-a', 'round-b']], [$this->statuses->takeAsked(), $this->marks->roundsAsked()]);
     }
@@ -90,7 +92,7 @@ final class WaitingPageReadingTest extends TestCase
         $lines = $this->readingOf($pages)->read()->meanwhile;
 
         self::assertSame($expected, $this->textsAndLinksOf($lines));
-        self::assertEquals(array_map(MeanwhileLine::ofReview(...), $pages->board()->runningReviews()), $lines);
+        self::assertEquals(array_map(MeanwhileLine::ofReview(...), $pages->statusBoardOf($this->ledger->readInOrder())->runningReviews()), $lines);
     }
 
     /**

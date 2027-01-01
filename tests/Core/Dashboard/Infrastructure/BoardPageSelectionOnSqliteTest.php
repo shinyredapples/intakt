@@ -217,7 +217,7 @@ final class BoardPageSelectionOnSqliteTest extends KernelTestCase
     {
         array_map($this->judge(...), $this->startInOneSecond('tied', 3));
         $board = $this->board();
-        $complete = $this->pages()->board();
+        $complete = $this->pages()->statusBoardOf($this->ledger->readInOrder());
 
         self::assertSame($this->columnsOf($complete), $this->columnsOf($board));
     }

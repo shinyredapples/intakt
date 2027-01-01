@@ -40,23 +40,49 @@ final readonly class ShowHistoryController
         $history = History::of($this->ledger->readInOrder());
         $shared = $this->filter->names();
         $names = ProjectOrder::sorted([...$shared, ...$history->projects()]);
-        $after = $request->query->getString('after');
-        $start = '' === $after ? null : array_find_key($history->rows, static fn (HistoryRow $row): bool => $row->id === $after);
-        $offset = null === $start ? 0 : $start + 1;
-        $all = $request->query->getBoolean('all');
-        $rows = $all ? $history->rows : array_slice($history->rows, $offset, self::PAGE_SIZE);
 
         return new Response($this->pages->render($request, 'dashboard/history.html.twig', [
-            'rows' => $rows,
-            'older' => !$all && isset($history->rows[$offset + self::PAGE_SIZE]) ? array_last($rows)?->id : null,
-            'show_latest' => $all || $offset > 0,
-            'offer_all' => !$all && count($history->rows) > self::PAGE_SIZE,
+            ...$this->pageOf($history, $request),
             'linked_project' => $project,
             'project_names' => $names,
             // The shared live filter update lists only the shared names, so the shell keeps these and their choice when it arrives.
             'page_projects' => array_values(array_diff($names, $shared)),
-            'topics' => [DashboardTopics::HISTORY],
-            'last_event_id' => $history->lastRead instanceof Uuid ? PublishHistoryRow::updateIdOf($history->lastRead) : self::EARLIEST,
         ]));
+    }
+
+    /**
+     * @return array{rows: list<HistoryRow>, older: ?string, show_latest: bool, offer_all: bool, topics?: list<string>, last_event_id?: string}
+     */
+    private function pageOf(History $history, Request $request): array
+    {
+        $all = $request->query->getBoolean('all');
+        $offset = $all ? 0 : $this->offsetAfter($history, $request->query->getString('after'));
+        $rows = $all ? $history->rows : array_slice($history->rows, $offset, self::PAGE_SIZE);
+        $page = [
+            'rows' => $rows,
+            'older' => isset($history->rows[$offset + count($rows)]) ? array_last($rows)?->id : null,
+            'show_latest' => $all || $offset > 0,
+            'offer_all' => !$all && count($history->rows) > self::PAGE_SIZE,
+        ];
+
+        // Only a page at the newest entry can prepend live rows because an older page would hide the gap between them.
+        if (0 === $offset) {
+            $page['topics'] = [DashboardTopics::HISTORY];
+            $page['last_event_id'] = $this->resumeAfter($history->lastRead);
+        }
+
+        return $page;
+    }
+
+    private function offsetAfter(History $history, string $after): int
+    {
+        $start = '' === $after ? null : array_find_key($history->rows, static fn (HistoryRow $row): bool => $row->id === $after);
+
+        return null === $start ? 0 : $start + 1;
+    }
+
+    private function resumeAfter(?Uuid $lastRead): string
+    {
+        return $lastRead instanceof Uuid ? PublishHistoryRow::updateIdOf($lastRead) : self::EARLIEST;
     }
 }

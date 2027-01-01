@@ -108,16 +108,7 @@ final readonly class LedgerReviewPages
         return $this->rounds($events)->listedInStartOrder();
     }
 
-    // Complete with each round's cost and replay mark, which the list leaves out, because the trends count them; one read serves the figures and the board's cards alike.
-    /**
-     * @return list<Review>
-     */
-    public function reviewsOf(RecordedEvents $events): array
-    {
-        return $this->rounds($events)->reviews();
-    }
-
-    // The same reviews without the status of a change's latest round, because Trends shows none and looking one up per change is most of what its read costs on a large ledger (#5425); never for a board, which places its cards by that status.
+    // Full reviews without the status of a change's latest round, because Trends shows none and looking one up per change is most of what its read costs on a large ledger (#5425); never for a board, which places its cards by that status.
     /**
      * @return list<Review>
      */
@@ -132,18 +123,6 @@ final readonly class LedgerReviewPages
         return $this->latestStartIn($this->ledger->readOfKindAbout(LedgerEventKind::ReviewerStarted, $round), $round, $reviewer)
             // Only starts stored before the ledger had a subject lack one, so this set stops growing at the upgrade and a reviewer running across it keeps its heading.
             ?? $this->latestStartIn($this->ledger->readOfKindWithoutSubject(LedgerEventKind::ReviewerStarted), $round, $reviewer);
-    }
-
-    public function board(): Board
-    {
-        return $this->boardOf($this->ledger->readInOrder());
-    }
-
-    public function boardOf(RecordedEvents $events): Board
-    {
-        $rounds = $this->filled($this->newRounds($this->statuses?->forBoard($events)), $events);
-
-        return new Board($this->clock->now(), $rounds->reviews(), $this->tasks($events));
     }
 
     // The status report needs each decision and reviewer, but no findings or pricing, so the caller reads replay marks only for the rounds it lists.
@@ -187,7 +166,7 @@ final readonly class LedgerReviewPages
         return $this->cardReadOf($this->ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING, ...self::CHECK_DURATIONS));
     }
 
-    // The same cards, columns and counts as boardOf(), read without findings, reporters or tokens, because a card shows none of them and its review page reads them when the card is opened. Placed from the given rows first and completed after, so the counts see every card while only the cards the board page or its push shows read their reviewers and calls and are priced and marked (#4858, #4859).
+    // The same cards, columns and counts as statusBoardOf(), read without findings, reporters or tokens, because a card shows none of them and its review page reads them when the card is opened. Placed from the given rows first and completed after, so the counts see every card while only the cards the board page or its push shows read their reviewers and calls and are priced and marked (#4858, #4859).
     public function cardReadOf(RecordedEvents $events): BoardCardRead
     {
         return $this->cardReadWith($events, $this->tasks($events), $this->statuses);

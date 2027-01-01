@@ -515,7 +515,7 @@ The Full record opens the newest round once the verdict step has decided it, and
 
 ### The History page
 
-Open `/history` to see what changed and who changed it. History opens with the latest 250 entries. Choose **Older entries** to go back another 250 or **Latest entries** to return to the start. Filters apply to the current page. Choose **Load all entries** to filter the entire history. This can take longer on a busy installation.
+Open `/history` to see what changed and who changed it. History opens with the latest 250 entries. Choose **Older entries** to go back another 250 or **Latest entries** to return to the start. Filters apply to the current page. Choose **Load all entries** to filter the entire history. This can take longer on a busy installation. Only the latest page and the full history receive new entries automatically.
 
 ### The Trends page
 
