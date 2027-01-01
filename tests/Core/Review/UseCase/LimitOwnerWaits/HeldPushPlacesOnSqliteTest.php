@@ -101,6 +101,21 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
         self::assertSame(3, $this->tasks->queueReads);
     }
 
+    public function testTheListingCannotEndAPushThatStartsWaitingDuringThePriorityRead(): void
+    {
+        $this->waits->begin(self::push('alpha', 1, 'a'));
+        $this->waits->begin(self::push('alpha', 2, 'b'));
+        $late = self::push('alpha', 3, 'c');
+        // The listing lacks the new task because it was taken before the push began to wait.
+        $this->tasks->ended = ['alpha 3'];
+        $this->tasks->duringTheNextRead = fn () => $this->waits->begin($late);
+
+        $taken = $this->places()->take(self::push('alpha', 7, 'd'));
+
+        self::assertEquals($late, $this->waits->of('alpha', 3));
+        self::assertFalse($taken);
+    }
+
     public function testTheQueuedMergeRequestTakesThePlaceAHeldPushGivesBack(): void
     {
         $this->fillThePlaces();
