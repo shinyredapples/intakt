@@ -96,7 +96,7 @@ A decision only you can make, such as a new outside package, is asked when first
 
 An approval names one exact version. After a new push, Intakt asks again, except about an unchanged part already asked about, looser rules aside (planned: after a merge you approved past a limit such as secrets, a fix hitting the same limits in those files asks nothing).
 
-For a merge, a clean update from main without any other commit keeps your approval; for a CI change before its push, every new commit (an update from main too) needs a new approval, and allowing the push never approves the merge.
+For a merge, a clean update from main alone keeps your approval until you send back or withdraw; for a CI change before its push, each commit (that update too) needs a new approval, and allowing the push never approves the merge.
 
 ## Pausing and priorities across projects
 

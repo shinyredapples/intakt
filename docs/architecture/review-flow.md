@@ -100,6 +100,14 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 A kept round holds what the round it keeps holds: while a [hand-over for a recurring P1](#the-third-time) stands over that round, it stands over the kept one too. `KeptReviews` keeps nothing when two reviewers of the round share a role name, because only the name tells whose vote is whose, or when a judged round of the change has no readable identity. The merged head then gets a full review.
 
+It also keeps nothing while something newer stands against the round (`SettledHeads`), because the kept decision would undo it:
+
+- **The owner sent the head back.** Its newest owner decision is a send-back.
+- **A recurring P1 of the head was escalated.** A `recurring_p1_found` names one of its rounds, answered or not, and no hand-over covers the head. Under a hand-over the decision is kept and the hand-over stands.
+- **The head has a later round.** An open, failed or withdrawn one can hold an objection no judged round shows.
+
+Each is asked of every earlier head the decision was kept from as well.
+
 `ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result. It also holds the vote of a reviewer without a verdict, and `publishedFromRows()` gives the [task report](task-report.md#the-other-loops-tasks) a round's published verdict from its rows.
 
 The Review callers (those two and the round budget in `DecidedRounds`) decide a round through `UseCase\ReviewChange\RoundDecision`: `votesOf()` turns each reviewer into a vote (blocked without a verdict, the counted vote else, the given verdict for a round judged before votes were counted) and `of()` gives `blocked` for a replay or a round without a quorum, else `ChangeDecision` over the quorum.
