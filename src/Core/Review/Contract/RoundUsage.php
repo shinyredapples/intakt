@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
+use Closure;
 use Generator;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -29,7 +30,16 @@ final readonly class RoundUsage
      */
     public static function from(array $rows, LedgerPayloads $payloads): self
     {
-        return new self(self::startsIn($rows, $payloads), self::endingsIn($rows, $payloads));
+        return self::decodedBy($rows, static fn (RecordedEvent $row): UsageStarted|UsageSettled|UsageUnsettled|null => self::of($row, $payloads));
+    }
+
+    /**
+     * @param list<RecordedEvent|UsageStarted>                                        $rows
+     * @param Closure(RecordedEvent): (UsageStarted|UsageSettled|UsageUnsettled|null) $decode
+     */
+    public static function decodedBy(array $rows, Closure $decode): self
+    {
+        return new self(self::startsIn($rows, $decode), self::endingsIn($rows, $decode));
     }
 
     // Leave other rows untouched because call discovery needs only starts and an unreadable start must not be tried again.
@@ -47,14 +57,19 @@ final readonly class RoundUsage
     }
 
     /**
-     * @param list<RecordedEvent|UsageStarted> $rows
+     * @param list<RecordedEvent|UsageStarted>                                        $rows
+     * @param Closure(RecordedEvent): (UsageStarted|UsageSettled|UsageUnsettled|null) $decode
      *
      * @return Generator<int, UsageStarted>
      */
-    private static function startsIn(array $rows, LedgerPayloads $payloads): Generator
+    private static function startsIn(array $rows, Closure $decode): Generator
     {
         foreach ($rows as $row) {
-            $start = $row instanceof UsageStarted ? $row : self::readStart($row, $payloads);
+            if ($row instanceof RecordedEvent && 'started' !== self::phaseOf($row)) {
+                continue;
+            }
+
+            $start = $row instanceof UsageStarted ? $row : $decode($row);
 
             if ($start instanceof UsageStarted) {
                 yield $start;
@@ -63,20 +78,21 @@ final readonly class RoundUsage
     }
 
     /**
-     * @param list<RecordedEvent|UsageStarted> $rows
+     * @param list<RecordedEvent|UsageStarted>                                        $rows
+     * @param Closure(RecordedEvent): (UsageStarted|UsageSettled|UsageUnsettled|null) $decode
      *
      * @return Generator<int, UsageSettled|UsageUnsettled>
      */
-    private static function endingsIn(array $rows, LedgerPayloads $payloads): Generator
+    private static function endingsIn(array $rows, Closure $decode): Generator
     {
         foreach ($rows as $row) {
-            if ($row instanceof UsageStarted) {
+            if ($row instanceof UsageStarted || 'started' === self::phaseOf($row)) {
                 continue;
             }
 
-            $ending = self::endingOf(self::phaseOf($row), $row, $payloads);
+            $ending = $decode($row);
 
-            if (null !== $ending) {
+            if ($ending instanceof UsageSettled || $ending instanceof UsageUnsettled) {
                 yield $ending;
             }
         }

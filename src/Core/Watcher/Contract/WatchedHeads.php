@@ -241,19 +241,19 @@ final readonly class WatchedHeads
         return $newest;
     }
 
-    // A failed boot is left out before the newest line is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
     /**
      * @return iterable<RecordedEvent>
      */
     private function ciHistoryOf(string $project, string $change): iterable
     {
-        if (null !== $this->ciHistory) {
+        if ($this->ciHistory instanceof Closure) {
             return ($this->ciHistory)($project, $change);
         }
 
         return $this->ledger->readOfKindsMentioning(ChangeMentions::of($project, $change), LedgerEventKind::ReviewStarted, ...self::CI_LINES);
     }
 
+    // A failed boot is left out before the newest line is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
     private function counts(RecordedEvent $line, string $project, string $change): bool
     {
         return $this->names($line, $project, $change) && !$this->isFailedBoot($line);

@@ -65,6 +65,35 @@ final class RoundPayloadsTest extends TestCase
         self::assertNull($reader->verdictStepOf($bad));
     }
 
+    public function testFindingsAreReusedOnlyForIdenticalPayloads(): void
+    {
+        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $row = new RecordedEvent(Uuid::v7(), new LedgerEvent(
+            LedgerEventKind::JudgeDone,
+            '{"findings":[{"id":"F1","severity":"P1","text":"first"}]}',
+        ), new DateTimeImmutable('2026-11-01T12:00:00Z'));
+
+        $first = $reader->checkedFindingsOf($row);
+        self::assertNotNull($first);
+        self::assertCount(1, $first);
+        self::assertSame($first, $reader->checkedFindingsOf(clone $row));
+        $changed = new RecordedEvent($row->id, new LedgerEvent(LedgerEventKind::JudgeDone, '{"findings":[]}'), $row->recordedAt);
+        self::assertSame([], $reader->checkedFindingsOf($changed));
+    }
+
+    public function testPricingReusesDecodedCallsWithEndingsBeforeStarts(): void
+    {
+        $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));
+        $start = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::UsageRecorded, '{"call":"a","phase":"started","project":"p","tier":"standard"}'), new DateTimeImmutable('2026-11-01T12:00:00Z'));
+        $end = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::UsageRecorded, '{"call":"a","phase":"settled","usages":[]}'), $start->recordedAt);
+        $usage = $reader->usageIn([$end, $start]);
+
+        self::assertNotNull($reader->usageOf($start));
+        self::assertNotNull($reader->usageOf($end));
+        self::assertSame([$reader->usageOf($start)], [...$usage->starts]);
+        self::assertSame([$reader->usageOf($end)], [...$usage->endings]);
+    }
+
     public function testAnUnknownSeverityKeepsTheReportersFindingIdsAndLeavesTheSeveritiesOut(): void
     {
         $reader = new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create()));

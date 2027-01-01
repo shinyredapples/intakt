@@ -181,6 +181,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A dashboard worker reuses immutable round starts and verdict marks for up to five minutes. `RoundPayloads` keys them by the full payload and, for starts, the recording time. Its in-memory cache holds at most 4,096 entries and skips payloads over 8 KiB. Separate caches for reviewer and usage events each hold up to 12,288 entries of at most 1 KiB each, keyed by event kind and full payload. Pages read live status afresh.
 
+  Reviews and Trends reuse checked findings keyed by the full verdict payload for up to five minutes. The worker keeps at most 2,048 such entries and skips verdicts larger than 8 KiB. Trends uses the same usage cache as the dashboard while streaming starts before endings. The budget merge list checks the budget field before decoding a candidate verdict in full.
+
   Lanes reads placement and build events, then loads reviewer history for running rounds. Status uses decisions and reviewer marks from one ledger read and looks up replay marks for the rounds it displays. Projects reads placement and watcher events together. Trends skips unrelated event kinds and computes each round's token totals once.
 
   Placement reads only the rows that place a card (#4859, part 3 of #4837): `cardRead()` takes `build_step_ended` and `Infrastructure/BoardCardRows::PLACING` (`review_started`, `judge_done`, `head_forgotten`, `head_reopened`) in one `Ledger::readOfKinds()`, in append order, so a close still compares with a start by place. `cardReadOf(events)` keeps only those kinds of the events it is given (`BoardCardRows::place()`).

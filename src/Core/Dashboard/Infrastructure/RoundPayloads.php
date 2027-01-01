@@ -54,6 +54,7 @@ final readonly class RoundPayloads
     private ArrayAdapter $decoded;
     private ArrayAdapter $reviewers;
     private ArrayAdapter $calls;
+    private ArrayAdapter $findings;
 
     public function __construct(private LedgerPayloads $payloads)
     {
@@ -67,6 +68,11 @@ final readonly class RoundPayloads
             defaultLifetime: 300,
             deepClone: false,
             maxItems: 12288,
+        );
+        $this->findings = new ArrayAdapter(
+            defaultLifetime: 300,
+            deepClone: false,
+            maxItems: 2048,
         );
         $this->calls = new ArrayAdapter(
             defaultLifetime: 300,
@@ -104,7 +110,10 @@ final readonly class RoundPayloads
     // Null when the row recorded no findings, so the page can tell a round judged before the text was recorded.
     public function checkedFindingsOf(RecordedEvent $recorded): ?array
     {
-        return $this->payloads->entriesOf($recorded, 'findings', VerdictStepDoneFinding::class);
+        $payload = $recorded->event->payload;
+        $decode = fn (): ?array => $this->payloads->entriesOf($recorded, 'findings', VerdictStepDoneFinding::class);
+
+        return strlen($payload) > self::MAX_BYTES ? $decode() : $this->findings->get(hash('sha256', $payload), $decode);
     }
 
     // False when an entry of the row's findings does not deserialize, or when an id the judge marked (on the act list, as a follow-up or in an entry's merges) is not among the findings read, because a count must not read part of the round as the whole; a row without findings is the marks-only kind the callers tell apart.
@@ -166,7 +175,7 @@ final readonly class RoundPayloads
      */
     public function usageIn(array $rows): RoundUsage
     {
-        return RoundUsage::from($rows, $this->payloads);
+        return RoundUsage::decodedBy($rows, $this->usageOf(...));
     }
 
     private function decodeStart(RecordedEvent $recorded): ?ReviewedRound
