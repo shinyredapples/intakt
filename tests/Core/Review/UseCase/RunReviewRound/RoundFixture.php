@@ -81,7 +81,6 @@ use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
 use Intakt\Core\Review\UseCase\DecideRound\KeptDecisions;
-use Intakt\Core\Review\UseCase\RunReviewRound\KeptReviews;
 use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
 use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStepHandler;
 use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
@@ -115,6 +114,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\CertainRejection;
 use Intakt\Core\Review\UseCase\RunReviewRound\EndedRoundCheckouts;
 use Intakt\Core\Review\UseCase\RunReviewRound\HeadCheckOfRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
+use Intakt\Core\Review\UseCase\RunReviewRound\KeptReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Intakt\Core\Review\UseCase\RunReviewRound\ProtectedParts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReplacedHeadReviews;
@@ -471,11 +471,6 @@ final readonly class RoundFixture
         return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision(), $this->reviewSlots(), $this->budgetHandOffs()), $vendor, $this->events, $this->container->get(Redactor::class), $rejected, new UntouchedFileQuotes(new DiffPaths()), new KeptDecisions($this->keptReviews($this->entities, $this->ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]))));
     }
 
-    private function keptReviews(EntityManagerInterface $entities, Ledger $ledger): KeptReviews
-    {
-        return new KeptReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
-    }
-
     public function rejectedFindings(): RejectedFindings
     {
         return $this->rejectedFindingsOn($this->settlements);
@@ -827,6 +822,11 @@ final readonly class RoundFixture
         $reading = new RoundLedgerReading($ledger ?? $this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
 
         return new SubstituteTurns(new ReviewerPanels($entities), $this->leases($entities, $ledger), new CertainRejection(new StoredVerdicts($this->serializer), $reading, new ReviewedHeads($this->rounds($entities, $ledger), $reading), new ChangeDecision(), new ChangeText(new DiffPaths()), new UntouchedFileQuotes(new DiffPaths())));
+    }
+
+    private function keptReviews(EntityManagerInterface $entities, Ledger $ledger): KeptReviews
+    {
+        return new KeptReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
     }
 
     private function escalationHandler(EscalationReviews $reviews, LockFactory $locks, Ledger $handOverReads): EscalateRecurringP1Handler

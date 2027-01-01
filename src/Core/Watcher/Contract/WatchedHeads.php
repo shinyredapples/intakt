@@ -79,7 +79,7 @@ final readonly class WatchedHeads
         $lines = $this->decisionLinesOf($project, $change);
 
         return $this->isAskedAbout($lines, $head)
-            ? new ProtectedAsk($lines->answersOn($head)->ask()->round ?? $this->requestKeptAt($lines, $head),$this->askStateIn($lines, $head) ?? ProtectedAskState::Open)
+            ? new ProtectedAsk($lines->answersOn($head)->ask()->round ?? $this->requestKeptAt($lines, $head), $this->askStateIn($lines, $head) ?? ProtectedAskState::Open)
             : null;
     }
 

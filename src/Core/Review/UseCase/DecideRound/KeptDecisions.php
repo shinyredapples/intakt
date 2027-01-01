@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\ReviewRound;
