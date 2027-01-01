@@ -67,6 +67,31 @@ final readonly class CleanMerges
         return array_all($shown, fn (ShownContent $content): bool => array_any($this->shown[$merged] ?? [], $content->isWithin(...))) ? $merged : null;
     }
 
+    // Every head that merges main into the same first head, or is that head, and shows a part of what this one shows, because the owner's word on one of them is about the same change whatever digest or name each merge gave it. None for a head that is no such merge.
+    /**
+     * @return list<string>
+     */
+    public function headsOfTheSameChangeAs(string $head): array
+    {
+        if (!isset($this->mergedHeads[$head])) {
+            return [];
+        }
+
+        $first = $this->firstHeadOf($head);
+        $sharing = array_filter($this->shown, fn (array $shown): bool => array_any($shown, fn (ShownContent $content): bool => array_any($this->shown[$head] ?? [], $content->mayShareWith(...))));
+
+        return array_values(array_filter(array_keys($sharing), fn (string $other): bool => $first === $this->firstHeadOf($other)));
+    }
+
+    private function firstHeadOf(string $head): string
+    {
+        while (isset($this->mergedHeads[$head])) {
+            $head = $this->mergedHeads[$head];
+        }
+
+        return $head;
+    }
+
     // Joined as groups and not followed from head to head, because main can take a change back, and the digests of two merges then name each other. Only what shows exactly the same, because an answer on a merge that shows less would otherwise count for the head that shows more.
     /**
      * @param array<string, array<string, ShownContent>> $shown

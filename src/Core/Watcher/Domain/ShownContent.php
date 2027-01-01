@@ -15,6 +15,7 @@ final readonly class ShownContent
     private function __construct(
         private string $kind,
         private array $counts,
+        private ?string $hiddenIn,
     ) {
     }
 
@@ -22,16 +23,16 @@ final readonly class ShownContent
     public static function of(PayloadFields $entry): self
     {
         $decision = $entry->text('decision') ?? '';
-        // Only the digest still tells two hidden names apart, so a decision that hides one is the same only under the same digest.
-        $hiddenIn = $entry->has('hidden') ? $decision : null;
         $shown = [
             ...array_map(static fn (PayloadFields $path): array => ['path', $path->text('path')], $entry->each('paths')),
             ...array_map(static fn (PayloadFields $finding): array => ['finding', $finding->text('subject'), $finding->text('reason')], $entry->each('findings')),
             ...array_merge(...array_map(static fn (PayloadFields $hit): array => array_map(static fn (PayloadFields $on): array => ['floor', $hit->text('path'), $on->text('floor')], $hit->each('floors')), $entry->each('floors'))),
         ];
+        // Only the digest still tells two hidden names apart, so a decision that hides one is the same only under the same digest.
+        $hiddenIn = $entry->has('hidden') ? $decision : null;
 
         // The kind is everything before the digest. Each part is encoded as a list, so no path can end where a floor or a reason begins.
-        return new self(substr($decision, 0, (int) strrpos($decision, ':')), array_count_values(array_map(static fn (array $part): string => json_encode([$hiddenIn, ...$part], JSON_THROW_ON_ERROR), $shown)));
+        return new self(substr($decision, 0, (int) strrpos($decision, ':')), array_count_values(array_map(static fn (array $part): string => json_encode([$hiddenIn, ...$part], JSON_THROW_ON_ERROR), $shown)), $hiddenIn);
     }
 
     public function isWithin(self $seen): bool
@@ -42,5 +43,17 @@ final readonly class ShownContent
     public function isSameAs(self $other): bool
     {
         return $this->isWithin($other) && $other->isWithin($this);
+    }
+
+    // Also when one of them hides a name or lists none, because nobody can tell then which path the owner answered about.
+    public function mayShareWith(self $other): bool
+    {
+        return $this->kind === $other->kind
+            && ($this->isVague() || $other->isVague() || [] !== array_intersect_key($this->counts, $other->counts));
+    }
+
+    private function isVague(): bool
+    {
+        return null !== $this->hiddenIn || [] === $this->counts;
     }
 }

@@ -2027,6 +2027,33 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([ProtectedAskState::Open, 1], [$this->answerAtTheHead(), $this->shown()[0]]);
     }
 
+    // Main takes one of the two files over, because only a merge that shows less gives the decision a name of its own.
+    public function testAnApprovalGivenOnAMergeThatShowsLessAndWithdrawnThereAsksTheOwnerAboutTheMergedHead(): void
+    {
+        $this->move = HeadMoveKind::CleanMergeOfBase;
+        $this->scenario->branch('intakt/task', 'gates/first', "changed\n");
+        $this->openPullAt($this->scenario->commitOn('intakt/task', 'gates/second', "changed\n"));
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        self::reviewAt('2026-11-25T10:04:00Z', 'APPROVED')($this->pull->owner, $this->head);
+        $this->passAt('+10 minutes');
+        $this->scenario->commitOn('main', 'gates/second', "changed\n");
+        $this->scenario->updateMainInTheMirror();
+        $this->head = $this->scenario->mergeMainOn('intakt/task');
+        $this->showTheMergedHead();
+        $this->passAt('+20 minutes');
+        $kept = [$this->answerAtTheHead(), $this->shownPaths(), $this->shown()[0]];
+
+        // Beside the first head's approval, which stays on GitHub and must not count again.
+        $this->pull->owner->reviewed('DISMISSED', '2026-11-25T10:24:00Z', ['commit_id' => $this->head]);
+        $this->passAt('+30 minutes');
+        $this->passAt('+40 minutes');
+
+        self::assertSame([ProtectedAskState::Approved, ['gates/first'], 1], $kept);
+        self::assertSame([ProtectedAskState::Open, 2], [$this->answerAtTheHead(), $this->shown()[0]]);
+        self::assertStringContainsString($this->head, $this->lastAsk());
+    }
+
     /**
      * @return iterable<string, array{VerdictPerRole, ?string, string}>
      */

@@ -448,6 +448,117 @@ final class WatchedHeadsTest extends TestCase
         self::assertFalse($heads->isOwnerDecisionAsked(new ListedHead('widget', self::FIX, 'b'), 'protected_paths:two'));
     }
 
+    // On head c, which only merges main into an approved head, and about a dependency change, because landing reads the approval of one by another method, which must give the same answer.
+    /**
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $lines
+     */
+    #[DataProvider('answersNewerThanAKeptApproval')]
+    public function testACleanMergeKeepsAnApprovalOnlyWhileNoNewerAnswerOnTheSameChangeEndsIt(array $lines, bool $kept): void
+    {
+        $heads = $this->after($lines);
+        $listed = new ListedHead('widget', self::FIX, 'c');
+
+        self::assertSame(
+            [$kept, $kept, $kept],
+            [ProtectedAskState::Approved === $heads->protectedAskStateAt('widget', self::FIX, 'c'), $heads->isDependencyChangeApproved($listed), $heads->areOwnerDecisionsSettledAt($listed)],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, mixed>}>, bool}>
+     */
+    public static function answersNewerThanAKeptApproval(): iterable
+    {
+        $a = self::showsIn('a', self::packages('one', 'acme/tool', 'acme/probe'));
+        $approved = [$a, self::approved('a', '10:00:00')];
+
+        foreach (['less' => ['acme/tool'], 'the same' => ['acme/tool', 'acme/probe']] as $what => $packages) {
+            $b = self::showsIn('b', self::packages('two', ...$packages), 'a');
+            $c = self::showsIn('c', self::packages('three', ...$packages), 'a');
+            $afterB = self::showsIn('c', self::packages('three', ...$packages), 'b');
+
+            yield $what.', with no newer answer' => [[...$approved, $b, $c], true];
+            yield $what.', the merged head approved and the approval withdrawn' => [[...$approved, $c, self::approved('c', '11:00:00'), self::voided('c', '11:00:00')], false];
+            yield $what.', a void older than the approval' => [[...$approved, $c, self::voided('c', '09:59:59')], true];
+            yield $what.', a void in the second of the approval' => [[...$approved, $c, self::voided('c', '10:00:00')], false];
+            yield $what.', the earlier head approved again after the void' => [[...$approved, $c, self::voided('c', '11:00:00'), self::approved('a', '12:00:00')], true];
+            yield $what.', another merge of the same head sent back' => [[...$approved, $b, self::sentBack('b', '11:00:00'), $c], false];
+            yield $what.', sent back before the approval' => [[$a, $b, self::sentBack('b', '09:00:00'), self::approved('a', '10:00:00'), $c], true];
+            yield $what.', a void on another merge of the same head' => [[...$approved, $b, self::voided('b', '11:00:00'), $c], false];
+            yield $what.', a void on a merge between the two' => [[...$approved, $b, self::approved('b', '11:00:00'), self::voided('b', '11:00:00'), $afterB], false];
+            yield $what.', a send-back of a merge between the two' => [[...$approved, $b, self::sentBack('b', '11:00:00'), $afterB], false];
+            yield $what.', a send-back of a head nobody read' => [[...$approved, $c, self::sentBack('unread', '11:00:00')], false];
+        }
+
+        $narrow = self::showsIn('b', self::packages('two', 'acme/tool'), 'a');
+        yield 'less, a send-back that an approval of its own head lifted' => [[...$approved, $narrow, self::sentBack('b', '11:00:00'), self::approved('b', '12:00:00'), self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], true];
+        yield 'a part of what another merge showed when it was sent back' => [[...$approved, self::showsIn('b', self::packages('two', 'acme/tool', 'acme/probe'), 'a'), self::sentBack('b', '11:00:00'), self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], false];
+        yield 'another part than the merge that was sent back' => [[...$approved, $narrow, self::sentBack('b', '11:00:00'), self::showsIn('c', self::packages('three', 'acme/probe'), 'a')], true];
+        yield 'an older release\'s approval without its time, and a void' => [[$a, [LedgerEventKind::OwnerAsked, ['round' => 'r']], [LedgerEventKind::OwnerApprovedHead, ['round' => 'r']], self::showsIn('c', self::packages('three', 'acme/tool'), 'a'), self::voided('c', '11:00:00')], false];
+        yield 'an older release\'s approval without its time, and no newer answer' => [[$a, [LedgerEventKind::OwnerAsked, ['round' => 'r']], [LedgerEventKind::OwnerApprovedHead, ['round' => 'r']], self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], true];
+    }
+
+    // Each step as the ledger grows, because a head whose approval ended must get a question of its own and wait on it, and never wait in silence on the one the owner already answered.
+    /**
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $ending
+     */
+    #[DataProvider('endingsOfAKeptApproval')]
+    public function testAHeadWhoseKeptApprovalEndedWaitsOnAQuestionTheOwnerCanStillAnswer(array $ending): void
+    {
+        $lines = [
+            self::showsIn('a', self::packages('one', 'acme/tool', 'acme/probe')),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::approved('a', '10:00:00'),
+            ...$ending,
+        ];
+        $asked = [...$lines, [LedgerEventKind::OwnerAsked, ['head' => 'c', 'decision' => 'dependency_change:three']]];
+        $states = fn (array $lines): array => [$this->after($lines)->protectedAskStateAt('widget', self::FIX, 'c'), $this->after($lines)->protectedAskAt('widget', self::FIX, 'c')?->state, $this->after($lines)->areOwnerDecisionsSettledAt(new ListedHead('widget', self::FIX, 'c'))];
+
+        self::assertSame([null, null, false], $states($lines));
+        self::assertSame([ProtectedAskState::Open, ProtectedAskState::Open, true], $states($asked));
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Approved, true], $states([...$asked, self::approved('c', '12:00:00')]));
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, mixed>}>}>
+     */
+    public static function endingsOfAKeptApproval(): iterable
+    {
+        $merged = self::showsIn('c', self::packages('three', 'acme/tool'), 'a');
+
+        yield 'approved on the merged head and withdrawn there' => [[$merged, self::approved('c', '11:00:00'), self::voided('c', '11:00:00')]];
+        yield 'sent back on the merged head before main was merged into the earlier one again' => [[self::showsIn('b', self::packages('two', 'acme/tool'), 'a'), self::sentBack('b', '11:00:00'), $merged]];
+    }
+
+    // The earlier head's request at the end was answered twice, so the new merge must not stand behind it.
+    public function testAMergeAfterASendBackOfTheSameChangeDoesNotWaitOnTheAnsweredRequest(): void
+    {
+        $heads = $this->after([
+            self::showsIn('a', self::packages('one', 'acme/tool')),
+            [LedgerEventKind::OwnerAsked, ['round' => 'r']],
+            self::approved('a', '10:00:00'),
+            self::showsIn('b', self::packages('two', 'acme/tool'), 'a'),
+            self::sentBack('b', '11:00:00'),
+            self::showsIn('c', self::packages('three', 'acme/tool'), 'a'),
+        ]);
+
+        self::assertNotInstanceOf(ProtectedAsk::class, $heads->protectedAskAt('widget', self::FIX, 'c'));
+        self::assertFalse($heads->areOwnerDecisionsSettledAt(new ListedHead('widget', self::FIX, 'c')));
+    }
+
+    public function testTheForgeIsAskedAgainAboutEveryMergeWhoseAnswerCanEndAKeptApproval(): void
+    {
+        $heads = $this->after([
+            self::showsIn('a', self::packages('one', 'acme/tool', 'acme/probe')),
+            self::showsIn('b', self::packages('two', 'acme/tool'), 'a'),
+            self::showsIn('c', self::packages('three', 'acme/tool'), 'a'),
+            self::showsIn('d', self::packages('four', 'acme/probe'), 'a'),
+            self::showsIn('e', self::packages('five', 'acme/tool')),
+        ]);
+
+        self::assertSame(['a', 'b'], array_column($heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'c')) ?? [], 'head'));
+    }
+
     // Long enough that a reading that looks at each earlier head twice would never end.
     public function testManyCleanMergesInARowWithoutAnAnswerAreReadOnceEach(): void
     {
@@ -493,6 +604,31 @@ final class WatchedHeadsTest extends TestCase
     private static function approved(string $head, string $time): array
     {
         return [LedgerEventKind::OwnerApprovedHead, ['head' => $head, 'decided_at' => '2026-12-20T'.$time.'+00:00']];
+    }
+
+    /**
+     * @return array{LedgerEventKind, array<string, mixed>}
+     */
+    private static function sentBack(string $head, string $time): array
+    {
+        return [LedgerEventKind::OwnerSentBackHead, ['head' => $head, 'decided_at' => '2026-12-20T'.$time.'+00:00']];
+    }
+
+    /**
+     * @return array{LedgerEventKind, array<string, mixed>}
+     */
+    private static function voided(string $head, string $until): array
+    {
+        return [LedgerEventKind::OwnerApprovalsVoided, ['head' => $head, 'voided_until' => '2026-12-20T'.$until.'+00:00']];
+    }
+
+    // A dependency change with one finding about each package.
+    /**
+     * @return array<string, mixed>
+     */
+    private static function packages(string $digest, string ...$packages): array
+    {
+        return ['decision' => 'dependency_change:'.$digest, 'findings' => array_map(static fn (string $package): array => ['subject' => $package, 'reason' => 'ships binaries'], array_values($packages))];
     }
 
     /**

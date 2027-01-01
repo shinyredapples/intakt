@@ -158,7 +158,7 @@ final readonly class DecisionLines
 
         $asked = array_values(array_filter($shown, $this->isAsked(...)));
 
-        $others = array_diff(array_unique(array_merge($this->headsKeptSince($listed->head), ...array_map($this->headsEverShowing(...), $asked))), [$listed->head]);
+        $others = array_diff(array_unique(array_merge($this->headsKeptSince($listed->head), $this->merges->headsOfTheSameChangeAs($listed->head), ...array_map($this->headsEverShowing(...), $asked))), [$listed->head]);
 
         return array_map(static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head), array_values($others));
     }
@@ -172,6 +172,15 @@ final readonly class DecisionLines
         $unread = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->endsApprovals($line) && !$this->readingOf($this->headOf($line)) instanceof RecordedEvent);
 
         return array_values(array_unique([...$this->headsEverShowing($decision), ...array_map($this->headOf(...), $unread)]));
+    }
+
+    // The heads whose send-back or void ends the approval a clean merge of main brought to this head: the head itself, those of the same change, because a merge can show less under another name, and those that end an approval of a decision it shows.
+    /**
+     * @return list<string>
+     */
+    public function headsThatEndTheApprovalKeptOn(string $head): array
+    {
+        return array_values(array_unique([$head, ...$this->merges->headsOfTheSameChangeAs($head), ...array_merge(...array_map($this->headsThatEndApprovals(...), $this->shownAt($head) ?? []))]));
     }
 
     public function isSentBackAfterItsQuestion(string $decision): bool

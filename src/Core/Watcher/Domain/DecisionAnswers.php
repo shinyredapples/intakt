@@ -18,7 +18,7 @@ final readonly class DecisionAnswers
     }
 
     // Null for a head that shows no decision Intakt asked about. Approved only while the newest answer on every one of them is an approval; a send-back carries nowhere, so the head then waits.
-    public function carriedTo(string $head): ?ProtectedAskState
+    public function carriedTo(string $head): ?HeadAnswer
     {
         $shown = $this->decisions->shownAt($head) ?? [];
 
@@ -26,7 +26,7 @@ final readonly class DecisionAnswers
             return null;
         }
 
-        return $this->areApproved($shown) ? ProtectedAskState::Approved : ProtectedAskState::Open;
+        return $this->areApproved($shown) ? new HeadAnswer(ProtectedAskState::Approved, $this->oldestApprovalOf($shown)) : new HeadAnswer(ProtectedAskState::Open);
     }
 
     // False for no decision at all, because no answer covers a head nobody read.
@@ -48,6 +48,27 @@ final readonly class DecisionAnswers
         });
     }
 
+    // Whether the owner's newer word ends the approval a clean merge of main brought to this head: a void that covers it, or a newer send-back that still stands, on any head that shows a part of the same change. An approval without its time is ended by either, because nothing shows that it is the newer one.
+    public function endKeptApprovalOn(string $head, ?OwnerHeadDecision $approval): bool
+    {
+        $answers = array_map($this->decisions->answersOn(...), $this->decisions->headsThatEndTheApprovalKeptOn($head));
+        $until = $this->latestVoidIn($answers);
+
+        if ($until instanceof DateTimeImmutable && (!$approval instanceof OwnerHeadDecision || $approval->isVoidedBy($until))) {
+            return true;
+        }
+
+        $standing = array_map(static fn (OwnerDecisionLines $lines): ?OwnerHeadDecision => $lines->standing($until), $answers);
+
+        return array_any($standing, static fn (?OwnerHeadDecision $answer): bool => OwnerDecisionKind::Changes === $answer?->kind && (!$approval instanceof OwnerHeadDecision || $answer->overrides($approval)));
+    }
+
+    // Whether the newest answer on a decision the head shows is a send-back, because that one settles the head's request and a later head needs its own.
+    public function isSentBack(string $head): bool
+    {
+        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestOn($decision)?->kind);
+    }
+
     public function isSentBackSinceTheQuestion(string $head): bool
     {
         return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestOn($decision)?->kind && $this->decisions->isSentBackAfterItsQuestion($decision));
@@ -56,6 +77,18 @@ final readonly class DecisionAnswers
     private function isApproved(string $decision): bool
     {
         return OwnerDecisionKind::Approval === $this->newestOn($decision)?->kind;
+    }
+
+    // The oldest of the decisions' own approvals, because the head is approved only while each of them still is.
+    /**
+     * @param list<string> $decisions
+     */
+    private function oldestApprovalOf(array $decisions): ?OwnerHeadDecision
+    {
+        $approvals = array_filter(array_map($this->newestOn(...), $decisions));
+        usort($approvals, static fn (OwnerHeadDecision $one, OwnerHeadDecision $other): int => $one->decidedAt <=> $other->decidedAt);
+
+        return array_first($approvals);
     }
 
     private function newestOn(string $decision): ?OwnerHeadDecision
@@ -70,7 +103,15 @@ final readonly class DecisionAnswers
     // The latest void on any head that shares the decision, because the dismissed review may have been the send-back that replaced an approval given on another of them. A void is no answer itself, because a send-back is asked about again and a withdrawn approval is not.
     private function voidedUntil(string $decision): ?DateTimeImmutable
     {
-        $moments = array_filter(array_map(fn (string $head): ?DateTimeImmutable => $this->decisions->answersOn($head)->approvalsVoidedUntil(), $this->decisions->headsThatEndApprovals($decision)));
+        return $this->latestVoidIn(array_map($this->decisions->answersOn(...), $this->decisions->headsThatEndApprovals($decision)));
+    }
+
+    /**
+     * @param list<OwnerDecisionLines> $answers
+     */
+    private function latestVoidIn(array $answers): ?DateTimeImmutable
+    {
+        $moments = array_filter(array_map(static fn (OwnerDecisionLines $lines): ?DateTimeImmutable => $lines->approvalsVoidedUntil(), $answers));
 
         return [] === $moments ? null : max($moments);
     }
