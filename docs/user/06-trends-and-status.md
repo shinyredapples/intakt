@@ -47,19 +47,17 @@ Trends stays current: **Up next** as rounds open and reviewers start, **Passes**
 
 ## History: what changed and who changed it
 
-Open `/history` to read the ledger as a table, newest first. Two sub-tabs above it, **Ledger** and **Trends**, switch between this page and Trends; press Tab to reach them and Enter to open one.
+Open `/history` for the latest 250 changes, newest first. Use Tab and Enter to switch between **Ledger** and **Trends**.
 
-History opens with the latest 250 entries. Choose **Older entries** to go back another 250 or **Latest entries** to return to the start. Filters apply to the current page. Choose **Load all entries** to filter the entire history. This can take longer on a busy installation.
+1. Choose **Older entries** for the next 250 changes or **Latest entries** to return to the start.
+2. Select a chip such as **By Intakt** or **Limits**, or type in **Filter by text**. Filters apply to this page. Choose **Load all entries** to search the whole history.
+3. Choose a project at the top or add `?project=` and its name to the address. **All projects** clears only the project filter. Reviewer steps belong to their review’s project. Rows without a project always appear.
 
-Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column. A secret never shows, only its fingerprint.
+Each row shows when something changed, who changed it, what happened and the project. **Change** shows the old and new values. **Until** shows any expiry. Secrets appear only as fingerprints.
 
-Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project.
+On phones, the **Project** picker beside the chips remembers your choice across pages. Row details stack vertically.
 
-Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to clear only the project filter, while a chip or text you chose still applies. On a phone the top bar has no project filter, so the row of chips holds its own **Project** picker, which keeps your choice for the next page like the top bar's; each row lists its details one under the other.
-
-While the page is open, each new change appears at the top of the table. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. The keyboard focus stays.
-
-Reload to see a change the page misses. Without live updates, the page shows what the ledger held when you opened it.
+New changes appear at the top, follow your filters and leave keyboard focus in place. New projects join the picker. Reload to see changes missed while disconnected.
 
 ## Now: what is running right now
 
