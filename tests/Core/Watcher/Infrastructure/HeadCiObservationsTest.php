@@ -7,6 +7,8 @@ namespace Intakt\Tests\Core\Watcher\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Watcher\Contract\GreenHead;
+use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\SeenChange;
@@ -29,6 +31,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[Group('persistence')]
 #[CoversClass(HeadCiObservations::class)]
 #[CoversClass(StoredGreenHeads::class)]
+#[CoversClass(ListedHeads::class)]
+#[UsesClass(ListedHead::class)]
 #[CoversClass(SeenChange::class)]
 #[CoversClass(SeenListings::class)]
 #[UsesClass(GreenHead::class)]
@@ -106,6 +110,27 @@ final class HeadCiObservationsTest extends KernelTestCase
         $this->greenHeadReplacedByTheReleaseBefore();
 
         self::assertSame([], new StoredGreenHeads($this->entities)->since($this->clock->now()));
+    }
+
+    public function testTheOwnerQueueCannotUseTheGreenReadOfTheHeadBeforeAReplacement(): void
+    {
+        $this->greenHeadReplacedByTheReleaseBefore();
+        $listed = new ListedHeads($this->entities);
+
+        self::assertFalse($listed->wasReadGreen(new ListedHead('alpha', '1', self::NEXT_HEAD)));
+        self::assertFalse($listed->wasReadGreen(new ListedHead('alpha', '1', self::HEAD)));
+    }
+
+    public function testTheGreenReadBelongsOnlyToTheListedPullRequestOfThatProject(): void
+    {
+        $this->seen('1', self::HEAD);
+        $this->observations->observe('alpha', $this->decision('1', self::HEAD, HeadAdmission::Green));
+        $listed = new ListedHeads($this->entities);
+
+        self::assertFalse($listed->wasReadGreen(new ListedHead('beta', '1', self::HEAD)));
+        self::assertFalse($listed->wasReadGreen(new ListedHead('alpha', '2', self::HEAD)));
+        self::assertFalse($listed->wasReadGreen(new ListedHead('alpha', '1', self::NEXT_HEAD)));
+        self::assertTrue($listed->wasReadGreen(new ListedHead('alpha', '1', self::HEAD)));
     }
 
     public function testTheFirstGreenReadOfAHeadTheReleaseBeforeReplacedStartsItsOwnMomentAndTheNextKeepsIt(): void

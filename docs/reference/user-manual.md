@@ -2810,6 +2810,8 @@ Intakt asks it only when nothing but your approval is missing: CI is green on th
 
 At most three pull requests, over all projects, wait for this approval at once. A further one that is ready is queued: no comment, no `status:waiting-on-you` label, and the status "Intakt approves this head; the owner is asked about it once fewer heads wait for an answer." When you approve one or send it back, the queued one with the highest task priority is asked about at its next look, the oldest first among equals.
 
+If CI fails after Intakt asks you, that pull request stops counting toward the limit. Once Intakt sees CI pass again on the same commit, the unanswered request counts again if the reviews still approve it.
+
 An early question and a request a review raised are asked at any time. An early question never counts toward the three; a request a review raised counts once its head has green CI and approving reviews. To allow more or fewer, set `intakt.review.owner_wait_cap` in `config/services.yaml` (at least 1).
 
 A [risky CI change held for your approval](#holding-a-risky-ci-change-for-your-approval) takes one of the three places too, until you approve its push or send it back and Intakt looks at it again. It is asked about at any time, even when all three are taken.
