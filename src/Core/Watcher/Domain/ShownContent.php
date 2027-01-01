@@ -18,10 +18,12 @@ final readonly class ShownContent
     ) {
     }
 
-    // Counted and not only listed, because two paths can read alike once they are redacted.
+    // Counted and not only listed, because lines from before a hidden name was marked can hold two paths that read alike.
     public static function of(PayloadFields $entry): self
     {
         $decision = $entry->text('decision') ?? '';
+        // Only the digest still tells two hidden names apart, so a decision that hides one is the same only under the same digest.
+        $hiddenIn = $entry->has('hidden') ? $decision : null;
         $shown = [
             ...array_map(static fn (PayloadFields $path): array => ['path', $path->text('path')], $entry->each('paths')),
             ...array_map(static fn (PayloadFields $finding): array => ['finding', $finding->text('subject'), $finding->text('reason')], $entry->each('findings')),
@@ -29,7 +31,7 @@ final readonly class ShownContent
         ];
 
         // The kind is everything before the digest. Each part is encoded as a list, so no path can end where a floor or a reason begins.
-        return new self(substr($decision, 0, (int) strrpos($decision, ':')), array_count_values(array_map(static fn (array $part): string => json_encode($part, JSON_THROW_ON_ERROR), $shown)));
+        return new self(substr($decision, 0, (int) strrpos($decision, ':')), array_count_values(array_map(static fn (array $part): string => json_encode([$hiddenIn, ...$part], JSON_THROW_ON_ERROR), $shown)));
     }
 
     public function isWithin(self $seen): bool

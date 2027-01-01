@@ -403,6 +403,13 @@ final class WatchedHeadsTest extends TestCase
         yield 'fewer paths, because main took one over' => [$paths('protected_paths:one', 'bin/check', 'bin/probe'), $paths('protected_paths:two', 'bin/check'), ProtectedAskState::Approved];
         yield 'another path of the same kind' => [$paths('protected_paths:one', 'bin/check'), $paths('protected_paths:two', 'bin/check', 'bin/probe'), null];
         yield 'two paths that read alike once redacted' => [$paths('protected_paths:one', 'bin/[redacted]'), $paths('protected_paths:two', 'bin/[redacted]', 'bin/[redacted]'), null];
+        $hidden = static fn (array $decision): array => [...$decision, 'hidden' => true];
+        yield 'one hidden path in the place of another' => [$hidden($paths('protected_paths:one', 'bin/[redacted]')), $hidden($paths('protected_paths:two', 'bin/[redacted]')), null];
+        yield 'a path whose name is the marker in the place of a hidden one' => [$hidden($paths('protected_paths:one', 'bin/[redacted]')), $paths('protected_paths:two', 'bin/[redacted]'), null];
+        yield 'a hidden path in the place of one whose name is the marker' => [$paths('protected_paths:one', 'bin/[redacted]'), $hidden($paths('protected_paths:two', 'bin/[redacted]')), null];
+        yield 'a hidden path under the same digest' => [$hidden($paths('protected_paths:one', 'bin/[redacted]')), $hidden($paths('protected_paths:one', 'bin/[redacted]')), ProtectedAskState::Approved];
+        yield 'one hidden floor path in the place of another' => [$hidden($floor('one', 'permissions')), $hidden($floor('two', 'permissions')), null];
+        yield 'one hidden finding in the place of another' => [$hidden($findings('one', 'has the type "[redacted]"')), $hidden($findings('two', 'has the type "[redacted]"')), null];
         yield 'the same floor under another digest' => [$floor('one', 'permissions'), $floor('two', 'permissions'), ProtectedAskState::Approved];
         yield 'another floor on the same path' => [$floor('one', 'permissions'), $floor('two', 'permissions', 'approval_system'), null];
         yield 'another reason of the same package' => [$findings('one', 'ships binaries'), $findings('two', 'ships binaries', 'is a Composer plugin'), null];
@@ -423,6 +430,22 @@ final class WatchedHeadsTest extends TestCase
         ]);
 
         self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Open], [$heads->protectedAskStateAt('widget', self::FIX, 'b'), $heads->protectedAskStateAt('widget', self::FIX, 'c')]);
+    }
+
+    public function testAnApprovalOfAHiddenPathCoversNoHeadWithAnotherPathThatReadsAlike(): void
+    {
+        $hidden = static fn (string $decision): array => ['decision' => $decision, 'paths' => [['path' => 'bin/[redacted]']], 'hidden' => true];
+
+        $heads = $this->after([
+            self::showsIn('a', $hidden('protected_paths:one')),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'protected_paths:one']],
+            self::showsIn('b', $hidden('protected_paths:two'), 'a'),
+            self::approved('b', '10:00:00'),
+            self::showsIn('c', $hidden('protected_paths:one')),
+        ]);
+
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Open], [$heads->protectedAskStateAt('widget', self::FIX, 'b'), $heads->protectedAskStateAt('widget', self::FIX, 'c')]);
+        self::assertFalse($heads->isOwnerDecisionAsked(new ListedHead('widget', self::FIX, 'b'), 'protected_paths:two'));
     }
 
     // Long enough that a reading that looks at each earlier head twice would never end.

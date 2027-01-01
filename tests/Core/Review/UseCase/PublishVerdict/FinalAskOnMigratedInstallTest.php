@@ -1914,6 +1914,32 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertStringContainsString('<code>'.$protected.'/second</code>', $this->lastAsk());
     }
 
+    // One for one, because both heads then show a single protected path with the same redacted name.
+    #[DataProvider('protectedFolders')]
+    public function testACleanMergeThatTradesAnApprovedPathForAnotherWithTheSameRedactedNameAsksTheOwnerAgain(string $protected): void
+    {
+        [$first, $second] = [$protected.'/ghp_'.str_repeat('a1B2c3', 6), $protected.'/ghp_'.str_repeat('d4E5f6', 6)];
+        $this->move = HeadMoveKind::CleanMergeOfBase;
+        $this->scenario->commitOn('main', 'src/Rule.php', self::checkOf('first', 'last'));
+        $this->scenario->updateMainInTheMirror();
+        $this->scenario->branch('intakt/task', 'src/Rule.php', self::checkOf('changed', 'last'));
+        $this->openPullAt($this->scenario->commitOn('intakt/task', $first, "changed\n"));
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        self::reviewAt('2026-11-25T10:04:00Z', 'APPROVED')($this->pull->owner, $this->head);
+        $this->passAt('+10 minutes');
+        $approved = [$this->answerAtTheHead(), $this->shownPaths()];
+
+        $this->scenario->commitOn('main', $first, "changed\n");
+        $this->mainRenames('src/Rule.php', $second);
+        $this->head = $this->scenario->mergeMainOn('intakt/task');
+        $this->showTheMergedHead();
+        $this->passAt('+20 minutes');
+
+        self::assertSame([ProtectedAskState::Approved, [$protected.'/[redacted]']], $approved);
+        self::assertSame([ProtectedAskState::Open, [$protected.'/[redacted]'], 2], [$this->answerAtTheHead(), $this->shownPaths(), $this->shown()[0]]);
+    }
+
     // The checkout goes while the decision is read, because only that order shows a second look at git losing the votes.
     public function testAKeptDecisionKeepsEveryVoteAlsoWhenGitFailsAfterTheMergeWasProven(): void
     {
@@ -2441,6 +2467,16 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function answerAtTheHead(): ?ProtectedAskState
     {
         return new WatchedHeads($this->fixture->ledger())->protectedAskStateAt('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+    }
+
+    /**
+     * @return list<?string>
+     */
+    private function shownPaths(): array
+    {
+        $decisions = new WatchedHeads($this->fixture->ledger())->ownerDecisionsReadAt(new ListedHead('alpha', RecordedHandedOverPull::ADDRESS, $this->head)) ?? [];
+
+        return array_merge(...array_map(static fn (PayloadFields $decision): array => array_map(static fn (PayloadFields $path): ?string => $path->text('path'), $decision->each('paths')), $decisions));
     }
 
     // Asked on the first head and approved there while CI runs, so only the decision can carry it on.

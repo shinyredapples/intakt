@@ -10,6 +10,7 @@ use Intakt\Core\Git\Contract\FloorDecision;
 use Intakt\Core\Git\Contract\FloorHit;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Merge\Contract\LandingBoard;
 use Intakt\Core\Merge\Contract\LandingHead;
@@ -36,6 +37,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -116,6 +118,34 @@ final class EarlyOwnerAsksTest extends TestCase
         self::assertStringNotContainsString($token, implode("\n", [...$lines, ...$texts]));
         self::assertStringContainsString('<code>bin/[redacted]</code>', $texts[0]);
         self::assertStringContainsString('<code>acme/[redacted]</code>: has the type "[redacted]"', $texts[1]);
+    }
+
+    /**
+     * @return iterable<string, array{string, bool, list<list<bool>>}>
+     */
+    public static function namesAndTheirMarks(): iterable
+    {
+        $token = 'bin/ghp_'.str_repeat('a1B2c3', 6);
+
+        yield 'a name with a credential' => [$token, false, [[true, false]]];
+        yield 'a name that is not UTF-8' => ["bin/\xff", false, [[true, false]]];
+        yield 'an ordinary name' => ['bin/check', false, [[false, false]]];
+        // Twice, because a dependency bot's head is recorded again from the line that no longer spells the name.
+        yield 'a name with a credential on the head of a dependency bot' => [$token, true, [[true, false], [true, false]]];
+    }
+
+    /**
+     * @param list<list<bool>> $marked
+     */
+    #[DataProvider('namesAndTheirMarks')]
+    public function testTheReadingMarksADecisionWhoseNamesTheLedgerDoesNotSpellAsGitDoes(string $path, bool $byDependencyBot, array $marked): void
+    {
+        [$this->world->path, $this->world->byDependencyBot] = [$path, $byDependencyBot];
+
+        $this->passAt(self::HEAD_A);
+
+        $readings = array_map(static fn (RecordedEvent $line): array => array_map(static fn (PayloadFields $decision): bool => $decision->has('hidden'), PayloadFields::of($line)->each('decisions')), iterator_to_array($this->ledger->readOfKinds(LedgerEventKind::OwnerDecisionsShown), false));
+        self::assertSame($marked, $readings);
     }
 
     // Asked again from the ledger, because only the line of the first pass still tells the two names apart.

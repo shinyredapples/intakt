@@ -2711,7 +2711,7 @@ For a change to protected paths, or a dependency change the policy sends to you,
 
 Each early question gets its own `owner_asked` event, with the change it asks about and without a round. Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again.
 
-A push that only merges main in without conflicts keeps your approval, also when main changed the same file. Intakt asks again when that merge brings a change of the head to a protected file, or a finding about a package, that you were not asked about, for example because main renamed the file.
+A push that only merges main in without conflicts keeps your approval, also when main changed the same file. Intakt asks again when that merge brings a change of the head to a protected file, or a finding about a package, that you were not asked about, for example because main renamed the file. It also asks again when a name in such a change reads `[redacted]` and main changed that part too, because another file could read the same.
 
 Files you list as a [hard floor](#hard-floors) get a question of their own, which names the floor of each file. Your approval carries to a rework that touches the same listed files and leaves each one as you approved it, whatever else it changes. A file changed, added, renamed or deleted there asks you again.
 
