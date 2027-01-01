@@ -92,7 +92,7 @@ A decision only you can make, such as a new outside package, is asked when first
 | merge a protected change | on the pull request, at any time: an approving review, or a comment `approve <sha>` naming that exact version (planned: the merge itself) |
 | an owner finding | the same approval of that version |
 | a plan, when plan approval is on | approve the plan comment on the issue |
-| a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
+| a risky CI change | `intakt:forge:push-approval` asks you before the push. Builds do not call it yet. Comment `approve <sha>` or `changes <sha>` on the issue with the full commit ID. Leave the comment unedited. The wait takes one place. PNG, JPEG and GIF diffs show sizes and version IDs. |
 
 An approval names one exact version. After a new push, Intakt asks again, except about an unchanged part already asked about, looser rules aside (planned: after a merge you approved past a limit such as secrets, a fix hitting the same limits in those files asks nothing).
 
