@@ -67,50 +67,79 @@ final readonly class CleanMerges
         return array_all($shown, fn (ShownContent $content): bool => array_any($this->shown[$merged] ?? [], $content->isWithin(...))) ? $merged : null;
     }
 
-    // Every head that merges main into the same first head, or is that head, and shows a part of what this one shows, because the owner's word on one of them is about the same change whatever digest or name each merge gave it. Also for a head main was merged into, because an answer on that merge ends its approval too. None for a head without such a merge.
+    // Every head of the same change as this one that shows a part of what it shows, because the owner's word on one of them is about the same change whatever digest or name each merge gave it. Also for a head main was merged into, because an answer on that merge ends its approval too. None for a head without such a merge.
     /**
      * @return list<string>
      */
     public function headsOfTheSameChangeAs(string $head): array
     {
-        return isset($this->mergedHeads[$head]) || in_array($head, $this->mergedHeads, true) ? $this->headsSharing($head, $this->shown[$head] ?? []) : [];
+        return isset($this->mergedHeads[$head]) || in_array($head, $this->mergedHeads, true) ? $this->headsSharing([$head], array_values($this->shown[$head] ?? [])) : [];
     }
 
-    // Every head that shows a part of the decision and comes from the same first head as one that shows all of it, because a merge that shows less has the decision under another name.
+    // Every head of the same change as one that shows all of the decision, when it shows a part of it, because a merge that shows less has the decision under another name.
     /**
      * @return list<string>
      */
     public function headsWithAPartOf(string $decision): array
     {
-        $whole = array_map(fn (array $shown): array => array_filter($shown, fn (string $digest): bool => $decision === $this->nameOf($digest), ARRAY_FILTER_USE_KEY), $this->shown);
+        $whole = array_filter(array_map(fn (array $shown): array => array_filter($shown, fn (string $digest): bool => $decision === $this->nameOf($digest), ARRAY_FILTER_USE_KEY), $this->shown));
 
-        return array_values(array_unique(array_merge(...array_map($this->headsSharing(...), array_keys($whole), array_values($whole)))));
+        return $this->headsSharing(array_keys($whole), array_merge(...array_map(array_values(...), array_values($whole))));
     }
 
+    // Of the same change are two heads whose rows of merges meet, and two whose rows show one decision of these contents under one name, because main can be merged into a rework that kept the decision as well as into the approved head.
     /**
-     * @param array<string, ShownContent> $contents
+     * @param list<string>       $heads
+     * @param list<ShownContent> $contents
      *
      * @return list<string>
      */
-    private function headsSharing(string $head, array $contents): array
+    private function headsSharing(array $heads, array $contents): array
     {
-        if ([] === $contents) {
-            return [];
-        }
+        $row = array_merge(...array_map($this->rowOf(...), $heads));
+        $names = $this->namesAlong($row, $contents);
 
-        $first = $this->firstHeadOf($head);
-        $sharing = array_filter($this->shown, static fn (array $shown): bool => array_any($shown, static fn (ShownContent $content): bool => array_any($contents, $content->mayShareWith(...))));
-
-        return array_values(array_filter(array_keys($sharing), fn (string $other): bool => $first === $this->firstHeadOf($other)));
+        return array_values(array_filter(
+            array_keys(array_filter($this->shown, static fn (array $shown): bool => self::showsAPartOf($contents, $shown))),
+            fn (string $other): bool => [] !== array_intersect($this->rowOf($other), $row) || [] !== array_intersect($this->namesAlong($this->rowOf($other), $contents), $names),
+        ));
     }
 
-    private function firstHeadOf(string $head): string
+    /**
+     * @return non-empty-list<string>
+     */
+    private function rowOf(string $head): array
     {
-        while (isset($this->mergedHeads[$head])) {
-            $head = $this->mergedHeads[$head];
+        $row = [$head];
+
+        while (null !== $merged = $this->mergedHeads[array_last($row)] ?? null) {
+            $row[] = $merged;
         }
 
-        return $head;
+        return $row;
+    }
+
+    // Only of the decisions that share these contents, because two heads that agree on another decision are not the same change for this one.
+    /**
+     * @param list<string>       $row
+     * @param list<ShownContent> $contents
+     *
+     * @return list<string>
+     */
+    private function namesAlong(array $row, array $contents): array
+    {
+        $shown = array_merge(...array_map(fn (string $head): array => $this->shown[$head] ?? [], $row));
+
+        return array_map($this->nameOf(...), array_keys(array_filter($shown, static fn (ShownContent $content): bool => array_any($contents, $content->mayShareWith(...)))));
+    }
+
+    /**
+     * @param list<ShownContent>          $contents
+     * @param array<string, ShownContent> $shown
+     */
+    private static function showsAPartOf(array $contents, array $shown): bool
+    {
+        return array_any($shown, static fn (ShownContent $content): bool => array_any($contents, $content->mayShareWith(...)));
     }
 
     // Joined as groups and not followed from head to head, because main can take a change back, and the digests of two merges then name each other. Only what shows exactly the same, because an answer on a merge that shows less would otherwise count for the head that shows more.

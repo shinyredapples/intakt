@@ -606,6 +606,48 @@ final class WatchedHeadsTest extends TestCase
         yield 'withdrawn' => [self::voided('b', '11:00:00'), false];
     }
 
+    // Head b merges main into a rework and head c merges it into the approved head, so the two share no head under them, only the decision both of those show.
+    /**
+     * @param array{LedgerEventKind, array<string, mixed>} $ending
+     */
+    #[DataProvider('endingsOnAMergeIntoARework')]
+    public function testAnAnswerOnAMergeIntoAReworkThatKeptTheDecisionEndsTheApprovalOfTheEarlierHead(array $ending): void
+    {
+        $whole = self::packages('one', 'acme/tool', 'acme/probe');
+        $before = [self::showsIn('a', $whole), [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']], self::approved('a', '10:00:00'), self::showsIn('rework', $whole)];
+        $after = [self::showsIn('b', self::packages('two', 'acme/tool'), 'rework'), $ending, self::showsIn('c', self::packages('three', 'acme/tool'), 'a')];
+        $listed = new ListedHead('widget', self::FIX, 'c');
+
+        $heads = $this->after([...$before, ...$after]);
+
+        self::assertSame([null, false], [$heads->protectedAskStateAt('widget', self::FIX, 'c'), $heads->isDependencyChangeApproved($listed)]);
+        self::assertContains('b', array_column($heads->otherHeadsSharingItsDecisions($listed) ?? [], 'head'));
+        self::assertSame(ProtectedAskState::Open, $heads->protectedAskStateAt('widget', self::FIX, 'a'));
+    }
+
+    /**
+     * @return iterable<string, array{array{LedgerEventKind, array<string, mixed>}}>
+     */
+    public static function endingsOnAMergeIntoARework(): iterable
+    {
+        yield 'sent back' => [self::sentBack('b', '11:00:00')];
+        yield 'withdrawn' => [self::voided('b', '11:00:00')];
+    }
+
+    public function testAnAnswerOnAMergeIntoAReworkWithAnotherDecisionLeavesTheApprovalStanding(): void
+    {
+        $heads = $this->after([
+            self::showsIn('a', self::packages('one', 'acme/tool', 'acme/probe')),
+            self::approved('a', '10:00:00'),
+            self::showsIn('rework', self::packages('other', 'acme/tool', 'acme/more')),
+            self::showsIn('b', self::packages('two', 'acme/tool'), 'rework'),
+            self::sentBack('b', '11:00:00'),
+            self::showsIn('c', self::packages('three', 'acme/tool'), 'a'),
+        ]);
+
+        self::assertSame(ProtectedAskState::Approved, $heads->protectedAskStateAt('widget', self::FIX, 'c'));
+    }
+
     // Head c is a push of its own and no merge, so it takes the approval over by the name of the change alone.
     public function testAPushThatShowsTheWholeChangeAgainTakesNoApprovalOverASendBackOfAPart(): void
     {
