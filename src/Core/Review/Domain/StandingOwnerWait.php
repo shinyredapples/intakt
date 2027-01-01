@@ -15,6 +15,7 @@ final readonly class StandingOwnerWait
         public TaskPriority $priority,
         public LedgerEventKind $newest,
         public int $since,
+        public int $lastPosition,
     ) {
     }
 

@@ -348,6 +348,7 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
     {
         yield 'the revision holds the place' => [[], ['take d'], ['push_approval_asked d']];
         yield 'the revision was answered already' => [[], ['take d', 'end d'], ['push_approval_asked d', 'push_approval_ended d']];
+        yield 'the same commit was answered again' => [['take c', 'end c'], ['take c', 'end c'], ['push_approval_asked c', 'push_approval_ended c', 'push_approval_asked c', 'push_approval_ended c']];
         yield 'the commit itself was answered already' => [[], ['take c', 'end c'], ['push_approval_asked c', 'push_approval_ended c']];
         yield 'another revision replaced the one that stood' => [['take d'], ['take e'], ['push_approval_asked d', 'push_approval_ended d', 'push_approval_asked e']];
         yield 'the one that stood came back after another' => [['take d'], ['take e', 'take d'], ['push_approval_asked d', 'push_approval_ended d', 'push_approval_asked e', 'push_approval_ended e', 'push_approval_asked d']];
