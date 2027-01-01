@@ -408,6 +408,13 @@ final class WatchedHeadsTest extends TestCase
         yield 'a path whose name is the marker in the place of a hidden one' => [[...$paths('protected_paths:one', 'bin/[redacted]'), ...$hidden], $paths('protected_paths:two', 'bin/[redacted]'), null];
         yield 'a hidden path in the place of one whose name is the marker' => [$paths('protected_paths:one', 'bin/[redacted]'), [...$paths('protected_paths:two', 'bin/[redacted]'), ...$hidden], null];
         yield 'a hidden path under the same digest' => [[...$paths('protected_paths:one', 'bin/[redacted]'), ...$hidden], [...$paths('protected_paths:one', 'bin/[redacted]'), ...$hidden], ProtectedAskState::Approved];
+        // Without the mark on either, as a line from before the mark and a file named like one, because both then read the same.
+        yield 'a path whose name is the marker in the place of one an older line hid' => [$paths('protected_paths:one', 'bin/[redacted]'), $paths('protected_paths:two', 'bin/[redacted]'), null];
+        yield 'a path whose name holds the substitute for other bytes in the place of one an older line wrote so' => [$paths('protected_paths:one', "bin/\u{FFFD}"), $paths('protected_paths:two', "bin/\u{FFFD}"), null];
+        $hiddenFloor = static fn (string $digest): array => ['decision' => 'protected_paths:floors:'.$digest, 'floors' => [['path' => 'gates/[redacted]', 'floors' => [['floor' => 'permissions']]]]];
+        yield 'a floor path an older line hid' => [$hiddenFloor('one'), $hiddenFloor('two'), null];
+        yield 'a finding an older line hid' => [$findings('one', 'has the type "[redacted]"'), $findings('two', 'has the type "[redacted]"'), null];
+        yield 'an older line\'s hidden path under the same digest' => [$paths('protected_paths:one', 'bin/[redacted]'), $paths('protected_paths:one', 'bin/[redacted]'), ProtectedAskState::Approved];
         yield 'one hidden floor path in the place of another' => [[...$floor('one', 'permissions'), ...$hidden], [...$floor('two', 'permissions'), ...$hidden], null];
         yield 'one hidden finding in the place of another' => [[...$findings('one', 'has the type "[redacted]"'), ...$hidden], [...$findings('two', 'has the type "[redacted]"'), ...$hidden], null];
         yield 'the same floor under another digest' => [$floor('one', 'permissions'), $floor('two', 'permissions'), ProtectedAskState::Approved];
@@ -494,6 +501,7 @@ final class WatchedHeadsTest extends TestCase
         yield 'less, a send-back that an approval of its own head lifted' => [[...$approved, $narrow, self::sentBack('b', '11:00:00'), self::approved('b', '12:00:00'), self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], true];
         yield 'a part of what another merge showed when it was sent back' => [[...$approved, self::showsIn('b', self::packages('two', 'acme/tool', 'acme/probe'), 'a'), self::sentBack('b', '11:00:00'), self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], false];
         yield 'another part than the merge that was sent back' => [[...$approved, $narrow, self::sentBack('b', '11:00:00'), self::showsIn('c', self::packages('three', 'acme/probe'), 'a')], true];
+        yield 'another merge that hides a name sent back' => [[...$approved, self::showsIn('b', self::packages('two', 'acme/[redacted]'), 'a'), self::sentBack('b', '11:00:00'), self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], false];
         yield 'an older release\'s approval without its time, and a void' => [[$a, [LedgerEventKind::OwnerAsked, ['round' => 'r']], [LedgerEventKind::OwnerApprovedHead, ['round' => 'r']], self::showsIn('c', self::packages('three', 'acme/tool'), 'a'), self::voided('c', '11:00:00')], false];
         yield 'an older release\'s approval without its time, and no newer answer' => [[$a, [LedgerEventKind::OwnerAsked, ['round' => 'r']], [LedgerEventKind::OwnerApprovedHead, ['round' => 'r']], self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], true];
     }
