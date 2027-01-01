@@ -2178,6 +2178,26 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([], $this->keptFrom());
     }
 
+    public function testACleanMergeGetsAFullReviewWhileAnOlderJudgedRoundHasNoReadableIdentity(): void
+    {
+        $this->move = HeadMoveKind::CleanMergeOfBase;
+        $this->openPullOf('src/Thing.php');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        $this->reviewedOnGit(new VerdictPerRole());
+        $this->passAt('+1 minute');
+        $this->push('src/Thing.php', "again\n");
+        $this->reviewedOnGit(new VerdictPerRole());
+        $this->passAt('+2 minutes');
+        $this->mergeMainAlone();
+        self::assertSame(1,$this->entities()->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = '' WHERE round_number = 1"));
+
+        $anew = $this->reviewedOnGit(self::rejecting(ProtectedClass::Neutral));
+
+        self::assertSame(['changes', 'changes'], array_column($this->votesAndClassesOf($anew), 0));
+        self::assertSame([], $this->keptFrom());
+    }
+
     protected function setUp(): void
     {
         $this->savedServer = $_SERVER;

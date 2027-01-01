@@ -34,16 +34,14 @@ final readonly class KeptReviews
     ) {
     }
 
-    // The newest judged round of the head main was merged into, or null when the head is another kind of push, when the task, the check command or the panel changed since, or when this head was judged already: a second review of one head is asked for on purpose.
+    // The newest judged round of the head main was merged into, or null when the head is another kind of push, when the task, the check command or the panel changed since, or when this head was judged already: a second review of one head is asked for on purpose. Null too while the head of any judged round of the change cannot be read, because that round may be the one that counts.
     public function keptBy(ReviewRound $round): ?ReviewRound
     {
         try {
-            $identity = $round->identity();
+            return $this->standingBefore($round, $round->identity());
         } catch (RecordedIdentityMalformed) {
             return null;
         }
-
-        return $this->standingBefore($round, $identity);
     }
 
     public function reviewFor(RoundReviewer $reviewer): ?VendorReview
