@@ -408,7 +408,7 @@ The project filter is hidden on a phone, so every project is shown (History is t
 
   **Open findings.** While a round runs, **To fix** shows the act list from the latest judged round. Before the first verdict, or when that list is empty, the page says "No finding is open."
 
-  A P1 or P2 that passes the quote check on a changed line stays open regardless of the verdict step's mark. On an unchanged line, an explicit `defer` or `reject` keeps it off the list. A missing mark leaves it open.
+  A P1 or P2 that passes the checks stays open, even on an unchanged line in a file the change touches. The only exception is a finding Intakt [identifies by its quote from an untouched file](#findings-about-an-unchanged-line). Even then, only an explicit `defer` or `reject` removes it. A missing mark leaves it open.
 
   A P3 appears here only when marked `act`. Two kinds stay off the list even then. A gap in a check and a proposal reserved for the owner go to follow-up when marked `act` or `defer`.
 
