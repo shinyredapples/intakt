@@ -49,7 +49,7 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Working now morphs `_board_working.html.twig` in `#working-now` so it cannot overwrite the Status lanes in `#working`. New rounds appear on opening and disappear when judged or ended. When empty the section shows `Board::nobodyWorkingNowLine()`. The shell's `turbo:before-stream-render` listener saves a focused link's address, reapplies the filter and restores focus with `preventScroll`, leaving outside focus alone (`shell.test.mjs`, #3386).
 
-  Finally, two replacements update `col-in-review` and `col-done` with `_board_column.html.twig`. A judged card moves from In review to Done. Each column holds at most `Board::PAGE_LIMIT` cards and a link for the rest (#2219, #2418).
+  Finally, two replacements update `col-in-review` and `col-done` with `_board_column.html.twig`. A judged card moves from In review to Done. Each pushed column includes the first page across all projects and the first page of each project (#4862).
 
   One worker holds the nonblocking `dashboard-board-headline` lock. It reads, renders and publishes under the lock, then checks the board after release and retries if it changed. Contending workers leave the next update to this check.
 
@@ -57,7 +57,7 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Cache read, delete or write failures log a warning and allow publication. Ledger, rendering and lock errors log `The board headline was not published.` with the exception and, for `publishLatest()`, the round. They leave the review or removal running. `MercureLiveUpdates` handles hub failures.
 
-  Since #4862 (part 2 of #4857) the clause above about at most 12 cards and one link no longer holds: a pushed column (Waiting on you, In review or Done) is `Board::pageOf(column)`, the first 12 across all projects plus each project's own first 12, so a quiet project keeps its cards. A scope gets a "Show <n> more" link only when it has another page. Counts and Working now still use the full diff-free board.
+  In `Board::pageOf(column)`, `Board::PAGE_LIMIT` applies to each first page. Waiting on you, In review and Done can each show more than 12 cards so a quiet project keeps its cards. A scope gets a "Show <n> more" link only when it has another page. Counts and Working now still use the full diff-free board.
 
   Since #4836 (part 1 of #4833), `LiveBoardHeadline` reads the board page's card read instead of `board()`, with the same columns, counts and Working now (see Board model in [Dashboard](dashboard.md)).
 

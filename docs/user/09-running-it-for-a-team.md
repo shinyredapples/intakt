@@ -106,7 +106,7 @@ You can first [give Intakt a share of the tasks](11-giving-intakt-a-labelled-sha
 
 To deploy, run `intakt:drain --wait -- <command>`. It drains, waits until no build runs, runs your command, then lifts its drain. Until it ends, it refuses `intakt:drain`, `intakt:undrain` and a second deploy; once idle, it also holds new reviews.
 
-The command's process group and every process that keeps the deploy's mark (a variable in its environment) end before the drain ends. A process the command detaches with a cleared environment is not tracked. A killed deploy leaves its drain until you run `intakt:undrain` ([details](../reference/user-manual.md#draining-and-undraining)).
+If a deploy stops while waiting, the next deploy takes over its drain. If its command might still be running, deployment stays blocked. Before [lifting the drain](../reference/user-manual.md#draining-and-undraining) with `intakt:undrain`, check all processes, including detached ones outside the command's group that lost the deploy mark.
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 

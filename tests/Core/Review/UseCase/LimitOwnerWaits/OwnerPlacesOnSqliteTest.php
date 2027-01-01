@@ -30,7 +30,10 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\CiOfAskedHeads;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Domain\CiLine;
+use Intakt\Core\Watcher\Domain\HeadAdmission;
+use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\SeenChange;
+use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -45,6 +48,8 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Uid\Uuid;
@@ -62,6 +67,8 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(CiOfAskedHeads::class)]
 #[CoversClass(CiLine::class)]
 #[CoversClass(TaskPriority::class)]
+#[UsesClass(HeadCiObservations::class)]
+#[UsesClass(HeadDecision::class)]
 final class OwnerPlacesOnSqliteTest extends KernelTestCase
 {
     private RoundFixture $fixture;
@@ -157,6 +164,26 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
         $this->ready(4);
 
         self::assertSame($counts, !$this->places()->take($this->head(4)));
+    }
+
+    public function testARerunThatGoesStraightFromRedToGreenCountsTheUnansweredRequestAgain(): void
+    {
+        $this->waitingForTheOwner(1);
+        $waiting = $this->fixture->headsBeforeTheOwner();
+        $change = $this->open(1);
+        $observations = new HeadCiObservations($this->entities(), new MockClock());
+        $ledger = new WatcherLedger($this->fixture->ledger());
+
+        $counts = [];
+
+        foreach ([HeadAdmission::Red, HeadAdmission::Green, HeadAdmission::Red] as $admission) {
+            $decision = new HeadDecision($change, $admission);
+            $observations->observe('alpha', $decision);
+            $ledger->headDecided('alpha', $decision);
+            $counts[] = $waiting->countWaiting();
+        }
+
+        self::assertSame([0, 1, 0], $counts);
     }
 
     public function testAFreedPlaceGoesByPriorityThenAgeWhoeverLooksFirst(): void

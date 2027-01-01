@@ -106,6 +106,8 @@ A `deferred`, `outvoted`, `queued`, `questioned` or `answered` head is looked at
 
 `HeadsBeforeTheOwner` counts from Intakt's own records, without a forge read: a listed head with an unanswered request, no red or running CI, an approving review and no review running. A request a verdict raised counts from the moment its head meets all of that.
 
+A rerun can go straight from red to green without a pending line or another round. When the newest CI line after the request is red, the head counts again once the watcher reads that same commit green on the listed pull request. A pending line holds the head back while the watcher still owes the CI read.
+
 A question about a decision never counts. Neither does a head the owner answered, one no longer listed, or one whose builder parked a question. A request on a head without any stored round counts, because nobody can classify it.
 
 A ready head past the cap joins the queue. The order is the task's priority (`OwnerQueueTasks::priorityOf()`, `normal` without a task), then age. The age is the head's first line in the queue and survives a moment of unready CI; a new head starts anew. A queued head is asked at its own next look, so a freed place waits up to five minutes for the head whose turn it is.
