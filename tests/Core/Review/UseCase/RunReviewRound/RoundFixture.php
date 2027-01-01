@@ -111,8 +111,8 @@ use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
 use Intakt\Core\Review\UseCase\RunReviewRound\CertainRejection;
-use Intakt\Core\Review\UseCase\RunReviewRound\EndedRoundCheckouts;
 use Intakt\Core\Review\UseCase\RunReviewRound\EndedReviews;
+use Intakt\Core\Review\UseCase\RunReviewRound\EndedRoundCheckouts;
 use Intakt\Core\Review\UseCase\RunReviewRound\HeadCheckOfRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\KeptReviews;
@@ -844,14 +844,14 @@ final readonly class RoundFixture
         return new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities);
     }
 
-    private function keptReviews(EntityManagerInterface $entities, Ledger $ledger): KeptReviews
-    {
-        return new KeptReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
-    }
-
     private function checkoutsOn(EntityManagerInterface $entities): EndedRoundCheckouts
     {
         return new EndedRoundCheckouts(new ReviewerPanels($entities), $this->discards, $this->log);
+    }
+
+    private function keptReviews(EntityManagerInterface $entities, Ledger $ledger): KeptReviews
+    {
+        return new KeptReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
     }
 
     // The real board on the fixture's own database, so a head a test hands to landing is seen where the review reads it.

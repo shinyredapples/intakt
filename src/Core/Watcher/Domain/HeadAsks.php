@@ -18,7 +18,6 @@ final readonly class HeadAsks
         $this->answers = new DecisionAnswers($lines);
     }
 
-    // Null when no ask covers this head.
     public function askOn(string $head): ?ProtectedAsk
     {
         return $this->isAskedAbout($head)
