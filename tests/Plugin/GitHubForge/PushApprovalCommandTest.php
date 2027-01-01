@@ -885,17 +885,34 @@ final class PushApprovalCommandTest extends TestCase
     public function testAnAnsweredCommitTheRepositoryLostNamesNoFile(): void
     {
         $answered = $this->answeredHead('approve');
-        $this->repository->resetTo('main');
-        // Another first commit, because the same commits made again within one second get the same names, and the answered one would still be needed.
-        $this->repository->commitFile('notes.txt', "rewritten\n");
-        $this->riskyHead();
-        $this->repository->commitFile('gates/rule', "one\n");
+        $this->rewriteWithTheSameFloors();
         $this->repository->removeObject($answered);
 
         $this->execute();
 
         self::assertCount(2, $this->issue->posted());
         self::assertSame([], self::namedUnchangedIn($this->issue->posted()[1]));
+    }
+
+    public function testLosingTheAnsweredCommitAfterPostingRequiresApprovalOfTheNewRequest(): void
+    {
+        $answered = $this->answeredHead('approve');
+        $revised = $this->rewriteWithTheSameFloors();
+        $this->execute();
+        self::assertSame(['.github/workflows/deploy.yml', 'gates/rule'], self::namedUnchangedIn($this->issue->posted()[1]));
+        $this->issue->byPerson('approve '.$revised);
+        $this->repository->removeObject($answered);
+
+        $tester = $this->execute();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertCount(3, $this->issue->posted());
+        self::assertSame([], self::namedUnchangedIn($this->issue->posted()[2]));
+        self::assertSame(Command::FAILURE, $this->execute()->getStatusCode());
+        self::assertCount(3, $this->issue->posted());
+
+        $this->issue->byPerson('approve '.$revised);
+        self::assertStringEndsWith(sprintf("push: approved by the owner for %s\n", $revised), $this->execute()->getDisplay());
     }
 
     /**
@@ -976,6 +993,16 @@ final class PushApprovalCommandTest extends TestCase
     private function fixture(string $name): string
     {
         return (string) file_get_contents(__DIR__.'/Fixtures/workflows/'.$name);
+    }
+
+    private function rewriteWithTheSameFloors(): string
+    {
+        $this->repository->resetTo('main');
+        // Another first commit, because the same commits made again within one second get the same names, and the answered one would still be needed.
+        $this->repository->commitFile('notes.txt', "rewritten\n");
+        $this->riskyHead();
+
+        return $this->repository->commitFile('gates/rule', "one\n");
     }
 
     private function riskyHead(): string
