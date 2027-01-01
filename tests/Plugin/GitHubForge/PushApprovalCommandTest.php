@@ -5,8 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Closure;
+use Intakt\Core\Git\Contract\FloorHit;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Git\Contract\RevisedCommit;
+use Intakt\Core\Git\Domain\ApprovalFloors;
+use Intakt\Core\Git\Domain\ChangedPath;
+use Intakt\Core\Git\Domain\ChangeNotRead;
+use Intakt\Core\Git\Domain\ProtectedPaths;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\UnchangedFloorPathsOfRepository;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -33,6 +43,7 @@ use Intakt\Plugin\GitHubForge\Domain\PushRequest;
 use Intakt\Plugin\GitHubForge\Domain\SecretReferences;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use Intakt\Plugin\GitHubForge\Domain\TokenPermissions;
+use Intakt\Plugin\GitHubForge\Domain\UnchangedFloors;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowBlockValue;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowEntry;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowFile;
@@ -53,12 +64,14 @@ use Intakt\Plugin\GitHubForge\Infrastructure\MirrorChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorCommits;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\HeldRevision;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\OwnerPushAnswer;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushApprovalCommand;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushApprovalInput;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushDecision;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushGate;
 use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\PushOutcome;
+use Intakt\Plugin\GitHubForge\UseCase\ApprovePush\RequestOnIssue;
 use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -80,6 +93,19 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(PushOutcome::class)]
 #[CoversClass(PushApprovalInput::class)]
 #[CoversClass(OwnerPushAnswer::class)]
+#[CoversClass(RequestOnIssue::class)]
+#[UsesClass(HeldRevision::class)]
+#[UsesClass(UnchangedFloors::class)]
+#[UsesClass(UnchangedFloorPathsOfRepository::class)]
+#[UsesClass(ChangedPaths::class)]
+#[UsesClass(ChangedPath::class)]
+#[UsesClass(ChangeNotRead::class)]
+#[UsesClass(ApprovalFloors::class)]
+#[UsesClass(ProtectedPaths::class)]
+#[UsesClass(FloorHit::class)]
+#[UsesClass(Paths::class)]
+#[UsesClass(RevisedCommit::class)]
+#[UsesClass(RepositoryAttributesRefused::class)]
 #[UsesClass(OwnerSendBack::class)]
 #[UsesClass(GitHubCommentEdits::class)]
 #[UsesClass(HeldPush::class)]
@@ -132,6 +158,9 @@ final class PushApprovalCommandTest extends TestCase
     private ScriptedIssue $issue;
     private LockFactory $locks;
     private KindRefusingLedger $ledger;
+
+    /** @var array<string, list<string>> */
+    private array $floors = [];
 
     public function testACiChangeInsideTheEnvelopePushesWithoutAskingTheOwner(): void
     {
@@ -720,8 +749,215 @@ final class PushApprovalCommandTest extends TestCase
         self::assertSame([], $this->waits()->standing());
     }
 
+    public function testARevisedHeldRequestNamesTheFloorFileThatStayedAndNotTheOneThatChanged(): void
+    {
+        $answered = $this->answeredHead('approve');
+        $revised = $this->repository->commitFile('gates/rule', "two\n");
+
+        $tester = $this->execute();
+
+        $request = $this->issue->posted()[1];
+        self::assertStringEndsWith(sprintf("push: held, the owner was asked on issue #7 to approve %s\n", $revised), $tester->getDisplay());
+        self::assertSame(['.github/workflows/deploy.yml'], self::namedUnchangedIn($request));
+        self::assertStringContainsString(sprintf('as in `%s`, the commit of your last answer before this request', $answered), $request);
+        self::assertStringContainsString('    approve '.$revised, $request);
+        self::assertStringContainsString("\n+".str_replace("\n", "\n+", rtrim($this->fixture('risky.yml')))."\n", $request);
+        self::assertStringContainsString("diff --git a/gates/rule b/gates/rule\n", $request);
+        self::assertStringContainsString("\n+two\n", $request);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(TemporaryRepository): string}>
+     */
+    public static function reworksOfTheRule(): iterable
+    {
+        yield 'the executable bit' => [static fn (TemporaryRepository $repository): string => $repository->makeExecutable('gates/rule')];
+        yield 'deleted' => [static fn (TemporaryRepository $repository): string => $repository->removeFile('gates/rule')];
+        yield 'renamed' => [static function (TemporaryRepository $repository): string {
+            rename($repository->path.'/gates/rule', $repository->path.'/gates/other');
+
+            return $repository->commitFile('notes.txt', "renamed\n");
+        }];
+    }
+
+    /**
+     * @param Closure(TemporaryRepository): string $rework
+     */
+    #[DataProvider('reworksOfTheRule')]
+    public function testAFloorFileThatChangedSinceTheAnswerIsNotNamed(Closure $rework): void
+    {
+        $this->answeredHead('approve');
+        $rework($this->repository);
+
+        $this->execute();
+
+        self::assertSame(['.github/workflows/deploy.yml'], self::namedUnchangedIn($this->issue->posted()[1]));
+    }
+
+    /**
+     * @return iterable<string, array{list<array{string, int}>, list<string>}>
+     */
+    public static function answersToEarlierCommits(): iterable
+    {
+        yield 'the second sent back after the first was approved' => [[['approve', 0], ['changes', 1]], ['.github/workflows/deploy.yml', 'gates/rule']];
+        yield 'the first approved after the second was sent back' => [[['changes', 1], ['approve', 0]], ['.github/workflows/deploy.yml']];
+    }
+
+    /**
+     * @param list<array{string, int}> $answers
+     * @param list<string>             $named
+     */
+    #[DataProvider('answersToEarlierCommits')]
+    public function testTheOwnersNewestAnswerToAnEarlierCommitIsTheOneTheListIsReadFrom(array $answers, array $named): void
+    {
+        $this->riskyHead();
+        $commits = [$this->repository->commitFile('gates/rule', "one\n")];
+        $this->execute();
+        $commits[] = $this->repository->commitFile('gates/rule', "two\n");
+        $this->execute();
+        foreach ($answers as [$command, $commit]) {
+            $this->issue->byPerson($command.' '.$commits[$commit]);
+        }
+        $this->repository->commitFile('notes.txt', "reworked\n");
+
+        $this->execute();
+
+        self::assertSame($named, self::namedUnchangedIn($this->issue->posted()[2]));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ScriptedIssue, string): void, list<string>}>
+     */
+    public static function wordsOnAnEarlierCommit(): iterable
+    {
+        yield 'another account\'s' => [static fn (ScriptedIssue $issue, string $head) => $issue->byPerson('approve '.$head, 'maintainer'), []];
+        yield 'an App\'s with the owner\'s token' => [static fn (ScriptedIssue $issue, string $head) => $issue->byOwnerThroughAnApp('changes '.$head, 999), []];
+        yield 'an edited one' => [static fn (ScriptedIssue $issue, string $head) => $issue->editedByOwner('changes '.$head), []];
+        yield 'one edited in the second of its posting' => [static function (ScriptedIssue $issue, string $head): void {
+            $issue->byPerson('approve '.$head);
+            $issue->editedUnseen = ['IC_1'];
+        }, []];
+        yield 'one about a commit nobody was asked about' => [static fn (ScriptedIssue $issue) => $issue->byPerson('changes '.str_repeat('a', 40)), []];
+        yield 'the owner\'s send-back' => [static fn (ScriptedIssue $issue, string $head) => $issue->byPerson('changes '.$head.' narrow the runner'), ['.github/workflows/deploy.yml']];
+    }
+
+    /**
+     * @param Closure(ScriptedIssue, string): void $say
+     * @param list<string>                         $named
+     */
+    #[DataProvider('wordsOnAnEarlierCommit')]
+    public function testOnlyAnAnswerOfTheOwnerThatCountsNamesFiles(Closure $say, array $named): void
+    {
+        $head = $this->riskyHead();
+        $this->execute();
+        $say($this->issue, $head);
+        $this->repository->commitFile('notes.txt', "reworked\n");
+
+        $this->execute();
+
+        self::assertSame($named, self::namedUnchangedIn($this->issue->posted()[1]));
+    }
+
+    public function testAnApproveGivenBeforeItsRequestNamesNoFile(): void
+    {
+        $head = $this->riskyHead();
+        $this->issue->byPerson('approve '.$head);
+        $this->execute();
+        $this->repository->commitFile('notes.txt', "reworked\n");
+
+        $this->execute();
+
+        self::assertSame([], self::namedUnchangedIn($this->issue->posted()[1]));
+    }
+
+    public function testWithoutAFloorFileInTheChangeNoFileIsNamed(): void
+    {
+        $this->floors = [];
+        $this->answeredHead('approve');
+        $this->repository->commitFile('gates/rule', "two\n");
+
+        $this->execute();
+
+        self::assertSame([], self::namedUnchangedIn($this->issue->posted()[1]));
+    }
+
+    // Rewritten from main, because a commit the branch still holds cannot be lost while the branch can be read.
+    public function testAnAnsweredCommitTheRepositoryLostNamesNoFile(): void
+    {
+        $answered = $this->answeredHead('approve');
+        $this->repository->resetTo('main');
+        $this->riskyHead();
+        $this->repository->commitFile('gates/rule', "one\n");
+        $this->repository->commitFile('notes.txt', "rewritten\n");
+        $this->repository->removeObject($answered);
+
+        $this->execute();
+
+        self::assertCount(2, $this->issue->posted());
+        self::assertSame([], self::namedUnchangedIn($this->issue->posted()[1]));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ScriptedIssue, string): void}>
+     */
+    public static function wordsAfterTheRequest(): iterable
+    {
+        yield 'a send-back of the earlier commit' => [static fn (ScriptedIssue $issue, string $answered) => $issue->byPerson('changes '.$answered)];
+        yield 'another approve of the earlier commit' => [static fn (ScriptedIssue $issue, string $answered) => $issue->byPerson('approve '.$answered)];
+        yield 'the earlier answer deleted' => [static function (ScriptedIssue $issue, string $answered): void {
+            $issue->comments = array_values(array_filter($issue->comments, static fn (array $comment): bool => 'approve '.$answered !== $comment['body']));
+        }];
+    }
+
+    /**
+     * @param Closure(ScriptedIssue, string): void $say
+     */
+    #[DataProvider('wordsAfterTheRequest')]
+    public function testARequestKeepsItsTextSoItsOwnApprovalIsFound(Closure $say): void
+    {
+        $answered = $this->answeredHead('approve');
+        $revised = $this->repository->commitFile('gates/rule', "two\n");
+        $this->execute();
+        $say($this->issue, $answered);
+        $this->issue->byPerson('approve '.$revised);
+
+        $tester = $this->execute();
+
+        self::assertStringEndsWith(sprintf("push: approved by the owner for %s\n", $revised), $tester->getDisplay());
+        self::assertCount(2, $this->issue->posted());
+    }
+
+    public function testARequestWithoutAListKeepsItsTextWhenTheEarlierCommitIsAnsweredAfterIt(): void
+    {
+        $earlier = $this->riskyHead();
+        $this->execute();
+        $revised = $this->repository->commitFile('notes.txt', "reworked\n");
+        $this->execute();
+        $this->issue->byPerson('approve '.$earlier);
+        $this->issue->byPerson('approve '.$revised);
+
+        $tester = $this->execute();
+
+        self::assertStringEndsWith(sprintf("push: approved by the owner for %s\n", $revised), $tester->getDisplay());
+        self::assertCount(2, $this->issue->posted());
+    }
+
+    public function testAnApproveOfARevisedCommitIsNeededThoughTheFloorFilesStayed(): void
+    {
+        $this->answeredHead('approve');
+        $revised = $this->repository->commitFile('notes.txt', "reworked\n");
+        $this->execute();
+
+        $tester = $this->execute();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(['.github/workflows/deploy.yml', 'gates/rule'], self::namedUnchangedIn($this->issue->posted()[1]));
+        self::assertStringEndsWith(sprintf("push: held, still waiting for the owner's approve %s on issue #7\n", $revised), $tester->getDisplay());
+    }
+
     protected function setUp(): void
     {
+        $this->floors = ['approval_system' => ['gates'], 'permissions' => ['.github']];
         $this->ledger = self::emptyLedger();
         $this->repository = new TemporaryRepository();
         $this->repository->commitFile('.github/workflows/checks.yml', $this->fixture('contained.yml'));
@@ -744,6 +980,26 @@ final class PushApprovalCommandTest extends TestCase
     private function riskyHead(): string
     {
         return $this->repository->commitFile('.github/workflows/deploy.yml', $this->fixture('risky.yml'));
+    }
+
+    // A held head with a file on each floor that the owner was asked about and answered.
+    private function answeredHead(string $command): string
+    {
+        $this->riskyHead();
+        $head = $this->repository->commitFile('gates/rule', "one\n");
+        $this->execute();
+        $this->issue->byPerson($command.' '.$head);
+        $this->execute();
+
+        return $head;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function namedUnchangedIn(string $request): array
+    {
+        return 1 === preg_match('/\nFloor files that are the same[^\n]*\n\n```text\n(.*?)\n```\n/s', $request, $list) ? explode("\n", $list[1]) : [];
     }
 
     private static function emptyLedger(): KindRefusingLedger
@@ -773,14 +1029,15 @@ final class PushApprovalCommandTest extends TestCase
     {
         $reader = new WorkflowReader(new WorkflowInlineValue(), new WorkflowBlockValue());
         $scan = new CiScan(new WorkflowFileScan($reader, new TokenPermissions(), new SecretReferences()), new CiDefinition($reader));
+        $answer = new OwnerPushAnswer(new PushApproval(), new OwnerSendBack(), $this->issue->edits(), 'owner');
+        $unchanged = new UnchangedFloorPathsOfRepository(new ChangedPaths(new HardenedGit()), [ScriptedIssue::PROJECT => $this->floors]);
         $gate = new PushGate(
             new MirrorChange(new HardenedGit(), new BinaryFiles()),
             new MirrorWorkflows(new MirrorCommits(new HardenedGit())),
             $scan,
             $this->issue->comments(),
-            new OwnerPushAnswer(new PushApproval(), new OwnerSendBack(), $this->issue->edits(), 'owner'),
-            new PushRequest(),
-            new SecretScan(dirname(__DIR__, 3), 'gitleaks'),
+            $answer,
+            new RequestOnIssue(new PushRequest(), $answer, $unchanged, new SecretScan(dirname(__DIR__, 3), 'gitleaks')),
             $this->waits(),
             $this->locks,
         );

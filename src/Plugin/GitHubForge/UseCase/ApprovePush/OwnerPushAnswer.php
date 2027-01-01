@@ -48,6 +48,29 @@ final readonly class OwnerPushAnswer
         };
     }
 
+    // The commit of the owner's newest answer to any of the commits asked about, each by the rules of in().
+    /**
+     * @param list<IssueComment> $comments
+     * @param array<string, int> $asked    the place of each commit's request
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function newestAnswered(array $comments, array $asked): ?string
+    {
+        $answered = [];
+        foreach ($comments as $place => $comment) {
+            $commit = array_find_key($asked, fn (int $request, string $commit): bool => $this->sendsBack($comment, $commit) || ($place > $request && $this->approves($comment, $commit)));
+            if (null !== $commit) {
+                $answered[$place] = $commit;
+            }
+        }
+
+        $newest = array_key_last($this->edits->neverEditedOf(array_intersect_key($comments, $answered)));
+
+        return null === $newest ? null : $answered[$newest];
+    }
+
     private function approves(IssueComment $comment, string $commit): bool
     {
         return $this->approval->isGivenIn([$comment], $this->owner, $commit);

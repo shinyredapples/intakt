@@ -18,13 +18,10 @@ use Intakt\Plugin\GitHubForge\Domain\CiScan;
 use Intakt\Plugin\GitHubForge\Domain\CiScanResult;
 use Intakt\Plugin\GitHubForge\Domain\CommitNotRead;
 use Intakt\Plugin\GitHubForge\Domain\HeldChange;
-use Intakt\Plugin\GitHubForge\Domain\IssueComment;
-use Intakt\Plugin\GitHubForge\Domain\PushRequest;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\MirrorWorkflows;
-use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Symfony\Component\DependencyInjection\Attribute\Lazy;
 use Symfony\Component\Lock\LockFactory;
 
@@ -39,8 +36,7 @@ final readonly class PushGate
         #[Lazy]
         private GitHubIssueComments $comments,
         private OwnerPushAnswer $answer,
-        private PushRequest $request,
-        private SecretScan $secrets,
+        private RequestOnIssue $requests,
         private HeldPushWaits $waits,
         private LockFactory $locks,
     ) {
@@ -92,7 +88,7 @@ final readonly class PushGate
         $change = $this->changes->of($repository, $head);
         $scan = $this->scan->of($this->workflows->of($repository, $change->commit));
 
-        return new PushOutcome($this->decisionOn($change, $scan, $issue), $change->commit, $scan);
+        return new PushOutcome($this->decisionOn(new HeldRevision($issue, $repository, $change, $scan)), $change->commit, $scan);
     }
 
     /**
@@ -102,18 +98,18 @@ final readonly class PushGate
      * @throws ForgeRateLimited
      * @throws HeldPushNotRecorded
      */
-    private function decisionOn(HeldChange $change, CiScanResult $scan, TaskIssue $issue): PushDecision
+    private function decisionOn(HeldRevision $held): PushDecision
     {
         try {
-            $decision = $scan->holdsThePush() ? $this->askTheOwner($change, $scan, $issue) : PushDecision::Free;
+            $decision = $held->scan->holdsThePush() ? $this->askTheOwner($held) : PushDecision::Free;
         } catch (ChangeNotShown $goesBack) {
-            $this->endTheWaitOf($issue);
+            $this->endTheWaitOf($held->issue);
 
             throw $goesBack;
         }
 
         if (!$decision->leavesItWaiting()) {
-            $this->endTheWaitOf($issue);
+            $this->endTheWaitOf($held->issue);
         }
 
         return $decision;
@@ -126,19 +122,20 @@ final readonly class PushGate
      * @throws ForgeRateLimited
      * @throws HeldPushNotRecorded
      */
-    private function askTheOwner(HeldChange $change, CiScanResult $scan, TaskIssue $issue): PushDecision
+    private function askTheOwner(HeldRevision $revision): PushDecision
     {
-        // Built before any approval is read, so a change the issue cannot show in full stays held even when an approve for it stands.
-        $request = $this->shownRequest($change, $scan);
+        $issue = $revision->issue;
+        $commit = $revision->change->commit;
         $comments = $this->comments->of($issue);
-        $asked = $this->requestIndex($comments, $request);
-        $answer = $this->answer->in($comments, $asked, $change->commit);
+        // Built before any approval is read, so a change the issue cannot show in full stays held even when an approve for it stands.
+        [$request, $asked] = $this->requests->of($revision, $comments);
+        $answer = $this->answer->in($comments, $asked, $commit);
         if ($answer instanceof OwnerDecisionKind) {
             return OwnerDecisionKind::Approval === $answer ? PushDecision::Approved : PushDecision::SentBack;
         }
 
         // Before the post, because a request whose record failed would wait for the owner without being counted.
-        $held = new HeldPush($issue->project, $issue->number, $change->commit);
+        $held = new HeldPush($issue->project, $issue->number, $commit);
         $this->waits->begin($held);
         if (null === $asked) {
             $this->post($held, $issue, $request);
@@ -147,27 +144,6 @@ final readonly class PushGate
         }
 
         return PushDecision::StillAsked;
-    }
-
-    /**
-     * @throws ChangeNotShown
-     * @throws ForgeWriteFailed
-     */
-    private function shownRequest(HeldChange $change, CiScanResult $scan): string
-    {
-        $body = $this->request->for($change, $scan);
-
-        // The diff is the builder's text, and an issue comment is public, so a credential in it is never posted.
-        return $this->secrets->findsSecretIn($body) ? throw ChangeNotShown::because('the diff holds text the secret scan finds, so it is not posted') : $body;
-    }
-
-    /**
-     * @param list<IssueComment> $comments
-     */
-    // Only the request exactly as built now, never edited, counts, because the owner approves the diff the issue shows, and an admin can replace or edit a comment of the App.
-    private function requestIndex(array $comments, string $request): ?int
-    {
-        return array_find_key($comments, static fn (IssueComment $comment): bool => $comment->byThisApp && null === $comment->editedAt && $request === $comment->body);
     }
 
     /**
@@ -193,7 +169,7 @@ final readonly class PushGate
     private function endUnlessPosted(HeldPush $held, TaskIssue $issue, string $request): void
     {
         try {
-            $posted = null !== $this->requestIndex($this->comments->of($issue), $request);
+            $posted = null !== $this->requests->placeOf($request, $this->comments->of($issue));
         } catch (ForgeReadFailed|ForgeRateLimited) {
             return;
         }
