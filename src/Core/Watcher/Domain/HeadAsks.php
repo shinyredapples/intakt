@@ -36,7 +36,10 @@ final readonly class HeadAsks
     // The head's own answer first, but an approval only while no newer send-back or void ended it on a decision the head shows, because the branch can move back to a head approved before it. Then what a clean merge of main keeps, because the owner approved the merged head as a whole and a question about one of its decisions alone would leave this one waiting.
     public function stateAt(string $head): ?ProtectedAskState
     {
-        return $this->answerWith($head, $this->keptOn($head))?->state;
+        $answer = $this->answerWith($head, $this->keptOn($head));
+        $own = $this->lines->answersOn($head);
+
+        return true === $answer?->isApproval() && ProtectedAskState::Approved === $own->askState() && $this->answers->endApprovalOfTheListed($head, $own->standing()) ? ProtectedAskState::Open : $answer?->state;
     }
 
     // What a clean merge of main keeps of the head it was made on: the owner's approval, or the request that still waits for an answer. Null for any other head, after a send-back, because that answer settles the request and carries to no later head, and once a newer answer ended the approval, because this head then needs a request of its own.

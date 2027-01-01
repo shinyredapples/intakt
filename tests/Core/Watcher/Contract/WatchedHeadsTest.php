@@ -575,6 +575,37 @@ final class WatchedHeadsTest extends TestCase
         yield 'sent back, and the head itself approved after it' => [[self::sentBack('b', '11:00:00'), $whole, self::approved('c', '12:00:00')], [ProtectedAskState::Approved, true, false]];
     }
 
+    // On head a itself after the branch was moved back to it, because the owner's word on the merge is about a part of what they had approved there.
+    /**
+     * @param array{LedgerEventKind, array<string, mixed>} $ending
+     */
+    #[DataProvider('endingsOnAMergeThatShowsAPart')]
+    public function testAnApprovedHeadListedAgainWaitsAfterItsApprovalEndedOnAMergeThatShowsAPart(array $ending, bool $isAskedAnew): void
+    {
+        $lines = [
+            self::showsIn('a', self::packages('one', 'acme/tool', 'acme/probe')),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::approved('a', '10:00:00'),
+            self::showsIn('b', self::packages('two', 'acme/tool'), 'a'),
+            $ending,
+        ];
+        $listed = new ListedHead('widget', self::FIX, 'a');
+        $states = static fn (WatchedHeads $heads): array => [$heads->protectedAskStateAt('widget', self::FIX, 'a'), $heads->protectedAskAt('widget', self::FIX, 'a')?->state, $heads->isDependencyChangeApproved($listed), $heads->isSentBackSinceTheQuestion($listed)];
+
+        self::assertSame([ProtectedAskState::Open, ProtectedAskState::Open, false, $isAskedAnew], $states($this->after($lines)));
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Approved, true, false], $states($this->after([...$lines, self::approved('a', '12:00:00')])));
+    }
+
+    /**
+     * @return iterable<string, array{array{LedgerEventKind, array<string, mixed>}, bool}>
+     */
+    public static function endingsOnAMergeThatShowsAPart(): iterable
+    {
+        // The send-back settled the question, so the owner gets a new request; after a withdrawal they can still answer the old one.
+        yield 'sent back' => [self::sentBack('b', '11:00:00'), true];
+        yield 'withdrawn' => [self::voided('b', '11:00:00'), false];
+    }
+
     // Head c is a push of its own and no merge, so it takes the approval over by the name of the change alone.
     public function testAPushThatShowsTheWholeChangeAgainTakesNoApprovalOverASendBackOfAPart(): void
     {
@@ -658,6 +689,9 @@ final class WatchedHeadsTest extends TestCase
         ]);
 
         self::assertSame(['a', 'b'], array_column($heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'c')) ?? [], 'head'));
+        // Without a question too, because a request at the end leaves none and an answer on a merge ends that approval as well.
+        self::assertSame(['b', 'c', 'd'], array_column($heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'a')) ?? [], 'head'));
+        self::assertSame([], $heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'e')));
     }
 
     // Long enough that a reading that looks at each earlier head twice would never end.

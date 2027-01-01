@@ -41,11 +41,13 @@ final readonly class DecisionAnswers
     // Whether the head's own approval no longer counts for a decision it shows, as it would not on a fresh head: a newer send-back is the newest answer on the decision, or a void covers the approval, and no still newer approval elsewhere lifts either. False for an older release's approval, because it names no time to compare.
     public function endApprovalOf(string $head, ?OwnerHeadDecision $approval): bool
     {
-        return $approval instanceof OwnerHeadDecision && array_any($this->decisions->shownAt($head) ?? [], function (string $decision) use ($approval): bool {
-            $newest = $this->newestOn($decision);
+        return $this->areEnding($approval, array_map($this->decisions->headsThatEndApprovals(...), $this->namedDecisionsOf($head)));
+    }
 
-            return OwnerDecisionKind::Approval !== $newest?->kind && (true === $newest?->overrides($approval) || $approval->isVoidedBy($this->voidedUntil($decision)));
-        });
+    // The same for the head the pull request shows, also by an answer on a clean merge that shows only a part of a decision, because the branch can move back to this head and would bring back what the owner rejected there. Not asked while a later merge looks at what this head had, because that merge can show another part and compares for itself.
+    public function endApprovalOfTheListed(string $head, ?OwnerHeadDecision $approval): bool
+    {
+        return $this->areEnding($approval, array_map($this->decisions->headsThatEndACarriedApproval(...), $this->namedDecisionsOf($head)));
     }
 
     // Whether the owner's newer word ends the approval a clean merge of main brought to this head: a void that covers it, or a newer send-back that still stands, on any head that shows a part of the same change. An approval without its time is ended by either, because nothing shows that it is the newer one.
@@ -72,6 +74,29 @@ final readonly class DecisionAnswers
     public function isSentBackSinceTheQuestion(string $head): bool
     {
         return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestCarriedOn($decision)?->kind && $this->decisions->isSentBackAfterItsQuestion($decision));
+    }
+
+    // By the decision, so each one's heads stay beside it.
+    /**
+     * @return array<string, string>
+     */
+    private function namedDecisionsOf(string $head): array
+    {
+        $shown = $this->decisions->shownAt($head) ?? [];
+
+        return array_combine($shown, $shown);
+    }
+
+    /**
+     * @param array<string, list<string>> $endingByDecision
+     */
+    private function areEnding(?OwnerHeadDecision $approval, array $endingByDecision): bool
+    {
+        return $approval instanceof OwnerHeadDecision && array_any($endingByDecision, function (array $ending, string $decision) use ($approval): bool {
+            $newest = $this->newestAmong($decision, $ending);
+
+            return OwnerDecisionKind::Approval !== $newest?->kind && (true === $newest?->overrides($approval) || $approval->isVoidedBy($this->voidedUntil($ending)));
+        });
     }
 
     private function isApproved(string $decision): bool
@@ -108,16 +133,19 @@ final readonly class DecisionAnswers
     private function newestAmong(string $decision, array $ending): ?OwnerHeadDecision
     {
         $approvable = $this->decisions->headsWhoseApprovalCarries($decision);
-        $until = $this->latestVoidIn(array_map($this->decisions->answersOn(...), $ending));
+        $until = $this->voidedUntil($ending);
         $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable, $until), $ending));
 
         return array_reduce($answers, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $answer): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $answer->overrides($newest) ? $answer : $newest);
     }
 
-    // The latest void on any head that shares the decision, because the dismissed review may have been the send-back that replaced an approval given on another of them. A void is no answer itself, because a send-back is asked about again and a withdrawn approval is not.
-    private function voidedUntil(string $decision): ?DateTimeImmutable
+    // The latest void on any of the heads that share the decision, because the dismissed review may have been the send-back that replaced an approval given on another of them. A void is no answer itself, because a send-back is asked about again and a withdrawn approval is not.
+    /**
+     * @param list<string> $ending
+     */
+    private function voidedUntil(array $ending): ?DateTimeImmutable
     {
-        return $this->latestVoidIn(array_map($this->decisions->answersOn(...), $this->decisions->headsThatEndApprovals($decision)));
+        return $this->latestVoidIn(array_map($this->decisions->answersOn(...), $ending));
     }
 
     /**

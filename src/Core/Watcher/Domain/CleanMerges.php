@@ -67,13 +67,13 @@ final readonly class CleanMerges
         return array_all($shown, fn (ShownContent $content): bool => array_any($this->shown[$merged] ?? [], $content->isWithin(...))) ? $merged : null;
     }
 
-    // Every head that merges main into the same first head, or is that head, and shows a part of what this one shows, because the owner's word on one of them is about the same change whatever digest or name each merge gave it. None for a head that is no such merge.
+    // Every head that merges main into the same first head, or is that head, and shows a part of what this one shows, because the owner's word on one of them is about the same change whatever digest or name each merge gave it. Also for a head main was merged into, because an answer on that merge ends its approval too. None for a head without such a merge.
     /**
      * @return list<string>
      */
     public function headsOfTheSameChangeAs(string $head): array
     {
-        return isset($this->mergedHeads[$head]) ? $this->headsSharing($head, $this->shown[$head] ?? []) : [];
+        return isset($this->mergedHeads[$head]) || in_array($head, $this->mergedHeads, true) ? $this->headsSharing($head, $this->shown[$head] ?? []) : [];
     }
 
     // Every head that shows a part of the decision and comes from the same first head as one that shows all of it, because a merge that shows less has the decision under another name.

@@ -144,7 +144,7 @@ final readonly class DecisionLines
         ));
     }
 
-    // Every other head that ever showed a decision of this one the owner was asked about, every clean merge of main that shows a part of it, and every head a clean merge of main brought here, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed. Null while this head itself is unread after any question, because only its reading shows which heads share a decision with it.
+    // Every other head that ever showed a decision of this one the owner was asked about, every clean merge of main that shows a part of it, every head a clean merge of main brought here, and every merge of the same change, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed. Null while this head itself is unread after any question, because only its reading shows which heads share a decision with it.
     /**
      * @return ?list<ListedHead>
      */
@@ -183,7 +183,7 @@ final readonly class DecisionLines
         return array_values(array_unique([$head, ...$this->merges->headsOfTheSameChangeAs($head), ...array_merge(...array_map($this->headsThatEndApprovals(...), $this->shownAt($head) ?? []))]));
     }
 
-    // Also the clean merges of main that show only a part of the decision, because such an approval counts for a head the owner did not approve and must not bring back what they rejected on one of those.
+    // Also the clean merges of main that show only a part of the decision, because an approval of the whole must not bring back what the owner rejected on one of those.
     /**
      * @return list<string>
      */
