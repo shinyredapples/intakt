@@ -17,6 +17,7 @@ use Intakt\Core\Review\Domain\QueuedRequest;
 use Intakt\Core\Review\Domain\StandingOwnerWait;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\WorkSource\Contract\OwnerQueueTasks;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -55,9 +56,11 @@ final readonly class OwnerPlaces
             return true;
         }
 
-        $priority = $this->priorityOf($request) ?? $before->priority ?? TaskPriority::Normal;
-        $others = $this->prioritiesBesides($request, $lines);
-        $this->forgetTheEndedTasks($request, $lines);
+        // Read the standing pushes before the tasks, because a listing taken earlier might call a new push's task closed.
+        $tasks = $this->work->forOwnerQueue();
+        $this->forgetTheEndedTasks($request, $lines, $tasks);
+        $priority = $this->priorityOf($request, $tasks) ?? $before->priority ?? TaskPriority::Normal;
+        $others = $this->prioritiesBesides($request, $lines, $tasks);
         $lock = $this->locks->createLock(self::LOCK);
         if (!$lock->acquire()) {
             throw OwnerPlaceNotDecided::whileAnotherHeadIsDecided();
@@ -114,7 +117,7 @@ final readonly class OwnerPlaces
         $own = new QueuedRequest($push);
 
         try {
-            $this->forgetTheEndedTasks($own, $this->lines());
+            $this->forgetTheEndedTasks($own, $this->lines(), $this->work->forOwnerQueue());
         } catch (OwnerPlaceNotDecided) {
             // Nothing to do, because the count is then too high and never too low, and the next look ends the wait.
         }
@@ -130,23 +133,43 @@ final readonly class OwnerPlaces
         return new OwnerWaitLines($this->ledger->readOfKinds(...OwnerWaitLines::KINDS));
     }
 
+    // The pushes that hold a place and the queued ones, because no run looks at either again once the task ended.
+    /**
+     * @throws OwnerPlaceNotDecided
+     */
+    private function forgetTheEndedTasks(QueuedRequest $request, OwnerWaitLines $lines, OwnerQueueTasks $tasks): void
+    {
+        try {
+            $this->pushes->endThoseOfEndedTasks($tasks);
+        } catch (HeldPushNotRecorded $refused) {
+            throw OwnerPlaceNotDecided::notRecorded($request->commit(), $refused->getMessage());
+        }
+
+        foreach ($lines->queuedBesides($request) as $queued) {
+            // Of the pushes alone, because a head of an ended task is no longer listed.
+            if ($queued->request->about instanceof HeldPush && $this->pushes->isOfAnEndedTask($queued->request->about, $tasks)) {
+                $this->record(LedgerEventKind::OwnerWaitEnded, $queued->request, $queued->priority);
+            }
+        }
+    }
+
     // The task's own priority and never a label of the pull request, because only a task's label is checked for who set it. Null for a pull request no task stands behind and for a task that cannot be read now.
-    private function priorityOf(QueuedRequest $request): ?TaskPriority
+    private function priorityOf(QueuedRequest $request, OwnerQueueTasks $tasks): ?TaskPriority
     {
         $about = $request->about;
         $issue = $about instanceof HeldPush ? $about->issue : $this->issues->issueOf($about->project, new ChangeId($about->change));
 
-        return null === $issue ? null : $this->work->priorityOf($about->project, $issue);
+        return null === $issue ? null : $tasks->priorityOf($about->project, $issue);
     }
 
     // Only of the requests that still come to ask, because the others hold nobody back and each read can reach the forge. A priority that cannot be read is left out, because the one the request was queued with then stands.
     /**
      * @return array<string, TaskPriority>
      */
-    private function prioritiesBesides(QueuedRequest $request, OwnerWaitLines $lines): array
+    private function prioritiesBesides(QueuedRequest $request, OwnerWaitLines $lines, OwnerQueueTasks $tasks): array
     {
         $asking = array_filter($lines->queuedBesides($request), fn (StandingOwnerWait $queued): bool => $this->willStillAsk($queued->request));
-        $priorities = array_map(fn (StandingOwnerWait $queued): ?TaskPriority => $this->priorityOf($queued->request), $asking);
+        $priorities = array_map(fn (StandingOwnerWait $queued): ?TaskPriority => $this->priorityOf($queued->request, $tasks), $asking);
 
         return array_filter($priorities, static fn (?TaskPriority $priority): bool => $priority instanceof TaskPriority);
     }
@@ -154,26 +177,6 @@ final readonly class OwnerPlaces
     private function willStillAsk(QueuedRequest $request): bool
     {
         return $request->about instanceof HeldPush ? $this->pushes->isWaiting($request->about) : $this->heads->willStillAsk($request->about);
-    }
-
-    // The pushes that hold a place and the queued ones, because no run looks at either again once the task ended.
-    /**
-     * @throws OwnerPlaceNotDecided
-     */
-    private function forgetTheEndedTasks(QueuedRequest $request, OwnerWaitLines $lines): void
-    {
-        try {
-            $this->pushes->endThoseOfEndedTasks();
-        } catch (HeldPushNotRecorded $refused) {
-            throw OwnerPlaceNotDecided::notRecorded($request->commit(), $refused->getMessage());
-        }
-
-        foreach ($lines->queuedBesides($request) as $queued) {
-            // Of the pushes alone, because a head of an ended task is no longer listed.
-            if ($queued->request->about instanceof HeldPush && $this->pushes->isOfAnEndedTask($queued->request->about)) {
-                $this->record(LedgerEventKind::OwnerWaitEnded, $queued->request, $queued->priority);
-            }
-        }
     }
 
     // Read anew under the lock, because another worker can decide during the reads before it: the same request would then wait behind its own place, and an older commit would end the wait of the newer one that replaced it.

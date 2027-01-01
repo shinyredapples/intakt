@@ -61,6 +61,7 @@ use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\KindsOfReworks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\OwnerQueueListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\SteeringCheck;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
@@ -84,6 +85,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[Group('persistence')]
 #[CoversClass(GitHubWorkSource::class)]
+#[CoversClass(OwnerQueueListing::class)]
 #[UsesClass(SteeringCheck::class)]
 #[CoversClass(PullRequestsOfTasks::class)]
 #[UsesClass(TaskBranchName::class)]
@@ -906,9 +908,30 @@ final class GitHubWorkSourceTest extends KernelTestCase
     public function testThePriorityOfAListedTaskIsItsLabelAndNoneForATaskTheListingDoesNotHold(): void
     {
         $this->reads->lists([Issues::task(7), Issues::task(8, ['intakt', 'priority:urgent'])]);
-        $source = $this->source();
+        $tasks = $this->source()->forOwnerQueue();
 
-        self::assertSame([TaskPriority::Normal, TaskPriority::Urgent, null], [$source->priorityOf('alpha', 7), $source->priorityOf('alpha', 8), $source->priorityOf('alpha', 9)]);
+        self::assertSame([TaskPriority::Normal, TaskPriority::Urgent, null], [$tasks->priorityOf('alpha', 7), $tasks->priorityOf('alpha', 8), $tasks->priorityOf('alpha', 9)]);
+        self::assertSame(1, $this->reads->listings);
+    }
+
+    public function testTheOwnerQueueReadsOneListingPerProjectAndReadsAgainForTheNextDecision(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8)]);
+        $source = $this->source();
+        $first = $source->forOwnerQueue();
+        self::assertSame(0, $this->reads->listings);
+        self::assertSame(TaskPriority::Normal, $first->priorityOf('alpha', 7));
+
+        $this->reads->lists([Issues::task(7, ['intakt', 'priority:urgent'], ['updatedAt' => '2026-11-10T11:00:00Z'])]);
+        self::assertSame(TaskPriority::Urgent, $first->priorityOf('beta', 7));
+        self::assertTrue($first->hasEnded('beta', 8));
+        self::assertFalse($first->hasEnded('alpha', 8));
+        self::assertSame(2, $this->reads->listings);
+
+        $next = $source->forOwnerQueue();
+        self::assertTrue($next->hasEnded('alpha', 8));
+        self::assertSame(TaskPriority::Urgent, $next->priorityOf('alpha', 7));
+        self::assertSame(3, $this->reads->listings);
     }
 
     // The one without the label is open, because taking a label off settles nothing about a task's change.
@@ -919,7 +942,9 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $source->nextWork('alpha', WorkerState::Free);
         $source->failedForGood('alpha', 8, 'the build broke');
 
-        self::assertSame([7 => false, 8 => true, 9 => false, 10 => true], array_map(static fn (int $number): bool => $source->hasEnded('alpha', $number), [7 => 7, 8 => 8, 9 => 9, 10 => 10]));
+        $tasks = $source->forOwnerQueue();
+
+        self::assertSame([7 => false, 8 => true, 9 => false, 10 => true], array_map(static fn (int $number): bool => $tasks->hasEnded('alpha', $number), [7 => 7, 8 => 8, 9 => 9, 10 => 10]));
     }
 
     public function testNoTaskHasEndedWhileTheListingComesBackShort(): void
@@ -927,7 +952,11 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $this->reads->lists([Issues::task(7)]);
         $this->historyFailure = new ForgeReadFailed('GitHub answered 502 to a read of the history.');
 
-        self::assertFalse($this->source()->hasEnded('alpha', 10));
+        $tasks = $this->source()->forOwnerQueue();
+
+        self::assertFalse($tasks->hasEnded('alpha', 10));
+        self::assertNull($tasks->priorityOf('alpha', 7));
+        self::assertSame(1, $this->reads->listings);
     }
 
     public function testAnUrgentReworkThatCannotBeRankedPicksNothing(): void
@@ -1549,7 +1578,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             return in_array($account, $this->writers, true);
         });
         $umbrellas = new RecordedSplitUmbrellas($this->ledger);
-        $listing = new CompleteListing($reads, $histories, $accounts, $this->store, new EligibilityLabels(new ProjectEligibilityLabel('alpha', $this->eligibilityLabel)), new IssueReferences(), $this->logger, $umbrellas);
+        $listing = new CompleteListing($reads, $histories, $accounts, $this->store, new EligibilityLabels(new ProjectEligibilityLabel('alpha', $this->eligibilityLabel), new ProjectEligibilityLabel('beta', $this->eligibilityLabel)), new IssueReferences(), $this->logger, $umbrellas);
         $parts = self::createStub(TaskParts::class);
         $parts->method('isFiledPartOf')->willReturn(true);
 

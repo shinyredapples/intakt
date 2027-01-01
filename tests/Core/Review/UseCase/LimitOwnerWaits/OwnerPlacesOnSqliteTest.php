@@ -663,7 +663,7 @@ final class OwnerPlacesOnSqliteTest extends KernelTestCase
     {
         $ledger ??= $this->fixture->ledger();
 
-        return new OwnerPlaces($ledger, $this->locks, $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, $this->cap);
+        return new OwnerPlaces($ledger, $this->locks, $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($ledger), $this->tasks, $this->tasks, $this->cap);
     }
 
     private static function push(string $commit = 'c', int $issue = 7): HeldPush

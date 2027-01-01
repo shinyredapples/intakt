@@ -108,9 +108,9 @@ A `deferred`, `outvoted`, `queued`, `questioned` or `answered` head is looked at
 
 A question about a decision never counts. Neither does a head the owner answered, one no longer listed, or one whose builder parked a question. A request on a head without any stored round counts, because nobody can classify it.
 
-A ready head past the cap joins the queue. The order is the task's priority (`WorkSource::priorityOf()`, `normal` without a task), then age. The age is the head's first line in the queue and survives a moment of unready CI; a new head starts anew. A queued head is asked at its own next look, so a freed place waits up to five minutes for the head whose turn it is.
+A ready head past the cap joins the queue. The order is the task's priority (`OwnerQueueTasks::priorityOf()`, `normal` without a task), then age. The age is the head's first line in the queue and survives a moment of unready CI; a new head starts anew. A queued head is asked at its own next look, so a freed place waits up to five minutes for the head whose turn it is.
 
-Every look reads the priorities of all queued heads that still come to ask, before the lock. A task raised or lowered while its head is queued therefore counts at once, whichever head looks first. When a priority cannot be read, the one the head was queued with stands.
+Before taking the lock, each look reads one listing per project with tasks to check. It uses that listing for task closures and priorities of requests still waiting to ask. A task raised or lowered while its head is queued therefore counts at once, whichever head looks first. When a priority cannot be read, the one the head was queued with stands.
 
 A head that will never come to ask (closed, replaced, withdrawn, or of a project Intakt no longer watches) holds nobody back.
 
@@ -122,7 +122,7 @@ The request's own ledger line is written without that lock. The count therefore 
 
 A request the forge refused gives the place back. When the answer was lost, Intakt looks for the request on the pull request first, and keeps the place while the forge cannot say.
 
-The ledger tells it all: `owner_wait_queued`, `owner_place_taken`, `owner_place_returned` and `owner_wait_ended` ([Ledger](ledger.md)). Not built yet: held CI changes that wait in the queue themselves.
+The ledger tells it all: `owner_wait_queued`, `owner_place_taken`, `owner_place_returned` and `owner_wait_ended` ([Ledger](ledger.md)). Held pushes use the same queue when they ask through `HeldPushPlaces`.
 
 <a id="builds-at-the-cap"></a>**Builds at the cap** (issue #6323). `BuildsBeforeTheOwner` tells the build lane, through `Review/Contract/OwnerCapOnBuilds`, whether a task's fresh build must wait. It waits while no place is free, counting the queued requests that still come to ask but never the task's own held push, and only when the task's newest record needs the owner: a pull request of the task that showed a decision or was asked about, or a held push that waits or is queued.
 
@@ -134,7 +134,7 @@ A queued head goes first: the place that frees is that head's, and the build sta
 
 A push of a project Intakt no longer watches does not count, and neither does one whose task is parked on a question. Every other outstanding one counts.
 
-`OwnerPlaces::take()` first ends the wait of each push whose task ended (`PushesBeforeTheOwner::endThoseOfEndedTasks()`, a `push_approval_ended` line). It asks `WorkSource::hasEnded()`: the task was closed or failed for good. This can read the forge, so it runs before the lock. While the listing comes back short, the push keeps its place. The check of a build that needs the owner ends these waits too.
+`OwnerPlaces::take()` first ends the wait of each push whose task ended (`PushesBeforeTheOwner::endThoseOfEndedTasks()`, a `push_approval_ended` line). It asks `OwnerQueueTasks::hasEnded()`: the task was closed or failed for good. This can read the forge, so it runs before the lock. While the listing comes back short, the push keeps its place. The check of a build that needs the owner ends these waits too.
 
 `PushGate` still asks about a push without a place, so it can lift the number of waits above the cap; no merge request then goes out until enough places are free.
 

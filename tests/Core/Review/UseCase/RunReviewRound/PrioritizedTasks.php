@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\OwnerQueueTasks;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
@@ -21,8 +22,10 @@ use LogicException;
 use Override;
 
 // A task only behind the pull requests a test names by number, because most heads of these tests need no priority.
-final class PrioritizedTasks implements IssueOfChange, WorkSource
+final class PrioritizedTasks implements IssueOfChange, WorkSource, OwnerQueueTasks
 {
+    public int $queueReads = 0;
+
     // With the project before the number, because two projects have tasks of the same number.
     /** @var list<string> */
     public array $ended = [];
@@ -44,6 +47,14 @@ final class PrioritizedTasks implements IssueOfChange, WorkSource
         $number = (int) ChangeAddress::pullRequestNumber($change->value);
 
         return array_key_exists($number, $this->priorities) ? $number : null;
+    }
+
+    #[Override]
+    public function forOwnerQueue(): OwnerQueueTasks
+    {
+        ++$this->queueReads;
+
+        return $this;
     }
 
     #[Override]
