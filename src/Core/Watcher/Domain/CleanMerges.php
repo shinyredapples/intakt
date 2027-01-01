@@ -73,12 +73,33 @@ final readonly class CleanMerges
      */
     public function headsOfTheSameChangeAs(string $head): array
     {
-        if (!isset($this->mergedHeads[$head])) {
+        return isset($this->mergedHeads[$head]) ? $this->headsSharing($head, $this->shown[$head] ?? []) : [];
+    }
+
+    // Every head that shows a part of the decision and comes from the same first head as one that shows all of it, because a merge that shows less has the decision under another name.
+    /**
+     * @return list<string>
+     */
+    public function headsWithAPartOf(string $decision): array
+    {
+        $whole = array_map(fn (array $shown): array => array_filter($shown, fn (string $digest): bool => $decision === $this->nameOf($digest), ARRAY_FILTER_USE_KEY), $this->shown);
+
+        return array_values(array_unique(array_merge(...array_map($this->headsSharing(...), array_keys($whole), array_values($whole)))));
+    }
+
+    /**
+     * @param array<string, ShownContent> $contents
+     *
+     * @return list<string>
+     */
+    private function headsSharing(string $head, array $contents): array
+    {
+        if ([] === $contents) {
             return [];
         }
 
         $first = $this->firstHeadOf($head);
-        $sharing = array_filter($this->shown, fn (array $shown): bool => array_any($shown, fn (ShownContent $content): bool => array_any($this->shown[$head] ?? [], $content->mayShareWith(...))));
+        $sharing = array_filter($this->shown, static fn (array $shown): bool => array_any($shown, static fn (ShownContent $content): bool => array_any($contents, $content->mayShareWith(...))));
 
         return array_values(array_filter(array_keys($sharing), fn (string $other): bool => $first === $this->firstHeadOf($other)));
     }

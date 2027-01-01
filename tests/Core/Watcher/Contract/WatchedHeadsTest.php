@@ -538,6 +538,100 @@ final class WatchedHeadsTest extends TestCase
         yield 'sent back on the merged head before main was merged into the earlier one again' => [[self::showsIn('b', self::packages('two', 'acme/tool'), 'a'), self::sentBack('b', '11:00:00'), $merged]];
     }
 
+    // On head c, which shows the whole approved change again while another merge of the same head showed a part of it. The change keeps its name there, so the approval could come back through that name.
+    /**
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $later
+     * @param array{?ProtectedAskState, bool, bool}              $expected
+     */
+    #[DataProvider('answersOnAMergeThatShowsAPart')]
+    public function testAnApprovalEndedOnAMergeThatShowsAPartDoesNotComeBackThroughTheNameOfTheWholeChange(array $later, array $expected): void
+    {
+        $heads = $this->after([
+            self::showsIn('a', self::packages('one', 'acme/tool', 'acme/probe')),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::approved('a', '10:00:00'),
+            self::showsIn('b', self::packages('two', 'acme/tool'), 'a'),
+            ...$later,
+        ]);
+        $listed = new ListedHead('widget', self::FIX, 'c');
+
+        self::assertSame($expected, [$heads->protectedAskStateAt('widget', self::FIX, 'c'), $heads->isDependencyChangeApproved($listed), $heads->isSentBackSinceTheQuestion($listed)]);
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, mixed>}>, array{?ProtectedAskState, bool, bool}}>
+     */
+    public static function answersOnAMergeThatShowsAPart(): iterable
+    {
+        $whole = self::showsIn('c', self::packages('three', 'acme/tool', 'acme/probe'), 'a');
+
+        yield 'no newer answer' => [[$whole], [ProtectedAskState::Approved, true, false]];
+        // Sent back after the question, so the owner is asked once more.
+        yield 'sent back' => [[self::sentBack('b', '11:00:00'), $whole], [ProtectedAskState::Open, false, true]];
+        // The question still stands, because a withdrawn approval is no answer to it.
+        yield 'approved and withdrawn' => [[self::approved('b', '11:00:00'), self::voided('b', '11:00:00'), $whole], [ProtectedAskState::Open, false, false]];
+        yield 'sent back before the approval' => [[self::sentBack('b', '09:00:00'), $whole], [ProtectedAskState::Approved, true, false]];
+        yield 'sent back, and the whole change approved after it' => [[self::sentBack('b', '11:00:00'), $whole, self::approved('a', '12:00:00')], [ProtectedAskState::Approved, true, false]];
+        yield 'sent back, and the head itself approved after it' => [[self::sentBack('b', '11:00:00'), $whole, self::approved('c', '12:00:00')], [ProtectedAskState::Approved, true, false]];
+    }
+
+    // Head c is a push of its own and no merge, so it takes the approval over by the name of the change alone.
+    public function testAPushThatShowsTheWholeChangeAgainTakesNoApprovalOverASendBackOfAPart(): void
+    {
+        $heads = $this->after([
+            self::showsIn('a', self::packages('one', 'acme/tool', 'acme/probe')),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::approved('a', '10:00:00'),
+            self::showsIn('b', self::packages('two', 'acme/tool'), 'a'),
+            self::sentBack('b', '11:00:00'),
+            self::showsIn('c', self::packages('one', 'acme/tool', 'acme/probe')),
+        ]);
+
+        self::assertSame(ProtectedAskState::Open, $heads->protectedAskStateAt('widget', self::FIX, 'c'));
+        self::assertFalse($heads->isDependencyChangeApproved(new ListedHead('widget', self::FIX, 'c')));
+        self::assertSame(['a', 'b'], array_column($heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'c')) ?? [], 'head'));
+    }
+
+    // By each decision alone, because the send-back says nothing about the protected path, whose approval is the older one.
+    public function testASendBackOfAPartEndsNoApprovalOfAnotherDecisionOfTheSameHead(): void
+    {
+        $path = ['decision' => 'protected_paths:one', 'paths' => [['path' => 'bin/check']]];
+        $both = static fn (string $head, string $digest, array $line): array => [LedgerEventKind::OwnerDecisionsShown, ['head' => $head, 'decisions' => [$path, self::packages($digest, 'acme/tool', 'acme/probe')], ...$line]];
+
+        $heads = $this->after([
+            self::showsIn('path', $path),
+            [LedgerEventKind::OwnerAsked, ['head' => 'path', 'decision' => 'protected_paths:one']],
+            self::approved('path', '10:00:00'),
+            $both('a', 'one', []),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::showsIn('b', self::packages('two', 'acme/tool'), 'a'),
+            self::sentBack('b', '11:00:00'),
+            self::showsIn('packages', self::packages('one', 'acme/tool', 'acme/probe')),
+            self::approved('packages', '12:00:00'),
+            $both('c', 'three', ['clean_merge_of' => 'a']),
+        ]);
+
+        self::assertSame(ProtectedAskState::Approved, $heads->protectedAskStateAt('widget', self::FIX, 'c'));
+        self::assertTrue($heads->isDependencyChangeApproved(new ListedHead('widget', self::FIX, 'c')));
+    }
+
+    // Head d shows less again, so it must not stand behind the question about the whole change, which the send-back already settled.
+    public function testAMergeThatShowsLessAfterASendBackOfAPartNeedsAQuestionOfItsOwn(): void
+    {
+        $heads = $this->after([
+            self::showsIn('a', self::packages('one', 'acme/tool', 'acme/probe')),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::approved('a', '10:00:00'),
+            self::showsIn('b', self::packages('two', 'acme/tool'), 'a'),
+            self::sentBack('b', '11:00:00'),
+            self::showsIn('c', self::packages('three', 'acme/tool', 'acme/probe'), 'a'),
+            self::showsIn('d', self::packages('four', 'acme/tool'), 'c'),
+        ]);
+
+        self::assertNotInstanceOf(ProtectedAskState::class, $heads->protectedAskStateAt('widget', self::FIX, 'd'));
+        self::assertFalse($heads->areOwnerDecisionsSettledAt(new ListedHead('widget', self::FIX, 'd')));
+    }
+
     // The earlier head's request at the end was answered twice, so the new merge must not stand behind it.
     public function testAMergeAfterASendBackOfTheSameChangeDoesNotWaitOnTheAnsweredRequest(): void
     {
@@ -584,6 +678,24 @@ final class WatchedHeadsTest extends TestCase
         $shown = ['decision' => 'protected_paths:one', 'paths' => [['path' => 'bin/check']]];
 
         $ask = $this->after([self::showsIn('a', $shown), [LedgerEventKind::OwnerAsked, ['round' => 'r']], self::showsIn('b', $shown, 'a'), self::showsIn('c', $shown, 'b')])->protectedAskAt('widget', self::FIX, 'c');
+
+        self::assertSame(['r', ProtectedAskState::Open], [$ask?->round, $ask?->state]);
+    }
+
+    // The question was settled by the send-back, and the request at the end replaced it.
+    public function testARequestAtTheEndAfterASendBackStillWaitsAfterTwoCleanMerges(): void
+    {
+        $shown = self::packages('one', 'acme/tool');
+
+        $ask = $this->after([
+            self::showsIn('z', $shown),
+            [LedgerEventKind::OwnerAsked, ['head' => 'z', 'decision' => 'dependency_change:one']],
+            self::sentBack('z', '10:00:00'),
+            self::showsIn('a', $shown),
+            [LedgerEventKind::OwnerAsked, ['round' => 'r']],
+            self::showsIn('b', $shown, 'a'),
+            self::showsIn('c', $shown, 'b'),
+        ])->protectedAskAt('widget', self::FIX, 'c');
 
         self::assertSame(['r', ProtectedAskState::Open], [$ask?->round, $ask?->state]);
     }

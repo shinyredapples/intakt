@@ -71,12 +71,18 @@ final readonly class DecisionAnswers
 
     public function isSentBackSinceTheQuestion(string $head): bool
     {
-        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestOn($decision)?->kind && $this->decisions->isSentBackAfterItsQuestion($decision));
+        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestCarriedOn($decision)?->kind && $this->decisions->isSentBackAfterItsQuestion($decision));
     }
 
     private function isApproved(string $decision): bool
     {
-        return OwnerDecisionKind::Approval === $this->newestOn($decision)?->kind;
+        return OwnerDecisionKind::Approval === $this->newestCarriedOn($decision)?->kind;
+    }
+
+    // What a head without an answer of its own takes over.
+    private function newestCarriedOn(string $decision): ?OwnerHeadDecision
+    {
+        return $this->newestAmong($decision, $this->decisions->headsThatEndACarriedApproval($decision));
     }
 
     // The oldest of the decisions' own approvals, because the head is approved only while each of them still is.
@@ -85,7 +91,7 @@ final readonly class DecisionAnswers
      */
     private function oldestApprovalOf(array $decisions): ?OwnerHeadDecision
     {
-        $approvals = array_filter(array_map($this->newestOn(...), $decisions));
+        $approvals = array_filter(array_map($this->newestCarriedOn(...), $decisions));
         usort($approvals, static fn (OwnerHeadDecision $one, OwnerHeadDecision $other): int => $one->decidedAt <=> $other->decidedAt);
 
         return array_first($approvals);
@@ -93,9 +99,17 @@ final readonly class DecisionAnswers
 
     private function newestOn(string $decision): ?OwnerHeadDecision
     {
+        return $this->newestAmong($decision, $this->decisions->headsThatEndApprovals($decision));
+    }
+
+    /**
+     * @param list<string> $ending
+     */
+    private function newestAmong(string $decision, array $ending): ?OwnerHeadDecision
+    {
         $approvable = $this->decisions->headsWhoseApprovalCarries($decision);
-        $until = $this->voidedUntil($decision);
-        $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable, $until), $this->decisions->headsThatEndApprovals($decision)));
+        $until = $this->latestVoidIn(array_map($this->decisions->answersOn(...), $ending));
+        $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable, $until), $ending));
 
         return array_reduce($answers, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $answer): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $answer->overrides($newest) ? $answer : $newest);
     }

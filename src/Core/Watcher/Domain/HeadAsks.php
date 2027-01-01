@@ -122,8 +122,9 @@ final readonly class HeadAsks
         return true !== $answer?->isApproval() && OwnerDecisionKind::Approval === $this->lines->answersOn($head)->standing()?->kind && $this->answers->isSentBack($head);
     }
 
+    // Not by questions a send-back answered since, because a later merge that shows less would then wait behind them and get no question of its own.
     private function isAskedAboutAsAWhole(string $head): bool
     {
-        return null !== $this->lines->requestAtTheEndOf($head) || $this->lines->areAllAsked($this->lines->shownAt($head) ?? []);
+        return null !== $this->lines->requestAtTheEndOf($head) || ($this->lines->areAllAsked($this->lines->shownAt($head) ?? []) && !$this->answers->isSentBackSinceTheQuestion($head));
     }
 }

@@ -2062,6 +2062,48 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertStringContainsString($this->head, $this->lastAsk());
     }
 
+    // Main takes one of the two files over and gives it back, so the second merge of the approved head shows the whole change again under its first name.
+    public function testASendBackOfAMergeThatShowsLessHoldsAnotherMergeOfTheApprovedHeadUntilTheOwnerIsAskedAgain(): void
+    {
+        $this->move = HeadMoveKind::CleanMergeOfBase;
+        $this->scenario->commitOn('main', 'gates/second', "first\n");
+        $this->scenario->updateMainInTheMirror();
+        $this->scenario->branch('intakt/task', 'gates/first', "changed\n");
+        $this->openPullAt($this->scenario->commitOn('intakt/task', 'gates/second', "changed\n"));
+        $this->scenario->work->checkout('intakt/task');
+        $this->scenario->work->checkoutNewBranch('intakt/again');
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        self::reviewAt('2026-11-25T10:04:00Z', 'APPROVED')($this->pull->owner, $this->head);
+        $this->passAt('+10 minutes');
+        $this->scenario->commitOn('main', 'gates/second', "changed\n");
+        $this->scenario->updateMainInTheMirror();
+        $this->head = $this->scenario->mergeMainOn('intakt/task');
+        $this->showTheMergedHead();
+        $this->passAt('+20 minutes');
+        $states = [$this->answerAtTheHead()];
+        $this->pull->owner->reviewed('CHANGES_REQUESTED', '2026-11-25T10:24:00Z', ['commit_id' => $this->head, 'body' => 'Stop.']);
+        $this->passAt('+30 minutes');
+        $states[] = $this->answerAtTheHead();
+
+        $this->scenario->commitOn('main', 'gates/second', "first\n");
+        $this->scenario->updateMainInTheMirror();
+        $this->head = $this->scenario->mergeMainOn('intakt/again');
+        $this->scenario->move('intakt/task', $this->head);
+        $this->showTheMergedHead();
+        $this->passAt('+40 minutes');
+        $states[] = $this->answerAtTheHead();
+        $requests = [$this->shown()[0]];
+        $this->reviewed(self::neutral());
+        $this->pull->ciConclusion = 'success';
+        $this->passAt('+50 minutes');
+        $requests[] = $this->shown()[0];
+
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::SentBack, ProtectedAskState::Open], $states);
+        self::assertSame([['gates/first', 'gates/second'], [1, 2]], [$this->shownPaths(), $requests]);
+        self::assertStringContainsString($this->head, $this->lastAsk());
+    }
+
     /**
      * @return iterable<string, array{VerdictPerRole, ?string, string}>
      */
