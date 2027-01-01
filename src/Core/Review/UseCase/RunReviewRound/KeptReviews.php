@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\UseCase\RunReviewRound;
+
+use Intakt\Core\Git\Contract\CleanMainMerges;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
+use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\Standing;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictIdentity;
+use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Core\Review\Domain\TrackedFinding;
+use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Plugin\Forge\Contract\HeadMove;
+use Intakt\Plugin\Forge\Contract\HeadMoveKind;
+use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Symfony\Component\Process\Exception\ExceptionInterface;
+
+// The reviews a clean merge of main keeps, because git added nothing to the reviewed change that a reviewer could judge: docs/design/05-architecture/08-merge.md
+final readonly class KeptReviews
+{
+    public function __construct(
+        private ReviewRounds $rounds,
+        private StoredVerdicts $verdicts,
+        private RoundLedgerReading $ledger,
+        private CleanMainMerges $merges = new CleanMainMerges(),
+    ) {
+    }
+
+    // The newest judged round of the head main was merged into, or null when the head is another kind of push, when the task, the check command or the panel changed since, or when this head was judged already: a second review of one head is asked for on purpose.
+    public function keptBy(ReviewRound $round): ?ReviewRound
+    {
+        try {
+            $identity = $round->identity();
+        } catch (RecordedIdentityMalformed) {
+            return null;
+        }
+
+        $merged = $this->mergedHeadOf($round->checkoutRoot(), $identity);
+        if (null === $merged || $this->rounds->latestJudgedAt($round->project(), $round->change(), $identity->commits->head->hash) instanceof ReviewRound) {
+            return null;
+        }
+
+        $reviewed = $this->rounds->latestJudgedAt($round->project(), $round->change(), $merged);
+
+        return $reviewed instanceof ReviewRound && $this->stands($reviewed, $identity) ? $reviewed : null;
+    }
+
+    // What the reviewer of the same role said of the reviewed head, or null when it has to judge this one itself. Without its class, which belongs to the head it was given on, and without the findings it resolved, because the change's ledger closed those with that round. With the substitute that gave it, because its catch-up review is still owed once this head lands.
+    public function reviewFor(RoundReviewer $reviewer): ?VendorReview
+    {
+        $before = $this->reviewerBefore($reviewer);
+        $verdict = $before instanceof RoundReviewer ? $this->verdicts->ofReviewer($before) : null;
+
+        if (!$before instanceof RoundReviewer || !$verdict instanceof Verdict || $verdict->isFailedReview()) {
+            return null;
+        }
+
+        $findings = $this->repeatedIn($reviewer->round(), $before, $verdict);
+        if (null === $findings) {
+            return null;
+        }
+
+        $kept = $verdict->withFindings($findings)->withResolved([])->withClassOf(null);
+        $proof = $this->ledger->proofsOf($before->round()->id()->toRfc4122())[$before->id()->toRfc4122()] ?? null;
+
+        return new VendorReview(null === $proof ? $kept : $kept->provedBy($proof), $before->substitute());
+    }
+
+    public function reviewerBefore(RoundReviewer $reviewer): ?RoundReviewer
+    {
+        $reviewed = $this->keptBy($reviewer->round());
+
+        return $reviewed instanceof ReviewRound ? array_find($reviewed->reviewers(), static fn (RoundReviewer $before): bool => $before->roleName() === $reviewer->roleName()) : null;
+    }
+
+    // Null when git cannot tell, also when the checkout is gone, because a full review is always right and a verdict kept on a guess is not.
+    private function mergedHeadOf(string $checkout, VerdictIdentity $identity): ?string
+    {
+        try {
+            return $this->merges->mergedHeadIn($checkout, $identity->commits->head->hash, $identity->commits->base->hash);
+        } catch (ExceptionInterface|RepositoryAttributesRefused) {
+            return null;
+        }
+    }
+
+    private function stands(ReviewRound $reviewed, VerdictIdentity $identity): bool
+    {
+        return ReplayMark::Replay !== $reviewed->replayMark()
+            && Standing::Stale !== $reviewed->standingAt($identity, new HeadMove(HeadMoveKind::CleanMergeOfBase, new Paths()))->standing;
+    }
+
+    // Null when the ledger does not know each finding by an id, because one recorded anew would be a second finding beside the first.
+    /**
+     * @return ?list<Finding>
+     */
+    private function repeatedIn(ReviewRound $round, RoundReviewer $before, Verdict $verdict): ?array
+    {
+        if ([] === $verdict->findings) {
+            return [];
+        }
+
+        $ids = [...$this->ledger->reportedIdsOf($before)];
+        $known = array_map(static fn (TrackedFinding $tracked): string => $tracked->id, $this->rounds->recordedFindingsBefore($round));
+
+        return count($ids) === count($verdict->findings) && [] === array_diff($ids, $known)
+            ? array_map(static fn (Finding $finding, string $id): Finding => $finding->asRepeatOf($id), $verdict->findings, $ids)
+            : null;
+    }
+}

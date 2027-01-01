@@ -59,7 +59,8 @@ final readonly class HeadsBeforeTheOwner
             }
         }
 
-        return count(array_filter(array_intersect_key($open, $this->requested()), $this->isWaiting(...)));
+        // The pull requests with a request first, because only those cost a look at their lines.
+        return count(array_filter(array_intersect_key($open, $this->requested()), fn (ListedHead $listed): bool => $this->hasItsRequest($listed) && $this->isWaiting($listed)));
     }
 
     // Whether the head will still come to ask, because one that never does, or whose project Intakt watches no longer, would hold its turn for good.
@@ -72,15 +73,15 @@ final readonly class HeadsBeforeTheOwner
         $approved = $this->judgedAt($listed);
 
         return $this->listed->headOf($listed->project, $listed->change) === $listed->head
-            && true !== $this->heads->protectedAskAt($listed->project, $listed->change, $listed->head)?->isRequest()
+            && !$this->hasItsRequest($listed)
             && $approved instanceof ReviewRound
             && ($this->later->leaveAnotherLookAt($approved) || (!$approved->publishedAt() instanceof DateTimeImmutable && !$approved->hasStaleVerdicts()));
     }
 
-    // Encoded as a list, so no project name can end where the address begins.
+    // Encoded as a list, so no project name can end where the address begins. Without the head, because a clean merge of main waits on the request of the head it was made on.
     private function keyOf(ListedHead $listed): string
     {
-        return json_encode([$listed->project, ChangeAddress::canonical($listed->change), $listed->head], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        return json_encode([$listed->project, ChangeAddress::canonical($listed->change)], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**
@@ -97,6 +98,11 @@ final readonly class HeadsBeforeTheOwner
         }
 
         return $requested;
+    }
+
+    private function hasItsRequest(ListedHead $listed): bool
+    {
+        return true === $this->heads->protectedAskAt($listed->project, $listed->change, $listed->head)?->isRequest();
     }
 
     private function isWaiting(ListedHead $listed): bool

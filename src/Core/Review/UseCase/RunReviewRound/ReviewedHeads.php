@@ -37,7 +37,9 @@ final readonly class ReviewedHeads
             return false;
         }
 
-        $votes = $this->ledger->votesOf($earlier->id()->toRfc4122());
+        $decided = $this->ledger->judgeDoneOf($earlier->id()->toRfc4122());
+        // None for a clean merge of main either, because its votes were given on the head before it, which already counts.
+        $votes = null === $decided?->keptFrom ? $decided->votes ?? [] : [];
 
         return array_any($earlier->reviewers(), static fn (RoundReviewer $reviewer): bool => ReviewLane::Code === ReviewLane::ofRole($reviewer->roleName()) && Decision::Blocked !== ($votes[$reviewer->id()->toRfc4122()] ?? Decision::Blocked));
     }

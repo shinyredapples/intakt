@@ -58,6 +58,9 @@ final readonly class VerdictsOfRoundHandler
             return [];
         }
 
-        return $this->verdicts->of($round);
+        $given = $this->verdicts->of($round);
+
+        // Without the classes on any other head, because a class belongs to the head it was given on.
+        return Standing::Current === $standing->standing ? $given : array_map(static fn (PanelVerdict $kept): PanelVerdict => new PanelVerdict($kept->tier, $kept->verdict->withClassOf(null), $kept->lane, $kept->proof), $given);
     }
 }

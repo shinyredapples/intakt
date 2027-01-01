@@ -271,6 +271,11 @@ final readonly class RoundLedger
         ));
     }
 
+    public function judgeKept(VerdictStepDone $kept): void
+    {
+        $this->append(LedgerEventKind::JudgeDone, $kept);
+    }
+
     public function recurringP1Found(RecurringP1Found $found): void
     {
         $this->append(LedgerEventKind::RecurringP1Found, $found);

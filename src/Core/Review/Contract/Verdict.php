@@ -80,6 +80,12 @@ final readonly class Verdict
         return ProtectedClass::Loosens === $this->protected ? clone ($refusal, ['protected' => $this->protected, 'protected_reason' => $this->protected_reason]) : $refusal;
     }
 
+    // This verdict with the class another answer gave, because a class belongs to the head it was given on while a vote can be kept on a clean merge of main; none without an answer, which counts as loosening.
+    public function withClassOf(?self $answer): self
+    {
+        return clone ($this, ['protected' => $answer?->protected, 'protected_reason' => $answer?->protected_reason]);
+    }
+
     // For a reviewer that was not shown the whole protected part, because it can see there that the rules are weakened but not that they are not; the missing class then sends the head to the owner.
     public function withoutReassuringClass(): self
     {

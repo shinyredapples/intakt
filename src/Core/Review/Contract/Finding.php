@@ -102,6 +102,12 @@ final readonly class Finding
         return clone ($this, ['verdict_note' => $note]);
     }
 
+    // Under the id the change's finding ledger keeps it by, because only a repeat of a known id is no new finding there.
+    public function asRepeatOf(string $id): self
+    {
+        return clone ($this, ['id' => $id, 'repeat' => true]);
+    }
+
     public function withSeverity(Severity $severity): self
     {
         return clone ($this, ['severity' => $severity]);

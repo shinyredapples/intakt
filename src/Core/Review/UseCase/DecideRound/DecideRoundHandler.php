@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
 use Intakt\Core\Review\Domain\MissingFileOrTestClaim;
@@ -50,6 +51,7 @@ final readonly class DecideRoundHandler
         private Redactor $redactor,
         private RejectedFindings $rejected,
         private UntouchedFileQuotes $untouched,
+        private KeptDecisions $kept,
     ) {
     }
 
@@ -61,14 +63,27 @@ final readonly class DecideRoundHandler
             return;
         }
 
+        $kept = $this->kept->of($round);
+        if ($kept instanceof VerdictStepDone) {
+            $this->announceOnce($command, $round, $this->rounds->recordKept($round, $kept));
+
+            return;
+        }
+
         $reported = $this->rounds->findingsOf($round);
         $moved = [] === $reported ? [] : $this->rounds->movedClaimIdsOf($round, $reported);
         [$findings, $dropped, $unchanged] = $this->sortedBeforeTheVerdictStep($round, $reported, $moved);
         $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($moved, $this->judgementOf($round, $findings, $unchanged)), $findings, $this->rounds->hunksOf($round))
             ->withUnchangedLines(new FindingIds(...array_map(static fn (Finding $finding): string => $finding->id, $unchanged)));
         $judged = DecidedFindings::of($judgement, $findings, $dropped);
-        // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
-        if ($this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged))) {
+        // Hashed before the round is announced judged, because a listener removes the checkout.
+        $this->announceOnce($command, $round, $this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged)));
+    }
+
+    // Only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
+    private function announceOnce(DecideRound $command, ReviewRound $round, bool $isRecorded): void
+    {
+        if ($isRecorded) {
             $this->events->dispatch(new RoundDecided($command->roundId, $round->checkoutRoot()));
         }
     }

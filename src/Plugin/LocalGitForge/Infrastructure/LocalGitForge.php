@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
 use Closure;
+use Intakt\Core\Git\Contract\CleanMainMerges;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
@@ -59,9 +60,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // For all of one change's reads together, blobs included: eight times the size PushedHeadSize still measures, so a few megabytes of images leave the measure as they are, and low enough that the copies made of the worst change, one whose every byte is written as an escape, stay under the worker's 512 MB.
     private const int MOST_BYTES_READ = 32_000_000;
 
-    // Because a merge attribute that is set picks git's own text merge, while merge.default, even "text", picks a driver the repository's config defines and git would run it.
-    private const string BUILTIN_MERGE_ATTRIBUTES = __DIR__.'/builtin-merge.gitattributes';
-
     // Because the reviewers must read the head's bytes, which a line-ending conversion or a sparse checkout the repository configures would change or leave out.
     private const array SNAPSHOT_AS_COMMITTED = ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-c', 'core.sparseCheckout=false', '-c', 'core.sparseCheckoutCone=false'];
 
@@ -75,6 +73,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         private ?string $keptDirectory = null,
         // Another number comes only from the tests, so none of them needs a change of megabytes.
         private int $mostBytesRead = self::MOST_BYTES_READ,
+        private CleanMainMerges $merges = new CleanMainMerges(),
     ) {
     }
 
@@ -479,16 +478,11 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private function isCleanMergeOfBase(CommitId $earlier, CommitId $head, string $base): bool
     {
-        $parents = explode(' ', trim($this->read(['rev-list', '--parents', '--max-count=1', $head->hash])));
-
-        if (3 !== count($parents) || $parents[1] !== $earlier->hash || !$this->isAncestor($parents[2], $base)) {
-            return false;
+        try {
+            return $earlier->hash === $this->merges->mergedHeadIn($this->repository->path, $head->hash, $base);
+        } catch (RepositoryAttributesRefused|ExceptionInterface $failure) {
+            throw new ForgeReadFailed(sprintf('git could not compare the head %s with a merge of the base: %s', $head->hash, $failure->getMessage()), $failure->getCode(), previous: $failure);
         }
-
-        // Clean means the head holds exactly what git merges by itself, so neither a conflict resolution nor an edit hidden in the merge keeps a verdict.
-        $merged = $this->git(['-c', 'core.attributesFile='.self::BUILTIN_MERGE_ATTRIBUTES, 'merge-tree', '--write-tree', '--no-messages', $earlier->hash, $parents[2]]);
-
-        return $merged->isSuccessful() && trim($merged->getOutput()) === trim($this->read(['rev-parse', $head->hash.'^{tree}']));
     }
 
     private function pathsBetween(CommitRange $commits): Paths

@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Git\UseCase\ReadDecisionHead;
 
+use Intakt\Core\Git\Contract\CleanMainMerges;
 use Intakt\Core\Git\Contract\DecisionHeads;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Contract\HeadDecisionContent;
 use Intakt\Core\Git\Contract\ProtectedDiff;
+use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\Git\Domain\ApprovalFloors;
 use Intakt\Core\Git\Domain\ComparedHead;
 use Intakt\Core\Git\Domain\Mirrors;
@@ -19,6 +21,7 @@ use Intakt\Core\Git\UseCase\ListProtectedChanges\CommitNameRefused;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ListProtectedChanges;
 use NoDiscard;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Process\Exception\ExceptionInterface;
 
 final readonly class DecisionHeadsOfMirrors implements DecisionHeads
 {
@@ -34,6 +37,7 @@ final readonly class DecisionHeadsOfMirrors implements DecisionHeads
         private array $protectedPaths,
         #[Autowire(param: GitServices::APPROVAL_FLOORS)]
         private array $approvalFloors,
+        private CleanMainMerges $merges = new CleanMainMerges(),
     ) {
     }
 
@@ -52,10 +56,11 @@ final readonly class DecisionHeadsOfMirrors implements DecisionHeads
             }
 
             $dependencies = $this->dependencies->against($compared);
-        } catch (ProjectNameRefused|CommitNameRefused|ProtectedPathRefused) {
+            $cleanMergeOf = $this->merges->mergedHeadInMirror($compared->repository, $compared->head, $compared->main);
+        } catch (ProjectNameRefused|CommitNameRefused|ProtectedPathRefused|RepositoryAttributesRefused|ExceptionInterface) {
             return null;
         }
 
-        return null === $dependencies->identity ? null : new HeadDecisionContent($protected, $dependencies);
+        return null === $dependencies->identity ? null : new HeadDecisionContent($protected, $dependencies, $cleanMergeOf);
     }
 }

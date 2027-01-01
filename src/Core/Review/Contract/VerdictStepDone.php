@@ -39,6 +39,18 @@ final readonly class VerdictStepDone
         // What the round budget decided for a rejection at the budget, so the build and the merge read one route; null while heads are left, for any other outcome, and on a row written before the budget was applied. Left out of the row when null, so a release that cannot read it sees every row it wrote unchanged.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?BudgetOutcome $budget = null,
+        // The round whose decision this one keeps, because its head only merged main into that round's head; such a round is no new reviewed head and no new review cycle. Null for a round that judged its head itself, and left out of the row then, as the budget is.
+        #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
+        public ?string $keptFrom = null,
     ) {
+    }
+
+    // The same decision for a later round that kept its verdicts. Without the P1 keys, because a finding that was only carried along did not come back.
+    /**
+     * @param array<string, Decision> $votes
+     */
+    public function keptIn(string $round, array $votes): self
+    {
+        return clone ($this, ['round' => $round, 'votes' => $votes, 'p1Keys' => new P1Keys(), 'keptFrom' => $this->round]);
     }
 }

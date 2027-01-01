@@ -71,7 +71,8 @@ final readonly class DecisionReadings
             return [];
         }
 
-        return $this->record($listed, ShownDecision::shownBy($content));
+        // Beside the head's own decisions, because the merge can give the same change another digest and the owner's answer on the merged head then still holds.
+        return $this->record($listed, ShownDecision::shownBy($content), null === $content->cleanMergeOf ? [] : ['clean_merge_of' => $content->cleanMergeOf]);
     }
 
     // Redacted first and returned as recorded, because the names and reasons are the pull request's own words, no ledger line is ever removed, and the question must read alike on every pass.

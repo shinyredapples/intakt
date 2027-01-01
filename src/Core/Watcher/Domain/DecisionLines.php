@@ -15,12 +15,21 @@ use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 // What the ledger lines of one pull request say of the decisions its heads show, of the questions asked about them and of the owner's answers. In append order, because a head's approval counts for a decision only from the head its first question named on.
 final readonly class DecisionLines
 {
+    private CleanMerges $merges;
+
     /**
      * @param list<RecordedEvent> $lines
      */
     public function __construct(
         private array $lines,
     ) {
+        $this->merges = CleanMerges::in($lines);
+    }
+
+    // The head this one merges main into and nothing else, when the owner's answers there cover everything this one shows.
+    public function headKeptBy(string $head): ?string
+    {
+        return $this->merges->headKeptBy($head);
     }
 
     // Null while the head was never read, because that differs from a head that shows nothing; the newest reading counts.
@@ -90,6 +99,17 @@ final readonly class DecisionLines
         return [] !== $decisions && array_all($decisions, $this->isAsked(...));
     }
 
+    // The round whose approval asked about the whole head, or null, also when a verdict raised the head's request, because its line names the need that verdict showed.
+    public function requestAtTheEndOf(string $head): ?string
+    {
+        $asked = array_find($this->lines, fn (RecordedEvent $line): bool => LedgerEventKind::OwnerAsked === $line->event->kind
+            && $head === $this->headOf($line)
+            && !PayloadFields::of($line)->lacks('round')
+            && PayloadFields::of($line)->lacks('need'));
+
+        return $asked instanceof RecordedEvent ? PayloadFields::of($asked)->text('round') : null;
+    }
+
     public function answersOn(string $head): OwnerDecisionLines
     {
         return new OwnerDecisionLines(array_values(array_filter($this->lines, fn (RecordedEvent $line): bool => $head === $this->headOf($line))));
@@ -115,7 +135,7 @@ final readonly class DecisionLines
         ));
     }
 
-    // Every other head that ever showed a decision of this one the owner was asked about, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed. Null while this head itself is unread after any question, because only its reading shows which heads share a decision with it.
+    // Every other head that ever showed a decision of this one the owner was asked about, and every head a clean merge of main brought here, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed. Null while this head itself is unread after any question, because only its reading shows which heads share a decision with it.
     /**
      * @return ?list<ListedHead>
      */
@@ -129,7 +149,7 @@ final readonly class DecisionLines
 
         $asked = array_values(array_filter($shown, $this->isAsked(...)));
 
-        $others = array_diff(array_unique(array_merge(...array_map($this->headsEverShowing(...), $asked))), [$listed->head]);
+        $others = array_diff(array_unique(array_merge($this->headsKeptSince($listed->head), ...array_map($this->headsEverShowing(...), $asked))), [$listed->head]);
 
         return array_map(static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head), array_values($others));
     }
@@ -151,6 +171,17 @@ final readonly class DecisionLines
         $heads = $this->headsThatEndApprovals($decision);
 
         return null !== $from && array_any($this->lines, fn (RecordedEvent $line, int $position): bool => $position > $from && LedgerEventKind::OwnerSentBackHead === $line->event->kind && in_array($this->headOf($line), $heads, true));
+    }
+
+    // Through every clean merge in a row, because main can be merged in again before the owner answers.
+    /**
+     * @return list<string>
+     */
+    private function headsKeptSince(string $head): array
+    {
+        $kept = $this->headKeptBy($head);
+
+        return null === $kept ? [] : [$kept, ...$this->headsKeptSince($kept)];
     }
 
     private function questionAbout(string $decision): ?RecordedEvent
@@ -211,16 +242,19 @@ final readonly class DecisionLines
         return PayloadFields::of($line)->each('decisions');
     }
 
+    // By the one name of each decision, because a clean merge of main keeps the decision under another digest.
     /**
      * @return list<string>
      */
     private function shownIn(RecordedEvent $line): array
     {
-        return array_map(static fn (PayloadFields $entry): string => $entry->text('decision') ?? '', $this->entriesIn($line));
+        return array_map(fn (PayloadFields $entry): string => $this->merges->nameOf($entry->text('decision') ?? ''), $this->entriesIn($line));
     }
 
     private function asks(RecordedEvent $line, string $decision): bool
     {
-        return LedgerEventKind::OwnerAsked === $line->event->kind && $decision === PayloadFields::of($line)->text('decision');
+        $asked = LedgerEventKind::OwnerAsked === $line->event->kind ? PayloadFields::of($line)->text('decision') : null;
+
+        return null !== $asked && $this->merges->nameOf($decision) === $this->merges->nameOf($asked);
     }
 }

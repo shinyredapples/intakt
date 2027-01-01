@@ -82,8 +82,8 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
 
         $decisions = $this->readings->at($listed);
 
-        // Not once the owner decided on the head or has its request at the end, because one answer to a head is enough.
-        if ([] === $decisions || $this->heads->isOwnerInvolvedAt($listed)) {
+        // Again now that the head is read, because the owner may have decided on it or have its request already, or may have answered on the head this one only merges main into, and one answer is enough.
+        if ([] === $decisions || $this->heads->areOwnerDecisionsSettledAt($listed)) {
             return;
         }
 

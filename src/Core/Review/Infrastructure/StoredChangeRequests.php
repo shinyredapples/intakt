@@ -78,8 +78,14 @@ final readonly class StoredChangeRequests implements ChangeRequests
     {
         return count(array_filter(
             $this->rounds->ofEverySpelling($project, $change),
-            fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $this->asksForChanges($round),
+            fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $this->asksForChanges($round) && !$this->isKept($round),
         ));
+    }
+
+    // Counted once with the round that gave the decision, because a clean merge of main sends nothing back a second time.
+    private function isKept(ReviewRound $round): bool
+    {
+        return null !== $this->judgeSteps->judgeDoneOf($round->id()->toRfc4122())?->keptFrom;
     }
 
     private function asksForChanges(ReviewRound $round): bool

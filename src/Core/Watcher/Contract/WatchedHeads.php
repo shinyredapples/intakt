@@ -79,7 +79,7 @@ final readonly class WatchedHeads
         $lines = $this->decisionLinesOf($project, $change);
 
         return $this->isAskedAbout($lines, $head)
-            ? new ProtectedAsk($lines->answersOn($head)->ask()?->round, $this->askStateIn($lines, $head) ?? ProtectedAskState::Open)
+            ? new ProtectedAsk($lines->answersOn($head)->ask()->round ?? $this->requestKeptAt($lines, $head),$this->askStateIn($lines, $head) ?? ProtectedAskState::Open)
             : null;
     }
 
@@ -117,10 +117,13 @@ final readonly class WatchedHeads
             return OwnerDecisionKind::Approval === $own->standing()?->kind && ProtectedAskState::Approved === $this->askStateIn($lines, $listed->head);
         }
 
-        return new DecisionAnswers($lines)->areApproved($lines->dependencyDecisionsAt($listed->head) ?? []);
+        $dependencies = $lines->dependencyDecisionsAt($listed->head) ?? [];
+
+        // On the merged head's own approval too, because a clean merge of main keeps it also when no question was asked about the change.
+        return new DecisionAnswers($lines)->areApproved($dependencies) || ([] !== $dependencies && ProtectedAskState::Approved === $this->stateKeptAt($lines, $listed->head));
     }
 
-    // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, or every decision it shows has its question or the request at the end.
+    // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, every decision it shows has its question or the request at the end, or it is a clean merge of main into a head whose approval or request it keeps.
     public function areOwnerDecisionsSettledAt(ListedHead $listed): bool
     {
         $lines = $this->decisionLinesOf($listed->project, $listed->change);
@@ -131,6 +134,7 @@ final readonly class WatchedHeads
             || $lines->areAllAsked($shown)
             || $lines->isByDependencyBot($listed->head)
             || $lines->involvesOwner($listed->head)
+            || $this->stateKeptAt($lines, $listed->head) instanceof ProtectedAskState
         );
     }
 
@@ -191,21 +195,47 @@ final readonly class WatchedHeads
 
     private function isAskedAbout(DecisionLines $lines, string $head): bool
     {
-        return $lines->answersOn($head)->ask() instanceof ProtectedAsk || $lines->areAllAsked($lines->shownAt($head) ?? []);
+        return $lines->answersOn($head)->ask() instanceof ProtectedAsk
+            || $lines->areAllAsked($lines->shownAt($head) ?? [])
+            || ProtectedAskState::Open === $this->stateKeptAt($lines, $head);
     }
 
-    // The head's own answer first, but an approval only while no newer send-back or void ended it on a decision the head shows, because the branch can move back to a head approved before it.
+    // The head's own answer first, but an approval only while no newer send-back or void ended it on a decision the head shows, because the branch can move back to a head approved before it. Then what a clean merge of main keeps, because the owner approved the merged head as a whole and a question about one of its decisions alone would leave this one waiting.
     private function askStateIn(DecisionLines $lines, string $head): ?ProtectedAskState
     {
         $own = $lines->answersOn($head);
         $answers = new DecisionAnswers($lines);
         $state = $own->askState();
 
-        return match ($state) {
-            ProtectedAskState::Approved => $answers->endApprovalOf($head, $own->standing()) ? ProtectedAskState::Open : $state,
-            null => $answers->carriedTo($head),
-            default => $state,
+        if (ProtectedAskState::Approved === $state) {
+            return $answers->endApprovalOf($head, $own->standing()) ? ProtectedAskState::Open : $state;
+        }
+
+        $kept = $state instanceof ProtectedAskState ? null : $this->stateKeptAt($lines, $head);
+
+        return $state ?? (ProtectedAskState::Approved === $kept ? $kept : $answers->carriedTo($head) ?? $kept);
+    }
+
+    // What a clean merge of main keeps of the head it was made on: the owner's approval, or the request that still waits for an answer. Null for any other head and after a send-back, because that answer settles the request and carries to no later head.
+    private function stateKeptAt(DecisionLines $lines, string $head): ?ProtectedAskState
+    {
+        $merged = $lines->headKeptBy($head);
+        $state = null === $merged ? null : $this->askStateIn($lines, $merged);
+
+        return match (true) {
+            null === $merged, ProtectedAskState::SentBack === $state => null,
+            ProtectedAskState::Approved === $state => $state,
+            // Not for a request a verdict raised, because a reviewer's class belongs to the head it judged and this one gets its own.
+            default => null !== $lines->requestAtTheEndOf($merged) || $lines->areAllAsked($lines->shownAt($merged) ?? []) || $this->stateKeptAt($lines, $merged) instanceof ProtectedAskState ? ProtectedAskState::Open : null,
         };
+    }
+
+    // The round of the request at the end that still waits on a head before this one, because the owner answers it for this head as well.
+    private function requestKeptAt(DecisionLines $lines, string $head): ?string
+    {
+        $merged = ProtectedAskState::Open === $this->stateKeptAt($lines, $head) ? $lines->headKeptBy($head) : null;
+
+        return null === $merged ? null : $lines->requestAtTheEndOf($merged) ?? $this->requestKeptAt($lines, $merged);
     }
 
     private function newestCiLineOn(ListedHead $listed): ?RecordedEvent

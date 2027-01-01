@@ -123,6 +123,20 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\NullLogger;
+use Intakt\Core\Git\Contract\CleanMainMerges;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictIdentity;
+use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Core\Review\UseCase\DecideRound\KeptDecisions;
+use Intakt\Core\Review\UseCase\RunReviewRound\KeptReviews;
+use Intakt\Core\Review\UseCase\RunReviewRound\PreparedReview;
+use Intakt\Core\Watcher\Domain\CleanMerges;
+use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\HeadMove;
+use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
@@ -161,9 +175,17 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[CoversClass(WatchPullRequestsHandler::class)]
 #[CoversClass(OwnerApprovedHeads::class)]
 #[CoversClass(DependencyDecisionOpen::class)]
+#[CoversClass(CleanMainMerges::class)]
+#[CoversClass(CleanMerges::class)]
+#[CoversClass(KeptReviews::class)]
+#[CoversClass(PreparedReview::class)]
+#[CoversClass(KeptDecisions::class)]
 final class FinalAskOnMigratedInstallTest extends KernelTestCase
 {
     use BuildOnASlot;
+
+    // How the watcher is told a later head moved, because the project names no work tree to read it from.
+    private HeadMoveKind $move = HeadMoveKind::Unmoved;
 
     private const string PROJECTS = "projects:\n    alpha:\n        watch: { repository: /nowhere/widget, base: main, task: Review the pull request., github: acme/widget }\n    beta:\n        watch: { repository: /nowhere/gadget, base: main, task: Review the pull request., github: acme/gadget }\n";
     private const string START = '2026-11-25T10:00:00+00:00';
@@ -2201,7 +2223,229 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->pull->mainInHead = $this->scenario->tipOf('main');
         $container = self::getContainer();
         // The head's own terms scripted as unchanged, because the project names no work tree to read them from and a changed task would withdraw the review.
-        $container->set(StaleVerdicts::class, new StaleVerdicts(new StandingQueryBus($this->fixture->identityFor(RoundFixture::TASK, $this->head), $this->entities()), $container->get('command.bus'), $container->get(StartedRounds::class), $container->get(WatcherLedger::class), $container->get(OpenFindingsWrites::class)));
+        $standing = new StandingQueryBus($this->fixture->identityFor(RoundFixture::TASK, $this->head), $this->entities());
+        $standing->move = new HeadMove($this->move, new Paths());
+        $container->set(StaleVerdicts::class, new StaleVerdicts($standing, $container->get('command.bus'), $container->get(StartedRounds::class), $container->get(WatcherLedger::class), $container->get(OpenFindingsWrites::class)));
+    }
+
+    public function testAWaitingHeadGetsNoReviewRequestOrPushWhileMainChangesTheSameProtectedFile(): void
+    {
+        $this->reviewedHeadBesideTheSameFileOnMain(self::neutral());
+        $shown = fn (): array => [$this->shown(), $this->statuses(), count($this->fixture->storedRounds()), $this->scenario->updatesOf('intakt/task'), $this->answerAtTheHead()];
+        $before = $shown();
+
+        $this->mainChangesTheSameFile();
+        $this->passAt('+20 minutes');
+        $this->passAt('+7 days');
+
+        self::assertSame([[1, ['owner_asked protected_paths']], [self::WAITS], 1, 1, ProtectedAskState::Open], $before);
+        self::assertSame($before, $shown());
+    }
+
+    public function testACleanMergeOfMainKeepsVerdictsAndApprovalAndGetsAClassOfItsOwnOnceItsCiIsGreen(): void
+    {
+        $reviewed = $this->approvedHeadBesideTheSameFileOnMain();
+        $first = $this->head;
+        $this->mergeMainAlone();
+        $this->pull->ciConclusion = null;
+        $this->passAt('+20 minutes');
+        $ciRuns = [$this->answerAtTheHead(), count($this->fixture->storedRounds()), $this->statuses()];
+        $vendor = self::rejecting(ProtectedClass::Tightens);
+
+        $kept = $this->reviewedOnGit($vendor);
+        $this->pull->ciConclusion = 'success';
+        $this->passAt('+30 minutes');
+
+        // Both statuses are of the head before the merge, because nothing is reviewed or published while CI runs on the merged one.
+        self::assertSame([ProtectedAskState::Approved, 1, [self::WAITS, self::ANSWERED]], $ciRuns);
+        self::assertSame([2, [['approve', 'tightens'], ['approve', 'tightens']]], [$vendor->calls, $this->votesAndClassesOf($kept)]);
+        self::assertSame([$reviewed], $this->keptFrom());
+        self::assertSame([ProtectedAskState::Approved, ['owner_asked first', 'owner_approved_head first']], [$this->answerAtTheHead(), $this->ownerLines(['first' => $first, 'merged' => $this->head])]);
+        self::assertSame(self::ANSWERED, array_last($this->statuses()));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): void}>
+     */
+    public static function pushesThatAreNoMergeAlone(): iterable
+    {
+        yield 'a commit beside the merge' => [static function (self $test): void {
+            $test->mergeMainAlone();
+            $test->push('src/Thing.php', "more\n");
+        }];
+        yield 'an edit hidden in the merge' => [static function (self $test): void {
+            $test->mainChangesTheSameFile();
+            $test->scenario->work->checkout('intakt/task');
+            $test->head = $test->scenario->work->mergeChanging('main', 'a.txt', "hidden\n");
+            $test->scenario->push('intakt/task', $test->head);
+            $test->scenario->work->checkout('main');
+            $test->showTheMergedHead();
+        }];
+    }
+
+    /**
+     * @param Closure(self): void $push
+     */
+    #[DataProvider('pushesThatAreNoMergeAlone')]
+    public function testAPushWithMoreThanACleanMergeKeepsNeitherApprovalNorVerdicts(Closure $push): void
+    {
+        $this->approvedHeadBesideTheSameFileOnMain();
+        $push($this);
+        $this->pull->ciConclusion = null;
+        $this->passAt('+20 minutes');
+
+        $anew = $this->reviewedOnGit(self::rejecting(ProtectedClass::Neutral));
+
+        self::assertSame([ProtectedAskState::Open, 2], [$this->answerAtTheHead(), $this->shown()[0]]);
+        self::assertSame([['changes', 'neutral'], ['changes', 'neutral']], $this->votesAndClassesOf($anew));
+        self::assertSame([], $this->keptFrom());
+    }
+
+    public function testAnApprovalWithdrawnAfterACleanMergeMakesTheMergedHeadWaitWithoutASecondRequest(): void
+    {
+        $this->approvedHeadBesideTheSameFileOnMain();
+        $reviewed = $this->head;
+        $this->mergeMainAlone();
+        $this->pull->ciConclusion = null;
+        $this->passAt('+20 minutes');
+        self::reviewAt('2026-11-25T10:24:00Z', 'DISMISSED')($this->pull->owner, $reviewed);
+
+        $this->passAt('+30 minutes');
+
+        self::assertSame([ProtectedAskState::Open, 1], [$this->answerAtTheHead(), $this->shown()[0]]);
+    }
+
+    /**
+     * @return iterable<string, array{VerdictPerRole, ?string, string}>
+     */
+    public static function classesThatAskAboutAMergedHead(): iterable
+    {
+        yield 'a loosening class' => [self::loosening(), 'loosens', 'loosening_class'];
+        yield 'no class, because the call failed' => [new VerdictPerRole(failure: new RuntimeException('gone')), null, 'missing_class'];
+    }
+
+    #[DataProvider('classesThatAskAboutAMergedHead')]
+    public function testAMergedHeadKeepsItsVotesAndIsAskedAboutForItsOwnClass(VerdictPerRole $vendor, ?string $class, string $need): void
+    {
+        $this->approvedHeadBesideTheSameFileOnMain();
+        $this->mergeMainAlone();
+        $this->pull->ciConclusion = null;
+        $this->passAt('+20 minutes');
+
+        $kept = $this->reviewedOnGit($vendor);
+
+        self::assertSame([['approve', $class], ['approve', $class]], $this->votesAndClassesOf($kept));
+        self::assertSame([[$need, $this->head]], array_map(static fn (array $request): array => [$request[0], $request[2]], $this->verdictRequests()));
+        self::assertSame(ProtectedAskState::Open, $this->answerAtTheHead());
+    }
+
+    public function testARejectionIsKeptWithItsFindingsAndCountsAsOneReviewCycle(): void
+    {
+        $this->reviewedHeadBesideTheSameFileOnMain(self::rejecting(ProtectedClass::Neutral));
+        $this->mergeMainAlone();
+        $this->pull->ciConclusion = null;
+        $this->passAt('+20 minutes');
+
+        $kept = $this->reviewedOnGit(self::neutral());
+        $this->passAt('+30 minutes');
+
+        self::assertSame([['changes', 'neutral'], ['changes', 'neutral']], $this->votesAndClassesOf($kept));
+        self::assertSame([1, 1], [count($this->keptFrom()), $this->fixture->changeRequests()->completedCycles('alpha', RecordedHandedOverPull::ADDRESS)]);
+        // One of each reviewer, because the kept verdicts repeat the findings under the ids they have.
+        self::assertCount(2, $this->fixture->storedFindings(RecordedHandedOverPull::ADDRESS));
+    }
+
+    private function approvedHeadBesideTheSameFileOnMain(): string
+    {
+        $reviewed = $this->reviewedHeadBesideTheSameFileOnMain(self::neutral());
+        self::reviewAt('2026-11-25T10:14:00Z', 'APPROVED')($this->pull->owner, $this->head);
+        $this->passAt('+15 minutes');
+
+        return $reviewed;
+    }
+
+    // The file is on main first, because only then can both sides change it and git still merge them by itself.
+    private function reviewedHeadBesideTheSameFileOnMain(VerdictPerRole $vendor): string
+    {
+        $this->move = HeadMoveKind::CleanMergeOfBase;
+        $this->scenario->commitOn('main', 'bin/check', self::checkOf('first', 'last'));
+        $this->scenario->updateMainInTheMirror();
+        $this->openPullOf('bin/check', self::checkOf('changed', 'last'));
+        $this->pull->ciConclusion = null;
+        $this->passAt('+0 minutes');
+        $reviewed = $this->reviewedOnGit($vendor);
+        $this->pull->ciConclusion = 'success';
+        $this->passAt('+10 minutes');
+
+        return $reviewed;
+    }
+
+    private static function checkOf(string $first, string $last): string
+    {
+        return $first."\n".str_repeat("kept\n", 12).$last."\n";
+    }
+
+    private function mainChangesTheSameFile(): void
+    {
+        $this->scenario->commitOn('main', 'bin/check', self::checkOf('first', 'changed on main'));
+        $this->scenario->updateMainInTheMirror();
+    }
+
+    private function mergeMainAlone(): void
+    {
+        $this->mainChangesTheSameFile();
+        $this->head = $this->scenario->mergeMainOn('intakt/task');
+        $this->showTheMergedHead();
+    }
+
+    private function showTheMergedHead(): void
+    {
+        $this->scenario->fetchIntoTheMirror('intakt/task');
+        $this->pull->mainInHead = $this->scenario->tipOf('main');
+        $this->pull->pushed($this->head);
+    }
+
+    // On the work tree's own commits, because only git there can show that a head merges main and nothing else.
+    private function reviewedOnGit(VerdictPerRole $vendor): string
+    {
+        $like = $this->fixture->commandFor(RecordedHandedOverPull::ADDRESS, 2);
+        $subject = new ReviewSubject('alpha', $this->scenario->work->path, RoundFixture::TASK, $this->scenario->work->diff($this->pull->mainInHead, $this->head));
+        $identity = new VerdictIdentity(new CommitRange(new CommitId($this->pull->mainInHead), new CommitId($this->head)), $like->target->identity->terms);
+        $sent = count($this->fixture->bus->messages);
+        $roundId = $this->fixture->startHandlerOn($this->fixture->bus)(new RunReviewRound(new ReviewTarget($subject, $identity), $like->panel, $like->round));
+        $this->entities()->persist(new StartedRound('alpha', $this->listed(), $roundId));
+        $this->entities()->flush();
+        foreach (array_filter(array_slice($this->fixture->bus->messages, $sent), static fn (object $message): bool => $message instanceof ReviewWithReviewer) as $message) {
+            $this->arrives($message, $vendor);
+        }
+        $this->judge($vendor);
+
+        return $roundId;
+    }
+
+    private static function rejecting(ProtectedClass $class): VerdictPerRole
+    {
+        return new VerdictPerRole(otherwise: new Verdict(Decision::Changes, [new Finding('N1', Severity::P2, 'bin/check', 1, null, 'The first line drops a check.', FixableBy::Developer, false, null, null)], [], [], protected: $class, protected_reason: 'It keeps the rest.'));
+    }
+
+    /**
+     * @return list<array{mixed, mixed}>
+     */
+    private function votesAndClassesOf(string $roundId): array
+    {
+        return array_map(static function (RoundReviewer $reviewer): array {
+            $stored = (array) json_decode((string) $reviewer->verdictJson(), true, flags: JSON_THROW_ON_ERROR);
+
+            return [$stored['verdict'] ?? null, $stored['protected'] ?? null];
+        }, $this->fixture->round($roundId)->reviewers());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function keptFrom(): array
+    {
+        return array_values(array_filter(array_map(static fn (RecordedEvent $line): ?string => PayloadFields::of($line)->text('kept_from'), iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::JudgeDone), false))));
     }
 
     private static function neutral(): VerdictPerRole
