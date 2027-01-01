@@ -520,11 +520,11 @@ final class WatchedHeadsTest extends TestCase
             ...$ending,
         ];
         $asked = [...$lines, [LedgerEventKind::OwnerAsked, ['head' => 'c', 'decision' => 'dependency_change:three']]];
-        $states = fn (array $lines): array => [$this->after($lines)->protectedAskStateAt('widget', self::FIX, 'c'), $this->after($lines)->protectedAskAt('widget', self::FIX, 'c')?->state, $this->after($lines)->areOwnerDecisionsSettledAt(new ListedHead('widget', self::FIX, 'c'))];
+        $states = static fn (WatchedHeads $heads): array => [$heads->protectedAskStateAt('widget', self::FIX, 'c'), $heads->protectedAskAt('widget', self::FIX, 'c')?->state, $heads->areOwnerDecisionsSettledAt(new ListedHead('widget', self::FIX, 'c'))];
 
-        self::assertSame([null, null, false], $states($lines));
-        self::assertSame([ProtectedAskState::Open, ProtectedAskState::Open, true], $states($asked));
-        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Approved, true], $states([...$asked, self::approved('c', '12:00:00')]));
+        self::assertSame([null, null, false], $states($this->after($lines)));
+        self::assertSame([ProtectedAskState::Open, ProtectedAskState::Open, true], $states($this->after($asked)));
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Approved, true], $states($this->after([...$asked, self::approved('c', '12:00:00')])));
     }
 
     /**
@@ -615,11 +615,11 @@ final class WatchedHeadsTest extends TestCase
     }
 
     /**
-     * @return array{LedgerEventKind, array<string, mixed>}
+     * @return array<string, mixed>
      */
-    private static function sentBack(string $head, string $time): array
+    private static function packages(string $digest, string ...$packages): array
     {
-        return [LedgerEventKind::OwnerSentBackHead, ['head' => $head, 'decided_at' => '2026-12-20T'.$time.'+00:00']];
+        return ['decision' => 'dependency_change:'.$digest, 'findings' => array_map(static fn (string $package): array => ['subject' => $package, 'reason' => 'ships binaries'], array_values($packages))];
     }
 
     /**
@@ -630,13 +630,12 @@ final class WatchedHeadsTest extends TestCase
         return [LedgerEventKind::OwnerApprovalsVoided, ['head' => $head, 'voided_until' => '2026-12-20T'.$until.'+00:00']];
     }
 
-    // A dependency change with one finding about each package.
     /**
-     * @return array<string, mixed>
+     * @return array{LedgerEventKind, array<string, mixed>}
      */
-    private static function packages(string $digest, string ...$packages): array
+    private static function sentBack(string $head, string $time): array
     {
-        return ['decision' => 'dependency_change:'.$digest, 'findings' => array_map(static fn (string $package): array => ['subject' => $package, 'reason' => 'ships binaries'], array_values($packages))];
+        return [LedgerEventKind::OwnerSentBackHead, ['head' => $head, 'decided_at' => '2026-12-20T'.$time.'+00:00']];
     }
 
     /**

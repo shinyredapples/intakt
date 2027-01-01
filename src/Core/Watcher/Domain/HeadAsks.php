@@ -82,12 +82,6 @@ final readonly class HeadAsks
         return $answers;
     }
 
-    // Asked of every merge in the row, because the owner can take the approval back on any of them.
-    private function unlessEndedOn(string $head, ?HeadAnswer $kept): ?HeadAnswer
-    {
-        return $kept instanceof HeadAnswer && $kept->isApproval() && $this->answers->endKeptApprovalOn($head, $kept->approval) ? null : $kept;
-    }
-
     private function keptOf(string $merged, ?HeadAnswer $keptThere): ?HeadAnswer
     {
         $answer = $this->answerWith($merged, $keptThere);
@@ -98,6 +92,12 @@ final readonly class HeadAsks
             // Not for a request a verdict raised, because a reviewer's class belongs to the head it judged and this one gets its own.
             default => $keptThere instanceof HeadAnswer || $this->isAskedAboutAsAWhole($merged) ? new HeadAnswer(ProtectedAskState::Open) : null,
         };
+    }
+
+    // Asked of every merge in the row, because the owner can take the approval back on any of them.
+    private function unlessEndedOn(string $head, ?HeadAnswer $kept): ?HeadAnswer
+    {
+        return $kept instanceof HeadAnswer && $kept->isApproval() && $this->answers->endKeptApprovalOn($head, $kept->approval) ? null : $kept;
     }
 
     private function answerWith(string $head, ?HeadAnswer $kept): ?HeadAnswer

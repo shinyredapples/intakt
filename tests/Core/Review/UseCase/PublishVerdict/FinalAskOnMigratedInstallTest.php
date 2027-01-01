@@ -136,8 +136,8 @@ use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot\BuildOnASlot;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Merge\LandingRig;
-use Intakt\Tests\Core\Review\UseCase\LimitOwnerWaits\AfterFirstReadOf;
 use Intakt\Tests\Core\Review\SampleIdentity;
+use Intakt\Tests\Core\Review\UseCase\LimitOwnerWaits\AfterFirstReadOf;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\StandingQueryBus;
@@ -241,7 +241,8 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
     private int $judged = 0;
 
-    // Set by a test whose two reviewers share one role, as two rules of a panel can give them.
+    // Another name only in the test of two reviewers that share one, because two rules of a panel can give both the same role.
+    /** @var non-empty-string */
     private string $secondRole = 'role-2';
 
     public function testAProtectedHeadIsAskedAboutOnItsFirstPassAndHoldsNoBuildSlotWhileItWaits(): void
@@ -2166,7 +2167,14 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     public function testACleanMergeKeepsNoVoteWhenTwoReviewersOfARoundShareARole(): void
     {
         $this->secondRole = 'role-1';
-        $vendor = new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, [new Finding('N1', Severity::P2, 'bin/check', 1, null, 'The first line drops a check.', FixableBy::Developer, false, null, null)], [], [], protected: ProtectedClass::Neutral, protected_reason: 'It keeps the rest.')], otherwise: self::judged(ProtectedClass::Neutral));
+        $vendor = new VerdictPerRole(['Look at part 2.' => new Verdict(
+            Decision::Changes,
+            [new Finding('N1', Severity::P2, 'bin/check', 1, null, 'The first line drops a check.', FixableBy::Developer, false, null, null)],
+            [],
+            [],
+            protected: ProtectedClass::Neutral,
+            protected_reason: 'It keeps the rest.',
+        )], otherwise: self::judged(ProtectedClass::Neutral));
         $this->reviewedHeadBesideTheSameFileOnMain($vendor);
         $this->mergeMainAlone();
         $this->pull->ciConclusion = null;
@@ -2190,7 +2198,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->reviewedOnGit(new VerdictPerRole());
         $this->passAt('+2 minutes');
         $this->mergeMainAlone();
-        self::assertSame(1,$this->entities()->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = '' WHERE round_number = 1"));
+        self::assertSame(1, $this->entities()->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = '' WHERE round_number = 1"));
 
         $anew = $this->reviewedOnGit(self::rejecting(ProtectedClass::Neutral));
 

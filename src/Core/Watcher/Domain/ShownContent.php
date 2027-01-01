@@ -10,7 +10,7 @@ use Intakt\Core\Platform\Contract\Redaction;
 // What one decision of a head puts before the owner: its kind and each path, floor and finding, because a clean merge of main can give the same content another digest and the same kind another path.
 final readonly class ShownContent
 {
-    // What the ledger writes for bytes that are not UTF-8.
+    // Looked for too, because the ledger writes it for any bytes that are not UTF-8.
     private const string SUBSTITUTED = "\u{FFFD}";
 
     /**

@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\HeadsAsDecided;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\StandingHandOvers;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
@@ -27,6 +28,7 @@ use stdClass;
 #[Group('persistence')]
 #[CoversClass(StandingHandOvers::class)]
 #[CoversClass(EscalationsOfChange::class)]
+#[CoversClass(HeadsAsDecided::class)]
 #[UsesClass(RecordRecurringP1s::class)]
 #[UsesClass(EscalationStillPending::class)]
 #[UsesClass(RecurringP1HandedOver::class)]
@@ -89,7 +91,9 @@ final class StandingHandOversTest extends KernelTestCase
     public function testAHandOverStandsThroughEveryCleanMergeThatKeepsTheHandedOverDecisionUntilAHeadIsJudgedAnewWithoutTheP1(): void
     {
         $this->handedOverOnTheThirdHead();
-        $this->keptAt('e', $this->keptAt('d', $this->roundAtTheThirdHead()));
+        $handedOver = $this->roundAtTheThirdHead();
+        $merged = $this->keptAt('d', $handedOver);
+        $this->keptAt('e', $merged);
         self::assertTrue($this->isRefused());
 
         // On the merged head itself, because a second look at it shows no newer head.
@@ -652,20 +656,11 @@ final class StandingHandOversTest extends KernelTestCase
         return $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE);
     }
 
-    private function isRefused(): bool
-    {
-        try {
-            $this->outcome();
-
-            return false;
-        } catch (TaskHandedOverOnRecurringP1) {
-            return true;
-        }
-    }
-
     private function roundAtTheThirdHead(): string
     {
-        return array_first($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver))['round'] ?? self::fail('No round was handed over.');
+        $round = array_first($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver))['round'] ?? null;
+
+        return is_string($round) ? $round : self::fail('No round was handed over.');
     }
 
     // As VerdictStepDone::keptIn() writes it: the act list of the round it keeps, without the keys.
@@ -676,6 +671,17 @@ final class StandingHandOversTest extends KernelTestCase
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
 
         return $round;
+    }
+
+    private function isRefused(): bool
+    {
+        try {
+            $this->outcome();
+
+            return false;
+        } catch (TaskHandedOverOnRecurringP1) {
+            return true;
+        }
     }
 
     private function outcomeWhileJudgedDuringEveryRead(): void
