@@ -2308,8 +2308,9 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         yield 'the owner sent it back and no pass came before the next merge' => [static function (self $test): void { self::reviewAt('2026-11-25T10:04:00Z', 'CHANGES_REQUESTED')($test->pull->owner, $test->head); }];
         yield 'a later round of it asks for changes' => [static function (self $test): void { $test->openedAgain(self::flagging(Severity::P2)); }];
         yield 'its verdict was withdrawn' => [static function (self $test): void {
-            self::assertSame(1, $test->entities()->getConnection()->executeStatement('UPDATE review_round SET verdicts_stale = 1 WHERE round_number = 2'));
-            $test->entities()->clear();
+            $kept = $test->entities()->getRepository(ReviewRound::class)->findOneBy(['change.number' => 2]) ?? self::fail('The first merge has no round.');
+            $kept->markVerdictsStale();
+            $test->entities()->flush();
         }];
     }
 
