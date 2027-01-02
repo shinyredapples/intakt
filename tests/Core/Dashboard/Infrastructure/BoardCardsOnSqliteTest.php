@@ -326,7 +326,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
     }
 
-    // Both boards, because the status's waiting_for_owner lists the Waiting on you cards of boardOf() while the board page reads cardReadOf(), each on the snapshot its caller read.
+    // Both boards, because the status's waiting_for_owner lists the Waiting on you cards of statusBoardOf() while the board page reads cardReadOf(), each on the snapshot its caller read.
     public function testABoardFromALedgerSnapshotWithoutTheStoredLatestRoundIgnoresItsStatus(): void
     {
         $fixture = new RoundFixture(self::getContainer());
@@ -337,10 +337,10 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf(BoardColumn::WaitingOnYou));
 
         $cards = $this->everyCardPriced($this->pages()->cardReadOf($snapshot));
-        $full = $this->pages()->boardOf($snapshot);
+        $status = $this->pages()->statusBoardOf($snapshot);
 
         self::assertSame([0, 1], [$cards->countOf(BoardColumn::WaitingOnYou), $cards->countOf(BoardColumn::Done)]);
-        self::assertSame([], $full->cardsIn(BoardColumn::WaitingOnYou));
+        self::assertSame([], $status->cardsIn(BoardColumn::WaitingOnYou));
     }
 
     // Ledger first and status after the publication, because a board read racing a publication takes them in that order (decision 1 of the fourth round on #4932); the open round then shows the owner ask early, as the label does.

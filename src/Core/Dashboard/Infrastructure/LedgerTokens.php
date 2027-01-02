@@ -24,8 +24,12 @@ final class LedgerTokens
     /** @var array<string, TokenFigures> */
     private array $usedByCall = [];
 
+    /** @var array<string, TokenFigures>|null */
+    private ?array $totals = null;
+
     public function add(UsageStarted|UsageSettled|UsageUnsettled $usage): void
     {
+        $this->totals = null;
         if ($usage instanceof UsageStarted) {
             $this->tieToRound($usage);
 
@@ -54,15 +58,9 @@ final class LedgerTokens
 
     public function ofRound(string $round): TokenFigures
     {
-        $sum = TokenFigures::none();
+        $this->totals ??= $this->byRound();
 
-        foreach ($this->usedByCall as $call => $used) {
-            if (($this->roundOfCall[$call] ?? null) === $round) {
-                $sum = $sum->plus($used);
-            }
-        }
-
-        return $sum;
+        return $this->totals[$round] ?? TokenFigures::none();
     }
 
     // The ids come from the values' keys turned back into text, because PHP turns a key of digits into an integer.
@@ -88,6 +86,23 @@ final class LedgerTokens
         foreach ($ended->usages as $row) {
             $this->usedByCall[$ended->call] = ($this->usedByCall[$ended->call] ?? TokenFigures::none())->plus($row->figures());
         }
+    }
+
+    // Sum once after all starts and endings because a start can arrive after its ending.
+    /**
+     * @return array<string, TokenFigures>
+     */
+    private function byRound(): array
+    {
+        $totals = [];
+        foreach ($this->usedByCall as $call => $used) {
+            $round = $this->roundOfCall[$call] ?? null;
+            if (null !== $round) {
+                $totals[$round] = ($totals[$round] ?? TokenFigures::none())->plus($used);
+            }
+        }
+
+        return $totals;
     }
 
     /**

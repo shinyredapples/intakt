@@ -71,7 +71,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->judgeRound('r1');
         $ledger->startRoundOf('feat/a', 'r2', 2);
 
-        $cards = $this->pagesOn($ledger)->board()->cardsIn(BoardColumn::InReview);
+        $cards = $this->pagesOn($ledger)->cardRead()->board()->cardsIn(BoardColumn::InReview);
 
         self::assertSame([['r1', 'r2']], array_map(static fn (Review $card): array => array_map(static fn (ReviewedRound $round): string => $round->round, $card->rounds), $cards));
     }
@@ -137,7 +137,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->judgeRound('r1');
 
-        $board = $this->pagesOn($ledger)->board();
+        $board = $this->pagesOn($ledger)->cardRead()->board();
 
         self::assertSame([1, 0], [$board->countOf(BoardColumn::Done), $board->countOf(BoardColumn::InReview)]);
     }
@@ -148,7 +148,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRound('r1', 'alpha');
         $ledger->startRound('r2', 'alpha');
 
-        self::assertSame(2, $this->pagesOn($ledger)->board()->countOf(BoardColumn::InReview));
+        self::assertSame(2, $this->pagesOn($ledger)->cardRead()->board()->countOf(BoardColumn::InReview));
     }
 
     public function testRoundsOfDifferentChangesAreSeparateCards(): void
@@ -157,7 +157,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->startRoundOf('feat/b', 'r2', 1);
 
-        self::assertSame(2, $this->pagesOn($ledger)->board()->countOf(BoardColumn::InReview));
+        self::assertSame(2, $this->pagesOn($ledger)->cardRead()->board()->countOf(BoardColumn::InReview));
     }
 
     public function testRoundsWhoseIdsAreDigitsAreCardsOnTheBoard(): void
@@ -166,7 +166,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', '42', 1);
         $ledger->startRound('7', 'alpha');
 
-        self::assertSame(2, $this->pagesOn($ledger)->board()->countOf(BoardColumn::InReview));
+        self::assertSame(2, $this->pagesOn($ledger)->cardRead()->board()->countOf(BoardColumn::InReview));
     }
 
     public function testTheRoundsOfOneChangeWithDigitIdsAreOneCard(): void
@@ -175,12 +175,12 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', '42', 1);
         $ledger->startRoundOf('feat/a', '43', 2);
 
-        self::assertSame(1, $this->pagesOn($ledger)->board()->countOf(BoardColumn::InReview));
+        self::assertSame(1, $this->pagesOn($ledger)->cardRead()->board()->countOf(BoardColumn::InReview));
     }
 
     public function testAnEmptyLedgerGivesABoardWithNoCards(): void
     {
-        $board = $this->pagesOn(new DashboardLedger())->board();
+        $board = $this->pagesOn(new DashboardLedger())->cardRead()->board();
 
         self::assertSame(array_fill(0, 9, 0), array_map($board->countOf(...), BoardColumn::cases()));
     }
@@ -191,7 +191,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->startRoundOf('feat/a', 'r1', 1);
         $ledger->startRoundOf('feat/a', 'r2', 2);
 
-        $card = $this->pagesOn($ledger)->board()->cardsIn(BoardColumn::InReview)[0];
+        $card = $this->everyCardPriced($this->pagesOn($ledger)->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         self::assertSame(1.0, $card->cost()->usd);
     }
@@ -201,7 +201,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger = new DashboardLedger();
         $ledger->startRoundOf('feat/a', 'r1', 1);
 
-        $card = $this->pagesOn($ledger, ['alpha'])->board()->cardsIn(BoardColumn::InReview)[0];
+        $card = $this->everyCardPriced($this->pagesOn($ledger, ['alpha'])->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         self::assertSame(ReplayMark::Replay, $card->latest()->mark);
     }
@@ -211,7 +211,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger = new DashboardLedger();
         $ledger->startRoundOf('feat/a', 'r1', 1);
 
-        $card = $this->pagesOn($ledger, ['beta'])->board()->cardsIn(BoardColumn::InReview)[0];
+        $card = $this->everyCardPriced($this->pagesOn($ledger, ['beta'])->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         self::assertSame(ReplayMark::Live, $card->latest()->mark);
     }
@@ -231,7 +231,7 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger = new DashboardLedger();
         $ledger->startRoundOf('feat/a', 'r1', 1);
 
-        $card = $this->pagesOn($ledger, ['alpha'], ['r1' => ReplayMark::Live])->board()->cardsIn(BoardColumn::InReview)[0];
+        $card = $this->everyCardPriced($this->pagesOn($ledger, ['alpha'], ['r1' => ReplayMark::Live])->cardRead())->cardsIn(BoardColumn::InReview)[0];
 
         self::assertSame(ReplayMark::Live, $card->latest()->mark);
     }
@@ -381,7 +381,9 @@ final class LedgerReviewPagesTest extends TestCase
         $ledger->failReviewer('c1', 'correctness', 'timeout');
         $pages = $this->pagesOn($ledger, ['beta']);
 
-        self::assertSame($this->shownOn($pages->board()), $this->shownOn($this->everyCardPriced($pages->cardRead())));
+        $complete = new Board(new MockClock()->now(), $pages->reviewsWithoutStatusOf($ledger->readInOrder()));
+
+        self::assertSame($this->shownOn($complete), $this->shownOn($this->everyCardPriced($pages->cardRead())));
     }
 
     // Two rounds on the shown review, so a batch that priced only its latest round would cost 0.5, and an off-page review, so a card left off the page proves it stays unpriced and unmarked.

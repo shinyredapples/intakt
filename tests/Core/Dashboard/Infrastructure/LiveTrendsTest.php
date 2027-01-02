@@ -184,7 +184,7 @@ final class LiveTrendsTest extends KernelTestCase
             throw new RuntimeException('Failed read '.$reads.'.');
         };
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturnCallback($failing);
+        $ledger->method('readOfKinds')->willReturnCallback($failing);
         $ledger->method('readOfKind')->willReturnCallback($failing);
 
         $this->trendsOn($ledger, new PublishedLiveEvents())->publishTheTrends();
@@ -200,7 +200,7 @@ final class LiveTrendsTest extends KernelTestCase
     public function testALedgerThatCannotBeReadIsLoggedWithTheRoundAndNotThrown(): void
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willThrowException(new RuntimeException('The ledger is gone.'));
+        $ledger->method('readOfKinds')->willThrowException(new RuntimeException('The ledger is gone.'));
         $round = Uuid::v7();
 
         $this->trendsOn($ledger, new PublishedLiveEvents())->publishLatest($round);
@@ -213,7 +213,7 @@ final class LiveTrendsTest extends KernelTestCase
     public function testALedgerThatCannotBeReadDuringAReplayIsLoggedWithoutARoundAndNotThrown(): void
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willThrowException(new RuntimeException('The ledger is gone.'));
+        $ledger->method('readOfKinds')->willThrowException(new RuntimeException('The ledger is gone.'));
 
         $this->trendsOn($ledger, new PublishedLiveEvents())->publishTheTrends();
 
@@ -228,7 +228,7 @@ final class LiveTrendsTest extends KernelTestCase
         $ledger = $this->ledgerWithEveryStageOfAReview();
         $statuses = new CountedLatestStatus(ReviewStatus::WithBuilder);
         $pages = $this->pagesOn($ledger, $statuses);
-        $before = $pages->board();
+        $before = $pages->statusBoardOf($ledger->readInOrder());
         $askedByTheBoard = $statuses->takeAsked();
 
         $this->trendsOf($ledger, $pages, new PublishedLiveEvents())->publishTheTrends();
@@ -236,7 +236,7 @@ final class LiveTrendsTest extends KernelTestCase
         self::assertSame([], $statuses->takeAsked());
         self::assertSame([], $this->logged());
         self::assertEqualsCanonicalizing(['judged', 'demo', 'starting', 'active'], $askedByTheBoard);
-        self::assertEquals($before->cardsIn(BoardColumn::InReview), $pages->board()->cardsIn(BoardColumn::InReview));
+        self::assertEquals($before->cardsIn(BoardColumn::InReview), $pages->statusBoardOf($ledger->readInOrder())->cardsIn(BoardColumn::InReview));
         self::assertSame($askedByTheBoard, $statuses->takeAsked());
         self::assertNotNull($pages->reviewOf('judged'));
         self::assertSame(['judged'], $statuses->takeAsked());
@@ -246,7 +246,13 @@ final class LiveTrendsTest extends KernelTestCase
     {
         $ledger = $this->ledgerWithEveryStageOfAReview();
         $pages = $this->pagesOn($ledger, new CountedLatestStatus(ReviewStatus::WithBuilder));
-        $reviews = $pages->reviewsOf($ledger->readInOrder());
+        $reviews = [];
+        foreach (['judged', 'demo', 'starting', 'active'] as $round) {
+            $review = $pages->reviewOf($round);
+            self::assertNotNull($review);
+            $reviews[] = $review;
+        }
+
         $withStatus = new TrendsReading(
             array_merge([], ...array_map(static fn (Review $review): array => $review->rounds, $reviews)),
             new Board(new MockClock('2026-12-22 12:00:00')->now(), $reviews)->upNext($this->queuedRounds()->in($ledger->readInOrder())),

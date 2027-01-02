@@ -355,7 +355,10 @@ final class LedgerReviewsTest extends TestCase
     private function reviewsOf(RecordedEvent ...$events): array
     {
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturn(new RecordedEvents(array_values($events)));
+        $ledger->method('readOfKinds')->willReturnCallback(static fn (LedgerEventKind ...$kinds): RecordedEvents => new RecordedEvents(array_values(array_filter(
+            $events,
+            static fn (RecordedEvent $row): bool => in_array($row->event->kind, $kinds, true),
+        ))));
 
         return $this->listOf($ledger);
     }

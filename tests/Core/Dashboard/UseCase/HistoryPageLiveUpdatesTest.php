@@ -156,6 +156,26 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertStringContainsString('match='.rawurlencode(DashboardTopics::HISTORY), (string) $source->getAttribute('src'));
     }
 
+    public function testAnOlderPageListensOnlyToTheShellWhileTheFullHistoryStillTakesLiveRows(): void
+    {
+        $this->browser->disableReboot();
+        $this->record(['actor' => 'older']);
+        $cursor = $this->record(['actor' => 'newer'])->id->toRfc4122();
+        $older = $this->browser->request('GET', '/history?after='.$cursor);
+        $source = (string) $older->filter('turbo-mercure-stream-source')->attr('src');
+
+        self::assertSame('older', $older->filter('.ledger .who')->text());
+        self::assertStringContainsString(rawurlencode(DashboardTopics::SHELL), $source);
+        self::assertStringNotContainsString(rawurlencode(DashboardTopics::HISTORY), $source);
+        self::assertStringNotContainsString('last_event_id', $source);
+
+        $all = $this->browser->request('GET', '/history?all=1&after='.$cursor);
+        $live = (string) $all->filter('turbo-mercure-stream-source')->attr('src');
+        self::assertCount(2, $all->filter('.ledger .who'));
+        self::assertStringContainsString(rawurlencode(DashboardTopics::HISTORY), $live);
+        self::assertStringContainsString('last_event_id', $live);
+    }
+
     public function testEveryDashboardPageGrantsTheHistoryTopicSoASharedCookieKeepsAHistoryTabListening(): void
     {
         self::assertContains(DashboardTopics::HISTORY, LivePageRendering::listenerGrants()['exact']);

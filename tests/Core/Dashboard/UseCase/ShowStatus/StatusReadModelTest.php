@@ -43,9 +43,11 @@ use Intakt\Core\Dashboard\UseCase\ShowStatus\OverdueGreenHeads;
 use Intakt\Core\Dashboard\UseCase\ShowStatus\ProjectStatuses;
 use Intakt\Core\Dashboard\UseCase\ShowStatus\StatusReadModel;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
@@ -623,9 +625,22 @@ final class StatusReadModelTest extends TestCase
     public function testAHeadTheWatcherReadsAgainWhileTheStatusIsReadIsReportedOnce(): void
     {
         $this->ledger->failHead('alpha', '8', 1);
-        $this->readFrom = new LedgerWrittenAfterRead($this->ledger, 2, fn () => $this->ledger->keepHeadPending('alpha', '8', 'a'));
+        $ledger = self::createMock(Ledger::class);
+        $ledger->expects(self::never())->method('readInOrder');
+        $ledger->expects(self::once())->method('readOfKinds')->willReturnCallback(function (LedgerEventKind ...$kinds): RecordedEvents {
+            self::assertNotContains(LedgerEventKind::UsageRecorded, $kinds);
+            self::assertNotContains(LedgerEventKind::ReviewerFindingsRecorded, $kinds);
+            $events = $this->ledger->readOfKinds(...$kinds);
+            $this->ledger->keepHeadPending('alpha', '8', 'a');
 
-        self::assertSame(['8'], array_column($this->projectOf($this->read(), 'alpha')['guard_decisions'], 'change'));
+            return $events;
+        });
+        $this->readFrom = $ledger;
+
+        $project = $this->projectOf($this->read(), 'alpha');
+        self::assertSame(['8'], array_column($project['guard_decisions'], 'change'));
+        self::assertSame(['failed'], array_column($project['guard_decisions'], 'decision'));
+        self::assertSame([], $project['needs_you']);
     }
 
     public function testAHandedOverHeadIsANeedsYouItemAndNoGuardDecision(): void

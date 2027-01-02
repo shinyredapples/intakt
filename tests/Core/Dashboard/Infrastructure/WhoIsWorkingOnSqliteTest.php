@@ -83,7 +83,7 @@ final class WhoIsWorkingOnSqliteTest extends KernelTestCase
         $costs = new FixedRoundCosts(Cost::inUsd(0.5));
         $pages = new LedgerReviewPages($clock, $ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
 
-        $lanes = $pages->board()->whoIsWorking()->lanes();
+        $lanes = $pages->lanesOf($ledger->readInOrder())->whoIsWorking()->lanes();
 
         self::assertSame([['r1-security', 'security', 'alpha', '42', '2026-10-28T12:05:00+00:00']], array_map(static fn (Lane $lane): array => [$lane->reviewer, $lane->role, $lane->project, $lane->change, $lane->since->format('c')], $lanes));
     }

@@ -173,7 +173,7 @@ $everyCardPriced = static function () use ($pages, $events): mixed {
     return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
 };
 printf("card reviews %.0f ms\n", median($everyCardPriced));
-printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->boardOf($events)));
+printf("full reviews %.0f ms\n", median(static fn (): mixed => $pages->reviewsWithoutStatusOf($events)));
 // The card read alone since #4859, as the live push runs it, timed apart from the banners' reads (the board page places its cards from the banners' whole-ledger read instead): the placing rows read by kind, then the reviewers and calls of the cards the first pages show and of the reviews in progress.
 $boundedCards = static function () use ($pages): Board {
     $read = $pages->cardRead();

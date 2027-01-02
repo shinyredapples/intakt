@@ -27,7 +27,7 @@ final readonly class BootChecks
         // Redacted as on the board, because a boot reason can quote a tool's output.
         return array_map(
             fn (FailingMain $main): FailingMain => new FailingMain($main->project, $main->main, $main->toolFingerprint, $this->redactor->redact($main->reason)),
-            $this->failingMains->in($this->ledger->readInOrder()),
+            $this->failingMains->in($this->ledger->readOfKinds(...FailingMains::KINDS)),
         );
     }
 }

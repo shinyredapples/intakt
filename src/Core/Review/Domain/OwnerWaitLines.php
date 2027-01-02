@@ -43,7 +43,7 @@ final readonly class OwnerWaitLines
             // The one before when the line names none, because the lines of a held push's wait hold no priority.
             $priority = TaskPriority::tryFrom($fields->text('priority') ?? '') ?? $before->priority ?? TaskPriority::Normal;
             // Its first place also after it left, because a head that was unready for a moment must not lose its turn to a younger one.
-            $byKey[$request->key()] = new StandingOwnerWait($request, $priority, $line->event->kind, $before->since ?? $position);
+            $byKey[$request->key()] = new StandingOwnerWait($request, $priority, $line->event->kind, $before->since ?? $position, $position);
         }
 
         $this->byKey = $byKey;
@@ -58,7 +58,7 @@ final readonly class OwnerWaitLines
         return $standing?->request->commit() === $request->commit() && !$standing->hasEnded() ? $standing : null;
     }
 
-    // Another commit that joined or the request's own that left, because either can be newer than what the request was looked at with. Told by the place where a commit joined, because one that went and came back joined anew.
+    // Another commit that joined or the request's own that left, because either can be newer than what the request was looked at with. The same commit keeps its age across waits, so only the last position tells two ends apart.
     public function changedSince(self $earlier, QueuedRequest $request): bool
     {
         $now = $this->byKey[$request->key()] ?? null;
@@ -68,7 +68,7 @@ final readonly class OwnerWaitLines
             return false;
         }
 
-        return $now?->since !== $before?->since || ($isItsOwn && $now->newest !== $before?->newest);
+        return $now?->since !== $before?->since || ($isItsOwn && $now->lastPosition !== $before?->lastPosition);
     }
 
     // Whichever commit is queued, because the one that leaves may be a revision nobody holds any more.
@@ -84,7 +84,7 @@ final readonly class OwnerWaitLines
     {
         $before = $this->byKey[$request->key()] ?? null;
 
-        return new StandingOwnerWait($request, $priority, LedgerEventKind::OwnerWaitQueued, $before?->request->commit() === $request->commit() ? $before->since : $this->next);
+        return new StandingOwnerWait($request, $priority, LedgerEventKind::OwnerWaitQueued, $before?->request->commit() === $request->commit() ? $before->since : $this->next, $this->next);
     }
 
     // Without the held pushes, because their places are counted from their recorded waits.

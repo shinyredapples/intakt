@@ -183,7 +183,7 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
 
             return [];
         });
-        $pushes = new PushesBeforeTheOwner($this->waits, $questions, $this->tasks, ['alpha' => [], 'beta' => []]);
+        $pushes = new PushesBeforeTheOwner($this->waits, $questions, ['alpha' => [], 'beta' => []]);
         $places = new OwnerPlaces($this->fixture->ledger(), new LockFactory(new InMemoryStore()), $this->fixture->headsBeforeTheOwner(), $pushes, $this->tasks, $this->tasks, $this->cap);
         $builds = new BuildsBeforeTheOwner($this->fixture->ledger(), new TaskOfChange($this->fixture->ledger(), self::createStub(IssueReads::class)), $places);
 
@@ -275,7 +275,7 @@ final class BuildsBeforeTheOwnerOnSqliteTest extends KernelTestCase
 
     private function places(?Ledger $ledger = null): OwnerPlaces
     {
-        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), new LockFactory(new InMemoryStore()), $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, $this->cap);
+        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), new LockFactory(new InMemoryStore()), $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($ledger), $this->tasks, $this->tasks, $this->cap);
     }
 
     private static function address(int $number): string

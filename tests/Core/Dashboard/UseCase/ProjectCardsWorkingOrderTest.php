@@ -54,7 +54,7 @@ final class ProjectCardsWorkingOrderTest extends WebTestCase
             $this->started('round-3', 'second-change', 2),
         ]);
         $container = self::getContainer();
-        // The board reads the whole ledger and the cards read the rows that place them, so both see the same rows.
+        // Use the same placement rows so both views break ties from the same ledger.
         $container->set(Ledger::class, self::createConfiguredStub(Ledger::class, ['readInOrder' => $events, 'readOfKinds' => $events, 'readOfKind' => new RecordedEvents([]), 'readOfKindsFrom' => new RecordedEvents([]), 'readOfKindAfter' => new RecordedEvents([])]));
         $container->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
         // Empty slots in a database of their own, because the card reads the slot marks beside the open count and this test creates no schema.
@@ -77,7 +77,7 @@ final class ProjectCardsWorkingOrderTest extends WebTestCase
         $card = array_find($cards->now(), static fn (ProjectCard $card): bool => 'alpha' === $card->name);
         self::assertInstanceOf(ProjectCard::class, $card);
 
-        self::assertSame(['first-change', 'second-change'], array_column($pages->board()->workingNow(), 'title'));
+        self::assertSame(['first-change', 'second-change'], array_column($pages->statusBoardOf($events)->workingNow(), 'title'));
         self::assertSame(['first-change', 'second-change'], array_column($card->working, 'title'));
     }
 

@@ -87,6 +87,35 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
         self::assertSame($counts, !$this->places()->take(self::ready()));
     }
 
+    public function testAQueueDecisionReadsTheHeldAndQueuedTasksTogetherAndTheNextDecisionReadsAgain(): void
+    {
+        $this->fillThePlaces();
+        $places = $this->places();
+        $push = self::push('alpha', 7, 'd');
+        self::assertFalse($places->take($push));
+        self::assertFalse($places->take(self::push('alpha', 8, 'e')));
+
+        $this->tasks->ended = ['alpha 1'];
+
+        self::assertTrue($places->take($push));
+        self::assertSame(3, $this->tasks->queueReads);
+    }
+
+    public function testTheListingCannotEndAPushThatStartsWaitingDuringThePriorityRead(): void
+    {
+        $this->waits->begin(self::push('alpha', 1, 'a'));
+        $this->waits->begin(self::push('alpha', 2, 'b'));
+        $late = self::push('alpha', 3, 'c');
+        // The listing lacks the new task because it was taken before the push began to wait.
+        $this->tasks->ended = ['alpha 3'];
+        $this->tasks->duringTheNextRead = fn () => $this->waits->begin($late);
+
+        $taken = $this->places()->take(self::push('alpha', 7, 'd'));
+
+        self::assertEquals($late, $this->waits->of('alpha', 3));
+        self::assertFalse($taken);
+    }
+
     public function testTheQueuedMergeRequestTakesThePlaceAHeldPushGivesBack(): void
     {
         $this->fillThePlaces();
@@ -176,7 +205,7 @@ final class HeldPushPlacesOnSqliteTest extends KernelTestCase
 
     private function places(?Ledger $ledger = null, LockFactory $locks = new LockFactory(new InMemoryStore())): OwnerPlaces
     {
-        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), $locks, $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($this->tasks, $ledger), $this->tasks, $this->tasks, 3);
+        return new OwnerPlaces($ledger ?? $this->fixture->ledger(), $locks, $this->fixture->headsBeforeTheOwner(), $this->fixture->pushesBeforeTheOwner($ledger), $this->tasks, $this->tasks, 3);
     }
 
     private function fillThePlaces(): void

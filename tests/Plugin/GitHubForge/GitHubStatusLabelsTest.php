@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Closure;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -460,6 +461,11 @@ final class GitHubStatusLabelsTest extends TestCase
         return new readonly class($this->roundNow(...)) implements LatestRoundStatus {
             public function __construct(private Closure $now)
             {
+            }
+
+            public function forBoard(RecordedEvents $events): self
+            {
+                return $this;
             }
 
             public function of(string $project, string $change): ?ReviewStatus

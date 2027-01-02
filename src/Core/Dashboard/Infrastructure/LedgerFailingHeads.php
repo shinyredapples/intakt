@@ -35,7 +35,7 @@ final readonly class LedgerFailingHeads
      */
     public function now(): array
     {
-        return $this->in($this->ledger->readInOrder());
+        return $this->in($this->ledger->readOfKinds(...WatcherLines::ALL));
     }
 
     // Both lists from one read, so a watcher line written meanwhile cannot put a pull request in both.
@@ -44,7 +44,7 @@ final readonly class LedgerFailingHeads
      */
     public function snapshot(): array
     {
-        $events = $this->ledger->readInOrder();
+        $events = $this->ledger->readOfKinds(...WatcherLines::ALL);
 
         return [$this->in($events), $this->cancelledIn($events)];
     }

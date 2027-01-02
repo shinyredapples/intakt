@@ -499,7 +499,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $cards = $this->pages()->cardRead()->board();
         self::assertSame([1, 0, 1], [$before, $cards->countOf($waiting), $cards->countOf(BoardColumn::Done)]);
-        self::assertSame([], $this->pages()->board()->cardsIn(BoardColumn::WaitingOnYou));
+        self::assertSame([], $this->pages()->statusBoardOf($fixture->ledger()->readInOrder())->cardsIn(BoardColumn::WaitingOnYou));
         self::assertSame(1, preg_match_all('/ head_forgotten \{[^}]*pull\\\\\/8/', $this->recordedEvents()));
     }
 

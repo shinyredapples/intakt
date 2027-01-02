@@ -91,7 +91,7 @@ final class JudgingFailedForGoodStatusTest extends KernelTestCase
     {
         $roundId = $this->roundWhoseJudgingFailedForGood();
 
-        $board = self::getContainer()->get(LedgerReviewPages::class)->boardOf(self::getContainer()->get(Ledger::class)->readInOrder());
+        $board = self::getContainer()->get(LedgerReviewPages::class)->statusBoardOf(self::getContainer()->get(Ledger::class)->readInOrder());
         $latest = array_map(static fn (Review $card): array => [$card->latest()->round, $card->latest()->reviewOutcome()], $board->cardsIn(BoardColumn::InReview));
 
         self::assertSame([[$roundId, ReviewOutcome::Failed]], $latest);

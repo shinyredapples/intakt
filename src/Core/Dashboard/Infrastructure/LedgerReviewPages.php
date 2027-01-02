@@ -103,19 +103,12 @@ final readonly class LedgerReviewPages
      */
     public function listedRoundsInStartOrder(): array
     {
-        return $this->rounds($this->ledger->readInOrder())->listedInStartOrder();
+        $events = $this->ledger->readOfKinds(LedgerEventKind::ReviewStarted, LedgerEventKind::JudgeDone, LedgerEventKind::ReviewerFindingsRecorded, ...RoundPayloads::REVIEWER_ROWS);
+
+        return $this->rounds($events)->listedInStartOrder();
     }
 
-    // Complete with each round's cost and replay mark, which the list leaves out, because the trends count them; one read serves the figures and the board's cards alike.
-    /**
-     * @return list<Review>
-     */
-    public function reviewsOf(RecordedEvents $events): array
-    {
-        return $this->rounds($events)->reviews();
-    }
-
-    // The same reviews without the status of a change's latest round, because Trends shows none and looking one up per change is most of what its read costs on a large ledger (#5425); never for a board, which places its cards by that status.
+    // Full reviews without the status of a change's latest round, because Trends shows none and looking one up per change is most of what its read costs on a large ledger (#5425); never for a board, which places its cards by that status.
     /**
      * @return list<Review>
      */
@@ -132,14 +125,27 @@ final readonly class LedgerReviewPages
             ?? $this->latestStartIn($this->ledger->readOfKindWithoutSubject(LedgerEventKind::ReviewerStarted), $round, $reviewer);
     }
 
-    public function board(): Board
+    // The status report needs each decision and reviewer, but no findings or pricing, so the caller reads replay marks only for the rounds it lists.
+    public function statusBoardOf(RecordedEvents $events): Board
     {
-        return $this->boardOf($this->ledger->readInOrder());
+        $rounds = $this->newRounds($this->statuses?->forBoard($events));
+        foreach ($events as $row) {
+            if (in_array($row->event->kind, [...BoardCardRows::PLACING, ...RoundPayloads::REVIEWER_ROWS], true)) {
+                $rounds->add($row);
+            }
+        }
+
+        return new Board($this->clock->now(), $rounds->withHistory($rounds->cards()), $this->tasks($events));
     }
 
-    public function boardOf(RecordedEvents $events): Board
+    // Only active reviews need their reviewer history because the lanes display neither prices nor past decisions.
+    public function lanesOf(RecordedEvents $events): Board
     {
-        return new Board($this->clock->now(), $this->reviewsOf($events), $this->tasks($events));
+        $tasks = $this->tasks($events);
+        $read = $this->cardReadWith($events, $tasks, null);
+        $running = $read->board()->runningReviews();
+
+        return new Board($this->clock->now(), $read->withReviewers(array_reverse($running)), $tasks);
     }
 
     // The board's running reviews from the rows that place cards alone and without a status, because a round's progress publishes these lines and may wait on them before a reviewer's call (#5451); the lines and never the board, because a board read this way would answer for a column, cost or replay mark it never read.
@@ -160,24 +166,24 @@ final readonly class LedgerReviewPages
         return $this->cardReadOf($this->ledger->readOfKinds(LedgerEventKind::BuildStepEnded, ...BoardCardRows::PLACING, ...self::CHECK_DURATIONS));
     }
 
-    // The same cards, columns and counts as boardOf(), read without findings, reporters or tokens, because a card shows none of them and its review page reads them when the card is opened. Placed from the given rows first and completed after, so the counts see every card while only the cards the board page or its push shows read their reviewers and calls and are priced and marked (#4858, #4859).
+    // The same cards, columns and counts as statusBoardOf(), read without findings, reporters or tokens, because a card shows none of them and its review page reads them when the card is opened. Placed from the given rows first and completed after, so the counts see every card while only the cards the board page or its push shows read their reviewers and calls and are priced and marked (#4858, #4859).
     public function cardReadOf(RecordedEvents $events): BoardCardRead
     {
-        return $this->cardReadWith($events, $this->tasks($events));
+        return $this->cardReadWith($events, $this->tasks($events), $this->statuses);
     }
 
     // The same cards placed from the moment's rows, with the build tasks read beside them from the kept state, so the board page replays no build step (#5085).
     public function cardReadAt(BoardLedgerMoment $moment): BoardCardRead
     {
-        return $this->cardReadWith($moment->events, $moment->tasks);
+        return $this->cardReadWith($moment->events, $moment->tasks, $this->statuses?->forBoard($moment->events));
     }
 
     /**
      * @param list<BuildTask> $tasks
      */
-    private function cardReadWith(RecordedEvents $events, array $tasks): BoardCardRead
+    private function cardReadWith(RecordedEvents $events, array $tasks, ?LatestRoundStatus $statuses): BoardCardRead
     {
-        $rounds = $this->newRounds($this->statuses);
+        $rounds = $this->newRounds($statuses);
         $rows = new BoardCardRows($rounds, $this->ledger);
         $rows->place($events);
 

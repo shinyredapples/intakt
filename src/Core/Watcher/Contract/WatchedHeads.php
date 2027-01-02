@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Watcher\Domain\CiLine;
 use Intakt\Core\Watcher\Domain\DecisionAnswers;
@@ -26,21 +27,40 @@ final readonly class WatchedHeads
     // Only these, because they alone tell what CI said (still running, red, or green enough to queue a round), while a failed read or a hand-over says nothing of CI.
     private const array CI_LINES = [LedgerEventKind::HeadPending, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued];
 
+    /** @param (Closure(string, string): list<RecordedEvent>)|null $ciHistory */
     public function __construct(
         private Ledger $ledger,
+        private ?Closure $ciHistory = null,
     ) {
+    }
+
+    // A board snapshot already holds these lines, so placing each card need not search the ledger again.
+    public function withCiHistory(RecordedEvents $events): self
+    {
+        $history = [];
+        $lines = array_filter([...$events], static fn (RecordedEvent $line): bool => in_array($line->event->kind, [LedgerEventKind::ReviewStarted, ...self::CI_LINES], true));
+        foreach ($lines as $line) {
+            $payload = PayloadFields::of($line);
+            $project = $payload->text('project');
+            $change = $payload->text('change');
+            if (null !== $project && null !== $change) {
+                $history[$project][ChangeAddress::canonical($change)][] = $line;
+            }
+        }
+
+        return new self($this->ledger, static fn (string $project, string $change): array => $history[$project][ChangeAddress::canonical($change)] ?? []);
     }
 
     // Only the newest CI line counts, picked by append order, because a pending or queued line written in the red line's second still replaces it. It must come after the round's own start line in append order, because the ledger keeps a line's time to the second, so only that order tells a red line from just before the opening from one just after it in the same second. A round without its start line (the opening writes it in the round's own transaction) cannot be placed, so it keeps its publication's status.
     public function isRedSince(string $project, string $change, string $round): bool
     {
-        return $this->redAfter(ChangeMentions::of($project, $change), $round, fn (RecordedEvent $line): bool => $this->counts($line, $project, $change));
+        return $this->redAfter($this->ciHistoryOf($project, $change), $round, fn (RecordedEvent $line): bool => $this->counts($line, $project, $change));
     }
 
     // Only the listed head's CI lines count, because a head listed again is not red for the red CI of the head listed between.
     public function isListedHeadRedSince(ListedHead $listed, string $round): bool
     {
-        return $this->redAfter(ChangeMentions::of($listed->project, $listed->change), $round, fn (RecordedEvent $line): bool => $this->counts($line, $listed->project, $listed->change)
+        return $this->redAfter($this->ciHistoryOf($listed->project, $listed->change), $round, fn (RecordedEvent $line): bool => $this->counts($line, $listed->project, $listed->change)
             && (LedgerEventKind::ReviewStarted === $line->event->kind || $listed->head === PayloadFields::of($line)->text('head')));
     }
 
@@ -203,6 +223,18 @@ final readonly class WatchedHeads
         return $newest;
     }
 
+    /**
+     * @return iterable<RecordedEvent>
+     */
+    private function ciHistoryOf(string $project, string $change): iterable
+    {
+        if ($this->ciHistory instanceof Closure) {
+            return ($this->ciHistory)($project, $change);
+        }
+
+        return $this->ledger->readOfKindsMentioning(ChangeMentions::of($project, $change), LedgerEventKind::ReviewStarted, ...self::CI_LINES);
+    }
+
     // A failed boot is left out before the newest line is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
     private function counts(RecordedEvent $line, string $project, string $change): bool
     {
@@ -223,14 +255,15 @@ final readonly class WatchedHeads
     }
 
     /**
+     * @param iterable<RecordedEvent>      $lines
      * @param Closure(RecordedEvent): bool $counts
      */
-    private function redAfter(Mentions $mentions, string $round, Closure $counts): bool
+    private function redAfter(iterable $lines, string $round, Closure $counts): bool
     {
         $opened = false;
         $red = false;
 
-        foreach ($this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::ReviewStarted, ...self::CI_LINES) as $line) {
+        foreach ($lines as $line) {
             if (!$counts($line)) {
                 continue;
             }

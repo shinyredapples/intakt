@@ -56,6 +56,12 @@ final readonly class StoredBudgetMerges implements LandedBudgetMerges
     {
         $merging = [];
         foreach ($this->ledger->readOfKind(LedgerEventKind::JudgeDone) as $recorded) {
+            // Check the marker first because decoding every finding dominates the reviews list. Candidates still need a valid verdict.
+            $fields = json_decode($recorded->event->payload, true);
+            if (!is_array($fields) || BudgetOutcome::Merge->value !== ($fields['budget'] ?? null)) {
+                continue;
+            }
+
             $judged = $this->payloads->of($recorded, VerdictStepDone::class);
 
             if ($judged instanceof VerdictStepDone && BudgetOutcome::Merge === $judged->budget) {

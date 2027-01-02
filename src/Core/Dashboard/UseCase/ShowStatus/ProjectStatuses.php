@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\ReviewerOutcome;
+use Intakt\Core\Dashboard\Infrastructure\BoardCardRows;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerHandedOverTasks;
@@ -21,7 +22,10 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerWaitingHeads;
 use Intakt\Core\Dashboard\Infrastructure\ParkedQuestionTexts;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
+use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
+use Intakt\Core\Dashboard\Infrastructure\WatcherLines;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\RoundEnds;
@@ -60,8 +64,17 @@ final readonly class ProjectStatuses
      */
     public function now(DateTimeImmutable $now): array
     {
-        $events = $this->ledger->readInOrder();
-        $board = $this->reviewPages->boardOf($events);
+        $events = $this->ledger->readOfKinds(
+            LedgerEventKind::BuildStepEnded,
+            LedgerEventKind::TaskHandedOver,
+            LedgerEventKind::HandOverCompleted,
+            ...BoardCardRows::PLACING,
+            ...RoundPayloads::REVIEWER_ROWS,
+            ...WatcherLines::ALL,
+            ...LedgerMainChecks::KINDS,
+            ...LedgerPullRequestChecks::KINDS,
+        );
+        $board = $this->reviewPages->statusBoardOf($events);
         $failing = $this->failingHeads->in($events);
         $sections = [
             'review_lane' => $this->reviewLane($board),
@@ -105,7 +118,7 @@ final readonly class ProjectStatuses
 
             $lane[$card->project][] = [
                 'change' => $card->change,
-                'mark' => $round->replayMark()->value,
+                'mark' => $this->marks->ofRound($round->round, $round->project)->value,
                 'round' => $round->round,
                 'number' => $round->number,
                 'started_at' => $round->startedAt->format(DATE_ATOM),
@@ -171,7 +184,7 @@ final readonly class ProjectStatuses
         $waiting = [];
 
         foreach ($board->cardsIn(BoardColumn::WaitingOnYou) as $card) {
-            $waiting[$card->project][] = ['change' => $card->change, 'mark' => $card->latest()->replayMark()->value, 'round' => $card->latest()->round];
+            $waiting[$card->project][] = ['change' => $card->change, 'mark' => $this->marks->ofRound($card->latest()->round, $card->project)->value, 'round' => $card->latest()->round];
         }
 
         return $waiting;
@@ -222,7 +235,7 @@ final readonly class ProjectStatuses
             $outcomes[$round->project] ??= [];
 
             if (count($outcomes[$round->project]) < self::LAST_OUTCOMES) {
-                $outcomes[$round->project][] = ['change' => $round->change, 'mark' => $round->replayMark()->value, 'round' => $round->round, 'number' => $round->number, 'end' => ($round->ending->end ?? RoundEnds::Judged)->value, 'decision' => $round->outcome?->value, 'judged_at' => $round->checkedAt?->format(DATE_ATOM)];
+                $outcomes[$round->project][] = ['change' => $round->change, 'mark' => $this->marks->ofRound($round->round, $round->project)->value, 'round' => $round->round, 'number' => $round->number, 'end' => ($round->ending->end ?? RoundEnds::Judged)->value, 'decision' => $round->outcome?->value, 'judged_at' => $round->checkedAt?->format(DATE_ATOM)];
             }
         }
 

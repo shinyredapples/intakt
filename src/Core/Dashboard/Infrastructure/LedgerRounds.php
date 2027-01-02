@@ -223,7 +223,7 @@ final class LedgerRounds
         return array_find($this->startRows, static fn (Uuid $row, string|int $round): bool => isset($wanted[$round]));
     }
 
-    // Complete with findings, reporters and tokens, because the review page, the Lanes page, the status and the charts show or count them.
+    // Complete with findings, reporters and tokens, because the Trends charts count them.
     /**
      * @return list<Review>
      */
@@ -494,11 +494,11 @@ final class LedgerRounds
             null => $completed,
         };
 
-        if (!$this->payloads->isEveryCheckedFindingRecorded($row, $verdict)) {
+        $findings = $this->payloads->checkedFindingsOf($row);
+        if (!$this->payloads->isEveryCheckedFindingRecorded($row, $verdict, $findings ?? [])) {
             $completed = $completed->withFindingsMissing();
         }
 
-        $findings = $this->payloads->checkedFindingsOf($row);
         $marked = $this->checkedFindings($verdict, $findings ?? []);
         $completed = null === $findings ? $completed->checkedFromMarksOnly($marked, $row->recordedAt) : $completed->checkedWith($marked, $row->recordedAt);
         $completed = $completed->withDropped($this->droppedFindings($row));
