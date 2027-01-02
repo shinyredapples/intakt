@@ -45,19 +45,14 @@ final readonly class SettledHeads
      */
     private function holdersOfTheDecisionOf(ReviewRound $round, array $ofChange): array
     {
-        $keptFrom = [];
-        foreach ($ofChange as $other) {
-            $id = $other->id()->toRfc4122();
-            $keptFrom[$id] = $this->ledger->judgeDoneOf($id)?->keptFrom;
-        }
-
+        $keptFrom = $this->ledger->keptRounds(array_map(static fn (ReviewRound $other): string => $other->id()->toRfc4122(), $ofChange));
         $first = self::firstOf($round->id()->toRfc4122(), $keptFrom);
 
         return [$round, ...array_values(array_filter($ofChange, static fn (ReviewRound $other): bool => !$other->id()->equals($round->id()) && $first === self::firstOf($other->id()->toRfc4122(), $keptFrom)))];
     }
 
     /**
-     * @param array<string, ?string> $keptFrom
+     * @param array<string, string> $keptFrom
      */
     private static function firstOf(string $round, array $keptFrom): string
     {
