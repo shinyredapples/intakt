@@ -48,10 +48,33 @@ final readonly class CleanMerges
         return new self($shown, $mergedHeads, self::namesIn($shown, $mergedHeads));
     }
 
-    // One name for every digest of the same decision, so an answer given under one counts under all of them.
+    // One name for every digest two heads of a merge show for the same content, so a send-back or a withdrawal given under one counts under all of them. Never for an approval, because heads that share a name can change different things.
     public function nameOf(string $decision): string
     {
         return $this->names[$decision] ?? $decision;
+    }
+
+    // Each digest under which an approval or a question of this head's decision can have been given: its own, and those of the heads main was merged into, while each shows the same. Only back from a merge and never on to one, because what the owner approved on a merge can be less than the head under it changes.
+    /**
+     * @return non-empty-list<string>
+     */
+    public function digestsOf(string $head, string $decision): array
+    {
+        $digests = [$decision];
+
+        foreach (array_slice($this->rowOf($head), 1) as $merged) {
+            $content = $this->shown[$head][array_last($digests)] ?? null;
+            $same = $content instanceof ShownContent ? array_find_key($this->shown[$merged] ?? [], $content->isSameAs(...)) : null;
+
+            if (null === $same) {
+                break;
+            }
+
+            $digests[] = $same;
+            $head = $merged;
+        }
+
+        return $digests;
     }
 
     // The head this one merges main into, or null when it is no such merge, when it shows nothing for the owner, or when it shows something the merged head did not, because main can rename a file the head changed into a protected path and nobody was asked about that.
@@ -82,7 +105,8 @@ final readonly class CleanMerges
      */
     public function headsWithAPartOf(string $decision): array
     {
-        $whole = array_filter(array_map(fn (array $shown): array => array_filter($shown, fn (string $digest): bool => $decision === $this->nameOf($digest), ARRAY_FILTER_USE_KEY), $this->shown));
+        $name = $this->nameOf($decision);
+        $whole = array_filter(array_map(fn (array $shown): array => array_filter($shown, fn (string $digest): bool => $name === $this->nameOf($digest), ARRAY_FILTER_USE_KEY), $this->shown));
 
         return $this->headsSharing(array_keys($whole), array_merge(...array_map(array_values(...), array_values($whole))));
     }
@@ -142,7 +166,7 @@ final readonly class CleanMerges
         return array_any($shown, static fn (ShownContent $content): bool => array_any($contents, $content->mayShareWith(...)));
     }
 
-    // Joined as groups and not followed from head to head, because main can take a change back, and the digests of two merges then name each other. Only what shows exactly the same, because an answer on a merge that shows less would otherwise count for the head that shows more.
+    // Joined as groups and not followed from head to head, because main can take a change back, and the digests of two merges then name each other. Only what shows exactly the same, because an answer on a merge that shows less would otherwise end what stands on a head that shows more by name alone.
     /**
      * @param array<string, array<string, ShownContent>> $shown
      * @param array<string, string>                      $mergedHeads

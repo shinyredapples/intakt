@@ -137,7 +137,7 @@ final readonly class WatchedHeads
         $dependencies = $lines->dependencyDecisionsAt($listed->head) ?? [];
 
         // On the merged head's own approval too, because a clean merge of main keeps it also when no question was asked about the change.
-        return new DecisionAnswers($lines)->areApproved($dependencies) || ([] !== $dependencies && ProtectedAskState::Approved === new HeadAsks($lines)->stateKeptAt($listed->head));
+        return new DecisionAnswers($lines)->areApprovedAt($listed->head, $dependencies) || ([] !== $dependencies && ProtectedAskState::Approved === new HeadAsks($lines)->stateKeptAt($listed->head));
     }
 
     // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, every decision it shows has its question or the request at the end, or it is a clean merge of main into a head whose approval or request it keeps.
@@ -148,7 +148,7 @@ final readonly class WatchedHeads
 
         return null !== $shown && (
             [] === $shown
-            || $lines->areAllAsked($shown)
+            || $lines->areAllAskedAt($listed->head)
             || $lines->isByDependencyBot($listed->head)
             || $lines->involvesOwner($listed->head)
             || new HeadAsks($lines)->stateKeptAt($listed->head) instanceof ProtectedAskState
@@ -178,7 +178,7 @@ final readonly class WatchedHeads
 
     public function isOwnerDecisionAsked(ListedHead $listed, string $decision): bool
     {
-        return $this->decisionLinesOf($listed->project, $listed->change)->isAsked($decision);
+        return $this->decisionLinesOf($listed->project, $listed->change)->isAskedAt($listed->head, $decision);
     }
 
     // False for a head that was never read, because what it changes is then unknown.

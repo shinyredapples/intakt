@@ -29,7 +29,7 @@ final readonly class HeadAsks
     public function isAskedAbout(string $head): bool
     {
         return $this->lines->answersOn($head)->ask() instanceof ProtectedAsk
-            || $this->lines->areAllAsked($this->lines->shownAt($head) ?? [])
+            || $this->lines->areAllAskedAt($head)
             || ProtectedAskState::Open === $this->stateKeptAt($head);
     }
 
@@ -128,6 +128,6 @@ final readonly class HeadAsks
     // Not by questions a send-back answered since, because a later merge that shows less would then wait behind them and get no question of its own.
     private function isAskedAboutAsAWhole(string $head): bool
     {
-        return null !== $this->lines->requestAtTheEndOf($head) || ($this->lines->areAllAsked($this->lines->shownAt($head) ?? []) && !$this->answers->isSentBackSinceTheQuestion($head));
+        return null !== $this->lines->requestAtTheEndOf($head) || ($this->lines->areAllAskedAt($head) && !$this->answers->isSentBackSinceTheQuestion($head));
     }
 }

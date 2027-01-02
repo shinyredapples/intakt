@@ -439,6 +439,96 @@ final class WatchedHeadsTest extends TestCase
         self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Open], [$heads->protectedAskStateAt('widget', self::FIX, 'b'), $heads->protectedAskStateAt('widget', self::FIX, 'c')]);
     }
 
+    // Head k and the approved head change different things in the same package, and a merge of each shows the same content, because main took over what they differ in.
+    /**
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $approved
+     */
+    #[DataProvider('approvalsThatMissAHead')]
+    public function testAnApprovalNeverReachesAHeadThatOnlySharesItsNameOrADigestWithAMerge(array $approved, ?ProtectedAskState $before): void
+    {
+        $changed = self::showsIn('k', self::packages('other', 'acme/tool'));
+        $listed = new ListedHead('widget', self::FIX, 'k');
+        $answers = static fn (WatchedHeads $heads): array => [$heads->isDependencyChangeApproved($listed), $heads->protectedAskStateAt('widget', self::FIX, 'k'), $heads->protectedAskAt('widget', self::FIX, 'k')?->state, $heads->areOwnerDecisionsSettledAt($listed), $heads->isSentBackSinceTheQuestion($listed)];
+        $lines = [...$approved, $changed];
+        $asked = $before instanceof ProtectedAskState ? $lines : [...$lines, [LedgerEventKind::OwnerAsked, ['head' => 'k', 'decision' => 'dependency_change:other']]];
+
+        self::assertSame([false, $before, $before, $before instanceof ProtectedAskState, false], $answers($this->after($lines)));
+        self::assertSame([false, ProtectedAskState::Open, ProtectedAskState::Open, true, false], $answers($this->after($asked)));
+        self::assertSame([true, ProtectedAskState::Approved, ProtectedAskState::Approved, true, false], $answers($this->after([...$asked, self::approved('k', '12:00:00')])));
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, mixed>}>, ?ProtectedAskState}>
+     */
+    public static function approvalsThatMissAHead(): iterable
+    {
+        $shows = static fn (string $head, string $digest, ?string $mergeOf = null): array => self::showsIn($head, self::packages($digest, 'acme/tool'), $mergeOf);
+        $asked = static fn (string $head, string $digest): array => [LedgerEventKind::OwnerAsked, ['head' => $head, 'decision' => 'dependency_change:'.$digest]];
+        $approvedA = self::approved('a', '10:00:00');
+
+        yield 'the approved head and this one each have a merge that shows the same' => [[$shows('a', 'one'), $asked('a', 'one'), $approvedA, $shows('b', 'two', 'a'), $shows('k', 'other'), $shows('l', 'two', 'k')], null];
+        yield 'the approved head itself shows what a merge of this one shows' => [[$shows('a', 'two'), $asked('a', 'two'), $approvedA, $shows('k', 'other'), $shows('l', 'two', 'k')], null];
+        yield 'only the merge of this one is approved, and the question was about the merge' => [[$shows('k', 'other'), $shows('l', 'two', 'k'), $asked('l', 'two'), self::approved('l', '10:00:00')], null];
+        // The question on this head is still to be answered there, because the owner only saw what the merge left of the change.
+        yield 'only the merge of this one is approved, and the question was about this one' => [[$shows('k', 'other'), $asked('k', 'other'), $shows('l', 'two', 'k'), self::approved('l', '10:00:00')], ProtectedAskState::Open];
+    }
+
+    // Head r is a push of its own, because what it shows is then the only thing that ties it to merge b; head d merges main a second time.
+    #[TestWith(['b', true])]
+    #[TestWith(['d', true])]
+    #[TestWith(['s', true])]
+    #[TestWith(['r', false])]
+    public function testAnApprovalGoesToEveryMergeOfTheApprovedHeadAndToNoOtherPushThatShowsWhatAMergeShows(string $head, bool $approved): void
+    {
+        $shows = static fn (string $shown, string $digest, ?string $mergeOf = null): array => self::showsIn($shown, self::packages($digest, 'acme/tool'), $mergeOf);
+        $heads = $this->after([
+            $shows('a', 'one'),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::approved('a', '10:00:00'),
+            $shows('s', 'one'),
+            $shows('b', 'two', 'a'),
+            $shows('d', 'three', 'b'),
+            $shows('r', 'two'),
+        ]);
+
+        self::assertSame([$approved, $approved ? ProtectedAskState::Approved : null], [$heads->isDependencyChangeApproved(new ListedHead('widget', self::FIX, $head)), $heads->protectedAskStateAt('widget', self::FIX, $head)]);
+    }
+
+    // The merged head shows a new path beside it, so it keeps no approval as a whole and gets a question about that path alone.
+    public function testAMergeThatShowsAnotherDecisionTooKeepsTheApprovalOfTheOneItLeftAlone(): void
+    {
+        $path = ['decision' => 'protected_paths:new', 'paths' => [['path' => 'bin/check']]];
+        $heads = $this->after([
+            self::showsIn('a', self::packages('one', 'acme/tool')),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::approved('a', '10:00:00'),
+            [LedgerEventKind::OwnerDecisionsShown, ['head' => 'b', 'decisions' => [self::packages('two', 'acme/tool'), $path], 'clean_merge_of' => 'a']],
+        ]);
+        $listed = new ListedHead('widget', self::FIX, 'b');
+
+        self::assertTrue($heads->isDependencyChangeApproved($listed));
+        self::assertSame([true, false], [$heads->isOwnerDecisionAsked($listed, 'dependency_change:two'), $heads->isOwnerDecisionAsked($listed, 'protected_paths:new')]);
+    }
+
+    // A send-back counts under the shared name, so it holds also where an approval no longer goes.
+    public function testASendBackOfAMergeStillEndsTheApprovalOfAnotherHeadThatSharesItsName(): void
+    {
+        $shows = static fn (string $head, string $digest, ?string $mergeOf = null): array => self::showsIn($head, self::packages($digest, 'acme/tool'), $mergeOf);
+        $heads = $this->after([
+            $shows('a', 'one'),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:one']],
+            self::approved('a', '10:00:00'),
+            $shows('b', 'two', 'a'),
+            $shows('k', 'other'),
+            $shows('l', 'two', 'k'),
+            self::sentBack('l', '11:00:00'),
+        ]);
+
+        foreach (['a', 'b'] as $head) {
+            self::assertFalse($heads->isDependencyChangeApproved(new ListedHead('widget', self::FIX, $head)));
+        }
+    }
+
     public function testAnApprovalOfAHiddenPathCoversNoHeadWithAnotherPathThatReadsAlike(): void
     {
         $hidden = static fn (string $decision): array => ['decision' => $decision, 'paths' => [['path' => 'bin/[redacted]']], 'hidden' => true];

@@ -59,7 +59,7 @@ final readonly class DecisionLines
     {
         $reading = $this->readingOf($head);
 
-        return $reading instanceof RecordedEvent ? $this->shownIn($reading) : null;
+        return $reading instanceof RecordedEvent ? $this->digestsIn($reading) : null;
     }
 
     // Null while the head was never read, because what it changes is then unknown.
@@ -94,18 +94,18 @@ final readonly class DecisionLines
         return $reading instanceof RecordedEvent && OutcomeCause::DependencyBot->value === PayloadFields::of($reading)->text('author');
     }
 
-    public function isAsked(string $decision): bool
+    // Whether a question about the decision covers this head: one that names its digest, or one a clean merge of main brought here. Not one about another head that only shares a digest with a merge of this one, because its answer does not count here and the owner would never be asked.
+    public function isAskedAt(string $head, string $decision): bool
     {
-        return array_any($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
+        return $this->questionFor($head, $decision) instanceof RecordedEvent;
     }
 
     // False for a head that shows nothing, because no question covers it.
-    /**
-     * @param list<string> $decisions
-     */
-    public function areAllAsked(array $decisions): bool
+    public function areAllAskedAt(string $head): bool
     {
-        return [] !== $decisions && array_all($decisions, $this->isAsked(...));
+        $shown = $this->shownAt($head) ?? [];
+
+        return [] !== $shown && array_all($shown, fn (string $decision): bool => $this->isAskedAt($head, $decision));
     }
 
     // The round whose approval asked about the whole head, or null, also when a verdict raised the head's request, because its line names the need that verdict showed.
@@ -124,23 +124,24 @@ final readonly class DecisionLines
         return new OwnerDecisionLines(array_values(array_filter($this->lines, fn (RecordedEvent $line): bool => $head === $this->headOf($line))));
     }
 
-    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw.
+    // The heads whose approval of the decision counts for this head: those that show the digest it has here, or had on a head main was merged into. Only while their newest reading still shows it, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw.
     /**
      * @return list<string>
      */
-    public function headsWhoseApprovalCarries(string $decision): array
+    public function headsWhoseApprovalCarries(string $head, string $decision): array
     {
-        $question = $this->questionAbout($decision);
-        $from = $this->postedAt($decision);
+        $question = $this->questionFor($head, $decision);
+        $from = $this->postedAt($head, $decision);
         if (!$question instanceof RecordedEvent || null === $from) {
             return [];
         }
 
         $named = $this->headOf($question);
+        $digests = $this->merges->digestsOf($head, $decision);
 
         return array_values(array_filter(
             $this->headsEverShowing($decision),
-            fn (string $head): bool => in_array($decision, $this->shownAt($head) ?? [], true) && ($head === $named || $this->firstReadingOf($head, $decision) > $from),
+            fn (string $other): bool => [] !== array_intersect($digests, $this->shownAt($other) ?? []) && ($other === $named || $this->firstReadingOf($other, $digests) > $from),
         ));
     }
 
@@ -156,7 +157,8 @@ final readonly class DecisionLines
             return array_any($this->lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerAsked === $line->event->kind) ? null : [];
         }
 
-        $asked = array_values(array_filter($shown, $this->isAsked(...)));
+        // By the name, because a send-back or a withdrawal counts under it wherever the question was asked.
+        $asked = array_values(array_filter($shown, $this->isAskedByName(...)));
 
         $others = array_diff(array_unique(array_merge($this->headsKeptSince($listed->head), $this->merges->headsOfTheSameChangeAs($listed->head), ...array_map($this->headsEverShowing(...), $asked), ...array_map($this->merges->headsWithAPartOf(...), $asked))), [$listed->head]);
 
@@ -192,35 +194,51 @@ final readonly class DecisionLines
         return array_values(array_unique([...$this->headsThatEndApprovals($decision), ...$this->merges->headsWithAPartOf($decision)]));
     }
 
-    public function isSentBackAfterItsQuestion(string $decision): bool
+    public function isSentBackAfterItsQuestion(string $head, string $decision): bool
     {
-        $from = $this->postedAt($decision);
+        $from = $this->postedAt($head, $decision);
         $heads = $this->headsThatEndACarriedApproval($decision);
 
         return null !== $from && array_any($this->lines, fn (RecordedEvent $line, int $position): bool => $position > $from && LedgerEventKind::OwnerSentBackHead === $line->event->kind && in_array($this->headOf($line), $heads, true));
     }
 
-    private function questionAbout(string $decision): ?RecordedEvent
+    private function isAskedByName(string $decision): bool
     {
-        return array_find($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
+        return array_any($this->lines, fn (RecordedEvent $line): bool => null !== $this->askedIn($line) && $this->merges->nameOf($decision) === $this->merges->nameOf($this->askedIn($line)));
+    }
+
+    private function questionFor(string $head, string $decision): ?RecordedEvent
+    {
+        $position = $this->positionOfTheQuestionFor($head, $decision);
+
+        return null === $position ? null : $this->lines[$position];
+    }
+
+    private function positionOfTheQuestionFor(string $head, string $decision): ?int
+    {
+        $digests = $this->merges->digestsOf($head, $decision);
+
+        return array_find_key($this->lines, fn (RecordedEvent $line): bool => in_array($this->askedIn($line), $digests, true));
     }
 
     // The place of the question's own line, or of the first reading of the head it named when it was posted by an earlier pass whose record failed, because the owner may have answered between that pass and the line. Null while nothing was asked.
-    private function postedAt(string $decision): ?int
+    private function postedAt(string $head, string $decision): ?int
     {
-        $question = $this->questionAbout($decision);
+        $question = $this->questionFor($head, $decision);
 
         return $question instanceof RecordedEvent && PayloadFields::of($question)->has('posted_earlier')
-            ? $this->firstReadingOf($this->headOf($question), $decision)
-            : array_find_key($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
+            ? $this->firstReadingOf($this->headOf($question), $this->merges->digestsOf($head, $decision))
+            : $this->positionOfTheQuestionFor($head, $decision);
     }
 
+    // By the one name of the decision, because a send-back or a withdrawal on any head that shares it ends an approval.
     /**
      * @return list<string>
      */
     private function headsEverShowing(string $decision): array
     {
-        $showing = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && in_array($decision, $this->shownIn($line), true));
+        $name = $this->merges->nameOf($decision);
+        $showing = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && in_array($name, array_map($this->merges->nameOf(...), $this->digestsIn($line)), true));
 
         return array_values(array_unique(array_map($this->headOf(...), $showing)));
     }
@@ -245,9 +263,12 @@ final readonly class DecisionLines
         return PayloadFields::of($line)->text('head') ?? '';
     }
 
-    private function firstReadingOf(string $head, string $decision): ?int
+    /**
+     * @param list<string> $digests
+     */
+    private function firstReadingOf(string $head, array $digests): ?int
     {
-        return array_find_key($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && $head === $this->headOf($line) && in_array($decision, $this->shownIn($line), true));
+        return array_find_key($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && $head === $this->headOf($line) && [] !== array_intersect($digests, $this->digestsIn($line)));
     }
 
     /**
@@ -258,19 +279,16 @@ final readonly class DecisionLines
         return PayloadFields::of($line)->each('decisions');
     }
 
-    // By the one name of each decision, because a clean merge of main keeps the decision under another digest.
     /**
      * @return list<string>
      */
-    private function shownIn(RecordedEvent $line): array
+    private function digestsIn(RecordedEvent $line): array
     {
-        return array_map(fn (PayloadFields $entry): string => $this->merges->nameOf($entry->text('decision') ?? ''), $this->entriesIn($line));
+        return array_map(static fn (PayloadFields $entry): string => $entry->text('decision') ?? '', $this->entriesIn($line));
     }
 
-    private function asks(RecordedEvent $line, string $decision): bool
+    private function askedIn(RecordedEvent $line): ?string
     {
-        $asked = LedgerEventKind::OwnerAsked === $line->event->kind ? PayloadFields::of($line)->text('decision') : null;
-
-        return null !== $asked && $this->merges->nameOf($decision) === $this->merges->nameOf($asked);
+        return LedgerEventKind::OwnerAsked === $line->event->kind ? PayloadFields::of($line)->text('decision') : null;
     }
 }

@@ -22,32 +22,32 @@ final readonly class DecisionAnswers
     {
         $shown = $this->decisions->shownAt($head) ?? [];
 
-        if (!array_any($shown, $this->decisions->isAsked(...))) {
+        if (!array_any($shown, fn (string $decision): bool => $this->decisions->isAskedAt($head, $decision))) {
             return null;
         }
 
-        return $this->areApproved($shown) ? new HeadAnswer(ProtectedAskState::Approved, $this->oldestApprovalOf($shown)) : new HeadAnswer(ProtectedAskState::Open);
+        return $this->areApprovedAt($head, $shown) ? new HeadAnswer(ProtectedAskState::Approved, $this->oldestApprovalOf($head, $shown)) : new HeadAnswer(ProtectedAskState::Open);
     }
 
     // False for no decision at all, because no answer covers a head nobody read.
     /**
      * @param list<string> $decisions
      */
-    public function areApproved(array $decisions): bool
+    public function areApprovedAt(string $head, array $decisions): bool
     {
-        return [] !== $decisions && array_all($decisions, $this->isApproved(...));
+        return [] !== $decisions && array_all($decisions, fn (string $decision): bool => OwnerDecisionKind::Approval === $this->newestCarriedOn($head, $decision)?->kind);
     }
 
     // Whether the head's own approval no longer counts for a decision it shows, as it would not on a fresh head: a newer send-back is the newest answer on the decision, or a void covers the approval, and no still newer approval elsewhere lifts either. False for an older release's approval, because it names no time to compare.
     public function endApprovalOf(string $head, ?OwnerHeadDecision $approval): bool
     {
-        return $this->areEnding($approval, array_map($this->decisions->headsThatEndApprovals(...), $this->namedDecisionsOf($head)));
+        return $this->areEnding($head, $approval, array_map($this->decisions->headsThatEndApprovals(...), $this->decisionsOf($head)));
     }
 
     // The same for the head the pull request shows, also by an answer on a clean merge that shows only a part of a decision, because the branch can move back to this head and would bring back what the owner rejected there. Not asked while a later merge looks at what this head had, because that merge can show another part and compares for itself.
     public function endApprovalOfTheListed(string $head, ?OwnerHeadDecision $approval): bool
     {
-        return $this->areEnding($approval, array_map($this->decisions->headsThatEndACarriedApproval(...), $this->namedDecisionsOf($head)));
+        return $this->areEnding($head, $approval, array_map($this->decisions->headsThatEndACarriedApproval(...), $this->decisionsOf($head)));
     }
 
     // Whether the owner's newer word ends the approval a clean merge of main brought to this head: a void that covers it, or a newer send-back that still stands, on any head that shows a part of the same change. An approval without its time is ended by either, because nothing shows that it is the newer one.
@@ -68,19 +68,19 @@ final readonly class DecisionAnswers
     // Whether the newest answer on a decision the head shows is a send-back, because that one settles the head's request and a later head needs its own.
     public function isSentBack(string $head): bool
     {
-        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestOn($decision)?->kind);
+        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestOn($head, $decision)?->kind);
     }
 
     public function isSentBackSinceTheQuestion(string $head): bool
     {
-        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestCarriedOn($decision)?->kind && $this->decisions->isSentBackAfterItsQuestion($decision));
+        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestCarriedOn($head, $decision)?->kind && $this->decisions->isSentBackAfterItsQuestion($head, $decision));
     }
 
     // By the decision, so each one's heads stay beside it.
     /**
      * @return array<string, string>
      */
-    private function namedDecisionsOf(string $head): array
+    private function decisionsOf(string $head): array
     {
         $shown = $this->decisions->shownAt($head) ?? [];
 
@@ -90,51 +90,46 @@ final readonly class DecisionAnswers
     /**
      * @param array<string, list<string>> $endingByDecision
      */
-    private function areEnding(?OwnerHeadDecision $approval, array $endingByDecision): bool
+    private function areEnding(string $head, ?OwnerHeadDecision $approval, array $endingByDecision): bool
     {
-        return $approval instanceof OwnerHeadDecision && array_any($endingByDecision, function (array $ending, string $decision) use ($approval): bool {
-            $newest = $this->newestAmong($decision, $ending);
+        return $approval instanceof OwnerHeadDecision && array_any($endingByDecision, function (array $ending, string $decision) use ($head, $approval): bool {
+            $newest = $this->newestAmong($head, $decision, $ending);
 
             return OwnerDecisionKind::Approval !== $newest?->kind && (true === $newest?->overrides($approval) || $approval->isVoidedBy($this->voidedUntil($ending)));
         });
     }
 
-    private function isApproved(string $decision): bool
-    {
-        return OwnerDecisionKind::Approval === $this->newestCarriedOn($decision)?->kind;
-    }
-
     // For a head without an answer of its own, because there a rejected part of the decision must hold all of it.
-    private function newestCarriedOn(string $decision): ?OwnerHeadDecision
+    private function newestCarriedOn(string $head, string $decision): ?OwnerHeadDecision
     {
-        return $this->newestAmong($decision, $this->decisions->headsThatEndACarriedApproval($decision));
+        return $this->newestAmong($head, $decision, $this->decisions->headsThatEndACarriedApproval($decision));
     }
 
     // The oldest of the decisions' own approvals, because the head is approved only while each of them still is.
     /**
      * @param list<string> $decisions
      */
-    private function oldestApprovalOf(array $decisions): ?OwnerHeadDecision
+    private function oldestApprovalOf(string $head, array $decisions): ?OwnerHeadDecision
     {
-        $approvals = array_filter(array_map($this->newestCarriedOn(...), $decisions));
+        $approvals = array_filter(array_map(fn (string $decision): ?OwnerHeadDecision => $this->newestCarriedOn($head, $decision), $decisions));
         usort($approvals, static fn (OwnerHeadDecision $one, OwnerHeadDecision $other): int => $one->decidedAt <=> $other->decidedAt);
 
         return array_first($approvals);
     }
 
-    private function newestOn(string $decision): ?OwnerHeadDecision
+    private function newestOn(string $head, string $decision): ?OwnerHeadDecision
     {
-        return $this->newestAmong($decision, $this->decisions->headsThatEndApprovals($decision));
+        return $this->newestAmong($head, $decision, $this->decisions->headsThatEndApprovals($decision));
     }
 
     /**
      * @param list<string> $ending
      */
-    private function newestAmong(string $decision, array $ending): ?OwnerHeadDecision
+    private function newestAmong(string $head, string $decision, array $ending): ?OwnerHeadDecision
     {
-        $approvable = $this->decisions->headsWhoseApprovalCarries($decision);
+        $approvable = $this->decisions->headsWhoseApprovalCarries($head, $decision);
         $until = $this->voidedUntil($ending);
-        $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable, $until), $ending));
+        $answers = array_filter(array_map(fn (string $other): ?OwnerHeadDecision => $this->countingOn($other, $approvable, $until), $ending));
 
         return array_reduce($answers, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $answer): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $answer->overrides($newest) ? $answer : $newest);
     }
