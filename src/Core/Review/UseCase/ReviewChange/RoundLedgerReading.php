@@ -69,6 +69,27 @@ final readonly class RoundLedgerReading implements RoundCosts
         return null;
     }
 
+    // The round each of these kept its decision from, in one read, because asking round by round would scan the judge events once for each. Without those that were judged themselves.
+    /**
+     * @param list<string> $rounds
+     *
+     * @return array<string, string>
+     */
+    public function keptRounds(array $rounds): array
+    {
+        $kept = [];
+
+        foreach ($this->ledger->readOfKind(LedgerEventKind::JudgeDone) as $recorded) {
+            $judged = $this->payloads->of($recorded, VerdictStepDone::class);
+
+            if (null !== $judged?->keptFrom && in_array($judged->round, $rounds, true)) {
+                $kept[$judged->round] ??= $judged->keptFrom;
+            }
+        }
+
+        return $kept;
+    }
+
     // All of the round's votes at once, because a read per reviewer would scan the judge events once for each; none for a round judged before votes were counted, so its reviewers vote as their verdicts were given.
     /**
      * @return array<string, Decision>

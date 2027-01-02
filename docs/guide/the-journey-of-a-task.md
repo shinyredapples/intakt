@@ -200,7 +200,7 @@ flowchart TD
   you -- approved --> m
 ```
 
-- **It merges exactly the version that was reviewed.** If anything was pushed in between, the merge refuses and the new version is reviewed. Two pushes keep the reviews for the parts they did not touch, so only the touched parts are reviewed again: a clean merge of main, and a change to documentation only.
+- **It merges exactly the version that was reviewed.** If anything was pushed in between, the merge refuses and the new version is reviewed. A push that only merges main in without conflicts keeps the reviews. After a change to documentation only, just the touched parts are reviewed again.
 - **A finished change goes first.** An approved change with green checks that needs nothing else is merged before any new review starts, whatever its priority: waiting only makes more work.
 - **Changes to the rules** are yours to merge today ([What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt)). A file protected while checks run counts too.
 - After merging, it **reads the result back**, then closes the task.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
+use Closure;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\ChangeDecision;
@@ -17,6 +18,7 @@ use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\MissingFileOrTestClaim;
@@ -171,26 +173,24 @@ final readonly class DecidedRounds
      */
     public function record(ReviewRound $round, DecidedFindings $judged, array $settle = []): bool
     {
-        $recorded = false;
-        $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($judged, $settle, &$recorded): void {
-            $this->findings->lockChangeOf($locked);
+        return $this->recordOnce($round, function (ReviewRound $locked) use ($judged, $settle): ?BudgetOutcome {
+            $votes = $this->votesOf($locked, $judged);
+            $this->ledger->judgeDone($locked, $judged, $votes);
+            $this->recurringP1s->of($locked);
+            $this->rejected->send(...$settle);
 
-            if (!$this->failedJudgings->isRecorded($locked->id()->toRfc4122()) && $this->findings->markJudged($locked)) {
-                $votes = $this->votesOf($locked, $judged);
-                $this->ledger->judgeDone($locked, $judged, $votes);
-                $this->recurringP1s->of($locked);
-
-                if (BudgetOutcome::Merge === $votes->budget) {
-                    $this->handOffs->queue($locked);
-                }
-
-                $this->rejected->send(...$settle);
-                $this->ends->ended($locked->id()->toRfc4122());
-                $recorded = true;
-            }
+            return $votes->budget;
         });
+    }
 
-        return $recorded;
+    // Without the settlements and the recurring P1s, because the round that gave the decision settled both.
+    public function recordKept(ReviewRound $round, VerdictStepDone $kept): bool
+    {
+        return $this->recordOnce($round, function () use ($kept): ?BudgetOutcome {
+            $this->ledger->judgeKept($kept);
+
+            return $kept->budget;
+        });
     }
 
     // Counted once, with the judgement, and recorded with it, so every reader of the round counts the same votes and the same open P2s.
@@ -238,5 +238,27 @@ final readonly class DecidedRounds
 
         return Decision::Changes === $published
             && array_any($votes, static fn (PanelVerdict $vote): bool => ReviewLane::Code === $vote->lane && Decision::Blocked !== $vote->verdict->verdict);
+    }
+
+    /**
+     * @param Closure(ReviewRound): ?BudgetOutcome $decide
+     */
+    private function recordOnce(ReviewRound $round, Closure $decide): bool
+    {
+        $recorded = false;
+        $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($decide, &$recorded): void {
+            $this->findings->lockChangeOf($locked);
+
+            if (!$this->failedJudgings->isRecorded($locked->id()->toRfc4122()) && $this->findings->markJudged($locked)) {
+                if (BudgetOutcome::Merge === $decide($locked)) {
+                    $this->handOffs->queue($locked);
+                }
+
+                $this->ends->ended($locked->id()->toRfc4122());
+                $recorded = true;
+            }
+        });
+
+        return $recorded;
     }
 }

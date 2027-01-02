@@ -69,6 +69,8 @@ final readonly class ReviewWithReviewerHandler
         private ReplacedHeadReviews $replacedHeads,
         private EndedRoundCheckouts $checkouts,
         private SubstituteTurns $substitutes,
+        private KeptReviews $keptReviews,
+        private EndedReviews $ended,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private OwnerRouting $ownerRouting = new OwnerRouting(),
@@ -161,29 +163,29 @@ final readonly class ReviewWithReviewerHandler
     {
         $round = $reviewer->round();
         $lane = ReviewLane::ofRole($reviewer->roleName());
-        $request = $this->requestUnlessEnded($reviewer, $lane);
+        $prepared = $this->preparedUnlessDone($reviewer, $lane);
 
-        if (!$request instanceof ReviewRequest) {
+        if (!$prepared instanceof PreparedReview) {
             return;
         }
 
-        $brief = $request->brief;
+        $brief = $prepared->request->brief;
 
         try {
-            $answered = $this->vendor->review($round->project(), $reviewer->tier(), $request);
+            $answered = $this->vendor->review($round->project(), $reviewer->tier(), $prepared->request);
             $review = $answered->withVerdict($this->checked($lane, $brief, $answered->verdict));
         } catch (LockedBeforeTheCall $locked) {
             // Only the vendor's own word, because a lock it throws as it is may follow a paid call.
             throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $locked);
         } catch (ProviderRateLimited|NoProviderLeft $limited) {
-            $this->limits->end($this->leases, $reviewer, $limited);
+            $this->ended->atTheLimit($prepared, $limited);
 
             return;
         } catch (VendorAccountBusy|VendorAccountOut $elsewhere) {
             $this->limits->handBackFrom($this->leases, $reviewer, $elsewhere);
         } catch (VerdictUnreadable|ReviewJobFailed $failed) {
             // Not asked of the network, because the agent answered or Intakt saw the job end itself, so neither is an outage.
-            $this->leases->recordFailure($reviewer, $failed->keySafeInWords());
+            $this->ended->failed($prepared, $failed->keySafeInWords());
 
             return;
         } catch (SubstituteRequired) {
@@ -196,37 +198,37 @@ final readonly class ReviewWithReviewerHandler
             return;
             // Boundary: records every agent that ended without a result because one left uncaught would leave the reviewer running until its hold ends, and keeps the class, with a reason only for an engine failure the review job made key-safe, because a provider's message can echo a key.
         } catch (Throwable $ended) {
-            $this->recordEndedWithoutResult($reviewer, $ended);
+            $this->recordEndedWithoutResult($prepared, $ended);
 
             return;
         }
 
-        $this->recordAnswer($reviewer, $brief, $review);
+        $this->recordAnswer($prepared, $review);
     }
 
-    // The head is asked after the brief, because it can be replaced while the brief is built.
+    // The head is asked after the brief, because it can be replaced while the brief is built; a kept review that needs no call is stored only then, because a replaced head takes no verdict.
     /**
      * @throws BriefLocked
      */
-    private function requestUnlessEnded(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
+    private function preparedUnlessDone(RoundReviewer $reviewer, ReviewLane $lane): ?PreparedReview
     {
-        $request = $this->requestOrFailure($reviewer, $lane);
+        $prepared = $this->requestOrFailure($reviewer, $lane);
 
-        if (!$request instanceof ReviewRequest || $this->replacedHeads->endedInItsAttempt($reviewer)) {
+        if (!$prepared instanceof PreparedReview || $this->replacedHeads->endedInItsAttempt($reviewer) || $this->ended->keptWithoutACall($prepared)) {
             return null;
         }
 
-        return $request;
+        return $prepared;
     }
 
     // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage; only a lock starts the reviewer again, because it passes and no model was asked yet.
     /**
      * @throws BriefLocked
      */
-    private function requestOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
+    private function requestOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?PreparedReview
     {
         try {
-            return $this->requestFor($reviewer, $lane);
+            return new PreparedReview($reviewer, $this->requestFor($reviewer, $lane), $this->keptReviews->reviewFor($reviewer));
         } catch (RetryableException $lock) {
             throw BriefLocked::afterHandingBack($reviewer, $this->leases->handBack(...), $lock);
             // Boundary: records a brief that could not be built because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a stored text can echo a key.
@@ -331,15 +333,15 @@ final readonly class ReviewWithReviewerHandler
     }
 
     // Interrupted only when the network is gone right after, because neither the exception nor the agent's text tells an outage from a real failure.
-    private function recordEndedWithoutResult(RoundReviewer $reviewer, Throwable $ended): void
+    private function recordEndedWithoutResult(PreparedReview $prepared, Throwable $ended): void
     {
         if ($this->isOffline()) {
-            $this->leases->recordInterrupted($reviewer);
+            $this->leases->recordInterrupted($prepared->reviewer);
 
             return;
         }
 
-        $this->leases->recordFailure($reviewer, $ended::class, $ended instanceof DockerEngineFailed ? $ended->keySafeReason : null);
+        $this->ended->failed($prepared, $ended::class, $ended instanceof DockerEngineFailed ? $ended->keySafeReason : null);
     }
 
     // Asked only once an agent ended without a result, so a returned result is recorded whatever the probes say.
@@ -349,18 +351,24 @@ final readonly class ReviewWithReviewerHandler
     }
 
     // The vendor turns an agent cut before its final result into Intakt's own blocked verdict, so that verdict is a step that ended without a result too.
-    private function recordAnswer(RoundReviewer $reviewer, ReviewBrief $brief, VendorReview $review): void
+    private function recordAnswer(PreparedReview $prepared, VendorReview $review): void
     {
         if ($review->verdict->isCutBeforeItsResult() && $this->isOffline()) {
-            $this->leases->recordInterrupted($reviewer);
+            $this->leases->recordInterrupted($prepared->reviewer);
 
             return;
         }
 
-        $lane = ReviewLane::ofRole($reviewer->roleName());
+        $this->verdicts->store($prepared->reviewer, PendingVerdict::of($prepared->reviewer, $prepared->keptWithTheClassOf($review) ?? $this->counted($prepared, $review)));
+    }
+
+    private function counted(PreparedReview $prepared, VendorReview $review): VendorReview
+    {
+        $brief = $prepared->request->brief;
+        $lane = ReviewLane::ofRole($prepared->reviewer->roleName());
         $counted = $this->scoped->counted($brief, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $this->goalposts);
-        $verdict = $this->ownerRouting->keptOn($counted, $brief->earlier());
-        $this->verdicts->store($reviewer, PendingVerdict::of($reviewer, $review->withVerdict($verdict)));
+
+        return $review->withVerdict($this->ownerRouting->keptOn($counted, $brief->earlier()));
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.

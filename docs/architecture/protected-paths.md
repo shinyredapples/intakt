@@ -16,7 +16,9 @@ Other modules ask through `Contract/ProtectedHeads::of(project, head)`, implemen
 
 `ListProtectedChanges::againstMain()` makes that check and reads main once, as a `ComparedHead`; both the protected diff and the dependency decision use that commit, so a mirror update meanwhile changes neither.
 
-The digest covers git's record (modes and object ids) of each protected path on no [hard floor](#the-hard-floors) against every merge base, so it compares whole files. When main and the head both edited one protected file, a clean merge of main gives another digest, and the owner is asked again. A path changed and put back stays listed, without the contents it had in between.
+The digest covers git's record (modes and object ids) of each protected path on no [hard floor](#the-hard-floors) against every merge base, so it compares whole files. When main and the head both edited one protected file, a clean merge of main gives another digest.
+
+With the same paths, none of them redacted, it stays [the same decision](handed-to-intakt.md#intakts-review-counts), and nobody is asked again until the owner sends such a merge back or withdraws an approval there. A path changed and put back stays listed, without the contents it had in between.
 
 `ofLanding(landing)` asks the same about a `BranchMerge`, but compares with the main commit the landing names instead of the mirror's own main. A landing fetches main without moving the mirror's ref, so a mirror that trails main would list changes of others as the head's. A main commit that is malformed or not in the mirror is unreadable too.
 

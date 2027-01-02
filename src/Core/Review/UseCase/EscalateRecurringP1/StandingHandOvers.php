@@ -153,6 +153,7 @@ final readonly class StandingHandOvers
             return false;
         }
 
+        $heads = HeadsAsDecided::of($heads, $events);
         $flagged = $this->flaggedIn($events);
         $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
 

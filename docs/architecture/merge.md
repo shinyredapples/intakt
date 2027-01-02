@@ -105,13 +105,15 @@ A head that touches a protected path, or whose changes cannot be read, is `prote
 
 The check compares with the main commit this landing read (`ofLanding()`), so what others changed on main never counts, also when the mirror trails main. The prepared merge is checked the same way: when main renamed a file into a protected path, git's clean merge carries the head's edit of the old file there.
 
-Five parts of that approval are built. The watcher records the owner's newest decision on each open head, an approval or a send-back ([Review flow](review-flow.md#owner-approvals), issue #6023); the landing step [refuses a send-back](#a-head-the-owner-sent-back) and does not read an approval of a protected head yet. And the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
+Six parts of that approval are built. The watcher records the owner's newest decision on each open head, an approval or a send-back ([Review flow](review-flow.md#owner-approvals), issue #6023); the landing step [refuses a send-back](#a-head-the-owner-sent-back) and does not read an approval of a protected head yet. And the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
 
 The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024). The hand-over at the round budget leaves such a head out.
 
 The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issues #6025 and #6071), from the send-back the watcher recorded. No session starts from it yet.
 
 The fifth asks the owner once about a protected head handed to Intakt, when it needs nothing but that approval ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts), issues #6087 and #6093). The head holds no build slot while it waits, and an approval the owner withdraws makes it wait again without a second request.
+
+The sixth keeps the verdicts and the approval when somebody pushes a [clean merge of main](handed-to-intakt.md#intakts-review-counts) and nothing else, also when main changed the same protected file (issue #6338). A protected path the merge shows for the first time is asked about, and the owner's newer send-back or withdrawal on a merge ends the kept approval. Intakt itself merges main into no waiting head, so while main moves, a waiting head gets no new review, request or push.
 
 At most three heads wait for that approval at once; a further ready one is queued by priority, then age ([The owner's places](handed-to-intakt.md#the-owners-places), issue #6090). A held CI change that waits for its push approval takes one of the three places too (issue #6321). The landing step still refuses a protected head after the owner approved it (`LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`).
 
@@ -341,7 +343,7 @@ It hands over the merge of a sent-back head in a later turn, before and after th
 
 `FinalAskOnMigratedInstallTest` lands a rework on the approval of its first head: the container's watcher and GitHub reader run over recorded answers, and the landing job over a bare remote. It dismisses the review, deletes the comment and sends the first head back, each before the landing, while git prepares the merge and while CI runs on it.
 
-It also changes one part of the dependency and adds a protected path. `DependencyDecisionOpenTest` covers which answers count, a forge that does not answer and a busy lock.
+It also changes one part of the dependency and adds a protected path. `DependencyDecisionOpenTest` covers which answers count, an approval withdrawn or a part of the change sent back on a clean merge of main, a forge that does not answer and a busy lock.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 

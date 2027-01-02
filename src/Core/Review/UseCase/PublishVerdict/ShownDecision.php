@@ -29,6 +29,8 @@ final readonly class ShownDecision
         public Paths $paths,
         public array $findings,
         public array $floors = [],
+        // Whether a name or a reason reads otherwise here than in git, because another one can then read the same.
+        public bool $hidden = false,
     ) {
     }
 
@@ -66,24 +68,27 @@ final readonly class ShownDecision
             new Paths(...array_map(static fn (PayloadFields $path): string => $path->text('path') ?? '', $entry->each('paths'))),
             array_map(static fn (PayloadFields $finding): DependencyFinding => new DependencyFinding($finding->text('subject') ?? '', $finding->text('reason') ?? ''), $entry->each('findings')),
             array_map(static fn (PayloadFields $hit): FloorHit => new FloorHit($hit->text('path') ?? '', array_map(static fn (PayloadFields $on): ApprovalFloor => ApprovalFloor::from($on->text('floor') ?? ''), $hit->each('floors'))), $entry->each('floors')),
+            $entry->has('hidden'),
         );
     }
 
-    // The identity kept, because it is a digest of the whole change and later heads are compared by it.
+    // The identity kept, because it is a digest of the whole change and later heads are compared by it. Marked as hidden also for a name that is not UTF-8, because the ledger line substitutes its bytes, and still marked when a recorded decision is redacted again.
     /**
      * @param Closure(string): string $redact
      */
     public function redactedWith(Closure $redact): self
     {
-        return clone($this, [
+        $redacted = clone($this, [
             'paths' => new Paths(...array_map($redact, iterator_to_array($this->paths, false))),
             'findings' => array_map(static fn (DependencyFinding $finding): DependencyFinding => new DependencyFinding($redact($finding->subject), $redact($finding->reason)), $this->findings),
             'floors' => array_map(static fn (FloorHit $hit): FloorHit => new FloorHit($redact($hit->path), $hit->floors), $this->floors),
         ]);
+
+        return clone($redacted, ['hidden' => $this->hidden || $redacted->fields() !== $this->fields() || !mb_check_encoding($this->fields(), 'UTF-8')]);
     }
 
     /**
-     * @return array{decision: string, cause: string, paths: list<array{path: string}>, findings: list<array{subject: string, reason: string}>, floors?: non-empty-list<array{path: string, floors: list<array{floor: string}>}>}
+     * @return array{decision: string, cause: string, paths: list<array{path: string}>, findings: list<array{subject: string, reason: string}>, floors?: non-empty-list<array{path: string, floors: list<array{floor: string}>}>, hidden?: true}
      */
     public function fields(): array
     {
@@ -95,6 +100,7 @@ final readonly class ShownDecision
             'paths' => array_map(static fn (string $path): array => ['path' => $path], iterator_to_array($this->paths, false)),
             'findings' => array_map(static fn (DependencyFinding $finding): array => ['subject' => $finding->subject, 'reason' => $finding->reason], $this->findings),
             ...[] === $floors ? [] : ['floors' => $floors],
+            ...$this->hidden ? ['hidden' => true] : [],
         ];
     }
 

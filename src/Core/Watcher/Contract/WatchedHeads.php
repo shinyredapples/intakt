@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Watcher\Domain\CiLine;
 use Intakt\Core\Watcher\Domain\DecisionAnswers;
 use Intakt\Core\Watcher\Domain\DecisionLines;
+use Intakt\Core\Watcher\Domain\HeadAsks;
 use Intakt\Core\Watcher\Domain\OwnerDecisionLines;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -96,20 +97,16 @@ final readonly class WatchedHeads
     // Null when no ask covers this head, because a pending status alone proves none: neither a request naming it nor a question about each decision it shows.
     public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
     {
-        $lines = $this->decisionLinesOf($project, $change);
-
-        return $this->isAskedAbout($lines, $head)
-            ? new ProtectedAsk($lines->answersOn($head)->ask()?->round, $this->askStateIn($lines, $head) ?? ProtectedAskState::Open)
-            : null;
+        return new HeadAsks($this->decisionLinesOf($project, $change))->askOn($head);
     }
 
     // Null while the owner was not asked about this head and no answer decides it, because an approval given before the request answers it as well as one given after. Open only together with protectedAskAt(), because a head with one decision asked and another not is still to be asked about.
     public function protectedAskStateAt(string $project, string $change, string $head): ?ProtectedAskState
     {
-        $lines = $this->decisionLinesOf($project, $change);
-        $state = $this->askStateIn($lines, $head);
+        $asks = new HeadAsks($this->decisionLinesOf($project, $change));
+        $state = $asks->stateAt($head);
 
-        return ProtectedAskState::Open === $state && !$this->isAskedAbout($lines, $head) ? null : $state;
+        return ProtectedAskState::Open === $state && !$asks->isAskedAbout($head) ? null : $state;
     }
 
     // Whether the owner answered a question about a decision of the head by sending back another head that showed it, and nothing newer, because that answer covers no later head and the question alone would leave this one waiting for good.
@@ -134,13 +131,16 @@ final readonly class WatchedHeads
         $own = $lines->answersOn($listed->head);
 
         if ($own->askState() instanceof ProtectedAskState) {
-            return OwnerDecisionKind::Approval === $own->standing()?->kind && ProtectedAskState::Approved === $this->askStateIn($lines, $listed->head);
+            return OwnerDecisionKind::Approval === $own->standing()?->kind && ProtectedAskState::Approved === new HeadAsks($lines)->stateAt($listed->head);
         }
 
-        return new DecisionAnswers($lines)->areApproved($lines->dependencyDecisionsAt($listed->head) ?? []);
+        $dependencies = $lines->dependencyDecisionsAt($listed->head) ?? [];
+
+        // On the merged head's own approval too, because a clean merge of main keeps it also when no question was asked about the change.
+        return new DecisionAnswers($lines)->areApprovedAt($listed->head, $dependencies) || ([] !== $dependencies && ProtectedAskState::Approved === new HeadAsks($lines)->stateKeptAt($listed->head));
     }
 
-    // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, or every decision it shows has its question or the request at the end.
+    // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, every decision it shows has its question or the request at the end, or it is a clean merge of main into a head whose approval or request it keeps.
     public function areOwnerDecisionsSettledAt(ListedHead $listed): bool
     {
         $lines = $this->decisionLinesOf($listed->project, $listed->change);
@@ -148,9 +148,10 @@ final readonly class WatchedHeads
 
         return null !== $shown && (
             [] === $shown
-            || $lines->areAllAsked($shown)
+            || $lines->areAllAskedAt($listed->head)
             || $lines->isByDependencyBot($listed->head)
             || $lines->involvesOwner($listed->head)
+            || new HeadAsks($lines)->stateKeptAt($listed->head) instanceof ProtectedAskState
         );
     }
 
@@ -177,7 +178,7 @@ final readonly class WatchedHeads
 
     public function isOwnerDecisionAsked(ListedHead $listed, string $decision): bool
     {
-        return $this->decisionLinesOf($listed->project, $listed->change)->isAsked($decision);
+        return $this->decisionLinesOf($listed->project, $listed->change)->isAskedAt($listed->head, $decision);
     }
 
     // False for a head that was never read, because what it changes is then unknown.
@@ -207,25 +208,6 @@ final readonly class WatchedHeads
         );
 
         return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change))));
-    }
-
-    private function isAskedAbout(DecisionLines $lines, string $head): bool
-    {
-        return $lines->answersOn($head)->ask() instanceof ProtectedAsk || $lines->areAllAsked($lines->shownAt($head) ?? []);
-    }
-
-    // The head's own answer first, but an approval only while no newer send-back or void ended it on a decision the head shows, because the branch can move back to a head approved before it.
-    private function askStateIn(DecisionLines $lines, string $head): ?ProtectedAskState
-    {
-        $own = $lines->answersOn($head);
-        $answers = new DecisionAnswers($lines);
-        $state = $own->askState();
-
-        return match ($state) {
-            ProtectedAskState::Approved => $answers->endApprovalOf($head, $own->standing()) ? ProtectedAskState::Open : $state,
-            null => $answers->carriedTo($head),
-            default => $state,
-        };
     }
 
     private function newestCiLineOn(ListedHead $listed): ?RecordedEvent

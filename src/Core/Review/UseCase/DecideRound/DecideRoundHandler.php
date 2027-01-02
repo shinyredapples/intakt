@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStepCall;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
 use Intakt\Core\Review\Domain\MissingFileOrTestClaim;
@@ -50,6 +51,7 @@ final readonly class DecideRoundHandler
         private Redactor $redactor,
         private RejectedFindings $rejected,
         private UntouchedFileQuotes $untouched,
+        private KeptDecisions $kept,
     ) {
     }
 
@@ -61,16 +63,26 @@ final readonly class DecideRoundHandler
             return;
         }
 
+        $kept = $this->kept->of($round);
+        $isRecorded = $kept instanceof VerdictStepDone ? $this->rounds->recordKept($round, $kept) : $this->isJudgedAndRecorded($round);
+
+        // Only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
+        if ($isRecorded) {
+            $this->events->dispatch(new RoundDecided($command->roundId, $round->checkoutRoot()));
+        }
+    }
+
+    private function isJudgedAndRecorded(ReviewRound $round): bool
+    {
         $reported = $this->rounds->findingsOf($round);
         $moved = [] === $reported ? [] : $this->rounds->movedClaimIdsOf($round, $reported);
         [$findings, $dropped, $unchanged] = $this->sortedBeforeTheVerdictStep($round, $reported, $moved);
         $judgement = new CausesInOneHunk()->checked($this->movedClaimsDeferred($moved, $this->judgementOf($round, $findings, $unchanged)), $findings, $this->rounds->hunksOf($round))
             ->withUnchangedLines(new FindingIds(...array_map(static fn (Finding $finding): string => $finding->id, $unchanged)));
         $judged = DecidedFindings::of($judgement, $findings, $dropped);
-        // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
-        if ($this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged))) {
-            $this->events->dispatch(new RoundDecided($command->roundId, $round->checkoutRoot()));
-        }
+
+        // Hashed before the round is announced judged, because a listener removes the checkout.
+        return $this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged));
     }
 
     // Before the judge and the act list, so a finding quoting code that neither the change nor the file it names holds, or claiming a name is missing that the head declares, is neither judged nor merged with a real one at its place; its reason goes with the round. A moved claim is never dropped, because its symbol is often one the new head leaves alone, and it must end as defer so its reviewer's vote counts as approval (docs/architecture/review-flow.md#a-repeated-claim-on-a-new-head). A finding that names a missing name, file or test skips the quote check, because its quote is the target it says is absent. The third list names the kept findings about an unchanged line of a file the change does not touch, because the verdict step judges them by a rule of their own.
