@@ -90,13 +90,30 @@ final readonly class CleanMerges
         return array_all($shown, fn (ShownContent $content): bool => array_any($this->shown[$merged] ?? [], $content->isWithin(...))) ? $merged : null;
     }
 
-    // Every head of the same change as this one that shows a part of what it shows, because the owner's word on one of them is about the same change whatever digest or name each merge gave it. Also for a head main was merged into, because an answer on that merge ends its approval too. None for a head without such a merge.
+    // Every head of the same change as this one that shows a part of what it shows, because the owner's word on one of them is about the same change whatever digest or name each merge gave it. Also for a head main was merged into, and for one that shares a decision with such a head, because an answer on that merge ends its approval too. None while the pull request has no such merge.
     /**
      * @return list<string>
      */
     public function headsOfTheSameChangeAs(string $head): array
     {
-        return isset($this->mergedHeads[$head]) || in_array($head, $this->mergedHeads, true) ? $this->headsSharing([$head], array_values($this->shown[$head] ?? [])) : [];
+        return [] === $this->mergedHeads ? [] : $this->headsSharing([$head], array_values($this->shown[$head] ?? []));
+    }
+
+    // Every other head tied to this one by clean merges alone, whatever each shows, because a send-back of one that shows the owner nothing still ends the reviews the others keep.
+    /**
+     * @return list<string>
+     */
+    public function headsTiedTo(string $head): array
+    {
+        $row = $this->rowOf($head);
+
+        return array_values(array_filter(array_keys($this->shown), fn (string $other): bool => $other !== $head && [] !== array_intersect($this->rowOf($other), $row)));
+    }
+
+    // Whether a head shows all that another one does, because the owner's word on a part says nothing about the rest.
+    public function showsAllOf(string $head, string $other): bool
+    {
+        return array_all($this->shown[$other] ?? [], fn (ShownContent $content): bool => array_any($this->shown[$head] ?? [], $content->isWithin(...)));
     }
 
     // Every head of the same change as one that shows all of the decision, when it shows a part of it, because a merge that shows less has the decision under another name.

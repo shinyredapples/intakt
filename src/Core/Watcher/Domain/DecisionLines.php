@@ -145,7 +145,7 @@ final readonly class DecisionLines
         ));
     }
 
-    // Every other head that ever showed a decision of this one the owner was asked about, every clean merge of main that shows a part of it, every head a clean merge of main brought here, and every merge of the same change, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed. Null while this head itself is unread after any question, because only its reading shows which heads share a decision with it.
+    // Every other head that ever showed a decision of this one the owner was asked about, every clean merge of main that shows a part of it, every head tied to this one by clean merges of main, and every merge of the same change, because an answer given or withdrawn there changes what this one waits for. Without the heads Intakt never read, because nobody knows what those showed. Null while this head itself is unread after any question, because only its reading shows which heads share a decision with it.
     /**
      * @return ?list<ListedHead>
      */
@@ -160,7 +160,7 @@ final readonly class DecisionLines
         // By the name, because a send-back or a withdrawal counts under it wherever the question was asked.
         $asked = array_values(array_filter($shown, $this->isAskedByName(...)));
 
-        $others = array_diff(array_unique(array_merge($this->headsKeptSince($listed->head), $this->merges->headsOfTheSameChangeAs($listed->head), ...array_map($this->headsEverShowing(...), $asked), ...array_map($this->merges->headsWithAPartOf(...), $asked))), [$listed->head]);
+        $others = array_diff(array_unique(array_merge($this->headsKeptSince($listed->head), $this->merges->headsTiedTo($listed->head), $this->merges->headsOfTheSameChangeAs($listed->head), ...array_map($this->headsEverShowing(...), $asked), ...array_map($this->merges->headsWithAPartOf(...), $asked))), [$listed->head]);
 
         return array_map(static fn (string $head): ListedHead => new ListedHead($listed->project, $listed->change, $head), array_values($others));
     }
@@ -183,6 +183,11 @@ final readonly class DecisionLines
     public function headsThatEndTheApprovalKeptOn(string $head): array
     {
         return array_values(array_unique([$head, ...$this->merges->headsOfTheSameChangeAs($head), ...array_merge(...array_map($this->headsThatEndApprovals(...), $this->shownAt($head) ?? []))]));
+    }
+
+    public function showsAllOf(string $head, string $other): bool
+    {
+        return $this->merges->showsAllOf($head, $other);
     }
 
     // Also the clean merges of main that show only a part of the decision, because an approval of the whole must not bring back what the owner rejected on one of those.

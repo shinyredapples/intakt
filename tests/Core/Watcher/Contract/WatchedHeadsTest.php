@@ -589,6 +589,7 @@ final class WatchedHeadsTest extends TestCase
 
         $narrow = self::showsIn('b', self::packages('two', 'acme/tool'), 'a');
         yield 'less, a send-back that an approval of its own head lifted' => [[...$approved, $narrow, self::sentBack('b', '11:00:00'), self::approved('b', '12:00:00'), self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], true];
+        yield 'more than the merge that was sent back and then approved' => [[...$approved, $narrow, self::sentBack('b', '11:00:00'), self::approved('b', '12:00:00'), self::showsIn('c', self::packages('three', 'acme/tool', 'acme/probe'), 'a')], false];
         yield 'a part of what another merge showed when it was sent back' => [[...$approved, self::showsIn('b', self::packages('two', 'acme/tool', 'acme/probe'), 'a'), self::sentBack('b', '11:00:00'), self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], false];
         yield 'another part than the merge that was sent back' => [[...$approved, $narrow, self::sentBack('b', '11:00:00'), self::showsIn('c', self::packages('three', 'acme/probe'), 'a')], true];
         yield 'another merge that hides a name sent back' => [[...$approved, self::showsIn('b', self::packages('two', 'acme/[redacted]'), 'a'), self::sentBack('b', '11:00:00'), self::showsIn('c', self::packages('three', 'acme/tool'), 'a')], false];
@@ -820,10 +821,21 @@ final class WatchedHeadsTest extends TestCase
             self::showsIn('e', self::packages('five', 'acme/tool')),
         ]);
 
-        self::assertSame(['a', 'b'], array_column($heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'c')) ?? [], 'head'));
+        self::assertEqualsCanonicalizing(['a', 'b', 'd'], array_column($heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'c')) ?? [], 'head'));
         // Without a question too, because a request at the end leaves none and an answer on a merge ends that approval as well.
         self::assertSame(['b', 'c', 'd'], array_column($heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'a')) ?? [], 'head'));
         self::assertSame([], $heads->otherHeadsSharingItsDecisions(new ListedHead('widget', self::FIX, 'e')));
+    }
+
+    // No question on any head, because each was approved before the watcher read it, so only the shared decision leads from head a to the merge.
+    public function testAnApprovedHeadListedAgainReadsTheAnswerOnAMergeIntoAReworkAlsoWithoutAQuestion(): void
+    {
+        $whole = self::packages('one', 'acme/tool', 'acme/probe');
+        $lines = [self::showsIn('a', $whole), self::approved('a', '10:00:00'), self::showsIn('rework', $whole), self::approved('rework', '10:30:00'), self::showsIn('b', self::packages('two', 'acme/tool'), 'rework')];
+        $listed = new ListedHead('widget', self::FIX, 'a');
+
+        self::assertContains('b', array_column($this->after($lines)->otherHeadsSharingItsDecisions($listed) ?? [], 'head'));
+        self::assertFalse($this->after([...$lines, self::sentBack('b', '11:00:00')])->isDependencyChangeApproved($listed));
     }
 
     // Long enough that a reading that looks at each earlier head twice would never end.

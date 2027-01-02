@@ -50,17 +50,21 @@ final readonly class DecisionAnswers
         return $this->areEnding($head, $approval, array_map($this->decisions->headsThatEndACarriedApproval(...), $this->decisionsOf($head)));
     }
 
-    // Whether the owner's newer word ends the approval a clean merge of main brought to this head: a void that covers it, or a newer send-back that still stands, on any head that shows a part of the same change. An approval without its time is ended by either, because nothing shows that it is the newer one.
+    // Whether the owner's newer word ends the approval a clean merge of main brought to this head: a void that covers it, or a newer send-back that still stands, on any head that shows a part of the same change. A later approval lifts a send-back only from a head that shows all this one does, because the owner then approved no less than what waits here. An approval without its time is ended by either, because nothing shows that it is the newer one.
     public function endKeptApprovalOn(string $head, ?OwnerHeadDecision $approval): bool
     {
-        $answers = array_map($this->decisions->answersOn(...), $this->decisions->headsThatEndTheApprovalKeptOn($head));
-        $until = $this->latestVoidIn($answers);
+        $ending = $this->decisions->headsThatEndTheApprovalKeptOn($head);
+        $until = $this->voidedUntil($ending);
 
         if ($until instanceof DateTimeImmutable && (!$approval instanceof OwnerHeadDecision || $approval->isVoidedBy($until))) {
             return true;
         }
 
-        $standing = array_map(static fn (OwnerDecisionLines $lines): ?OwnerHeadDecision => $lines->standing($until), $answers);
+        $standing = array_map(function (string $other) use ($head, $until): ?OwnerHeadDecision {
+            $lines = $this->decisions->answersOn($other);
+
+            return $this->decisions->showsAllOf($other, $head) ? $lines->standing($until) : $lines->newestSendBack();
+        }, $ending);
 
         return array_any($standing, static fn (?OwnerHeadDecision $answer): bool => OwnerDecisionKind::Changes === $answer?->kind && (!$approval instanceof OwnerHeadDecision || $answer->overrides($approval)));
     }
@@ -140,15 +144,7 @@ final readonly class DecisionAnswers
      */
     private function voidedUntil(array $ending): ?DateTimeImmutable
     {
-        return $this->latestVoidIn(array_map($this->decisions->answersOn(...), $ending));
-    }
-
-    /**
-     * @param list<OwnerDecisionLines> $answers
-     */
-    private function latestVoidIn(array $answers): ?DateTimeImmutable
-    {
-        $moments = array_filter(array_map(static fn (OwnerDecisionLines $lines): ?DateTimeImmutable => $lines->approvalsVoidedUntil(), $answers));
+        $moments = array_filter(array_map(fn (string $head): ?DateTimeImmutable => $this->decisions->answersOn($head)->approvalsVoidedUntil(), $ending));
 
         return [] === $moments ? null : max($moments);
     }
