@@ -2273,6 +2273,65 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->assertTheMergedHeadIsReviewedInFull($reviewed);
     }
 
+    // Both merges are made on the first head, so only the decision they share ties them together.
+    /**
+     * @param Closure(self): void $reject
+     */
+    #[DataProvider('rejectionsOfAMerge')]
+    public function testAnotherCleanMergeOfTheSameHeadIsReviewedInFullOnceTheFirstMergeIsRejected(Closure $reject): void
+    {
+        $this->openOrdinaryPull();
+        $reviewed = $this->reviewedOnGit(new VerdictPerRole());
+        $first = $this->head;
+        $this->passAt('+1 minute');
+        $this->mergeMainAlone();
+        $this->passAt('+2 minutes');
+        $this->reviewedOnGit(new VerdictPerRole());
+        $this->passAt('+3 minutes');
+        self::assertSame([$reviewed], $this->keptFrom());
+        $reject($this);
+        $this->mergeANewerMainInto($first);
+        $this->passAt('+6 minutes');
+
+        $this->assertTheMergedHeadIsReviewedInFull($reviewed);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): void}>
+     */
+    public static function rejectionsOfAMerge(): iterable
+    {
+        yield 'the owner sent it back' => [static function (self $test): void {
+            self::reviewAt('2026-11-25T10:04:00Z', 'CHANGES_REQUESTED')($test->pull->owner, $test->head);
+            $test->passAt('+5 minutes');
+        }];
+        yield 'a later round of it asks for changes' => [static function (self $test): void { $test->openedAgain(self::flagging(Severity::P2)); }];
+        yield 'its verdict was withdrawn' => [static function (self $test): void {
+            self::assertSame(1, $test->entities()->getConnection()->executeStatement('UPDATE review_round SET verdicts_stale = 1 WHERE round_number = 2'));
+            $test->entities()->clear();
+        }];
+    }
+
+    // Against the full reviews above, because a rule that kept nothing at all would pass them too.
+    public function testAnotherCleanMergeOfTheSameHeadKeepsItsVotesWhileNothingStandsAgainstTheFirstMerge(): void
+    {
+        $this->openOrdinaryPull();
+        $reviewed = $this->reviewedOnGit(new VerdictPerRole());
+        $first = $this->head;
+        $this->passAt('+1 minute');
+        $this->mergeMainAlone();
+        $this->passAt('+2 minutes');
+        $this->reviewedOnGit(new VerdictPerRole());
+        $this->passAt('+3 minutes');
+        $this->mergeANewerMainInto($first);
+        $this->passAt('+6 minutes');
+
+        $vendor = new VerdictPerRole();
+        $this->reviewedOnGit($vendor);
+
+        self::assertSame([0, [$reviewed, $reviewed]], [$vendor->calls, $this->keptFrom()]);
+    }
+
     // The second reviewer rejects, because only then does the first one's approval in its place show.
     public function testACleanMergeKeepsNoVoteWhenTwoReviewersOfARoundShareARole(): void
     {
@@ -2856,6 +2915,17 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function mergeMainAlone(): void
     {
         $this->mainChangesTheSameFile();
+        $this->head = $this->scenario->mergeMainOn('intakt/task');
+        $this->showTheMergedHead();
+    }
+
+    // The branch goes back to the head first, because the merge must not hold the one before it.
+    private function mergeANewerMainInto(string $head): void
+    {
+        $this->scenario->commitOn('main', 'main.txt', "moved again\n");
+        $this->scenario->updateMainInTheMirror();
+        $this->scenario->work->checkout('intakt/task');
+        $this->scenario->work->resetTo($head);
         $this->head = $this->scenario->mergeMainOn('intakt/task');
         $this->showTheMergedHead();
     }

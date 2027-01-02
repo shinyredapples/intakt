@@ -23,7 +23,7 @@ final readonly class SettledHeads
     ) {
     }
 
-    // Asked of every round the decision was kept from too, because the owner or a reviewer can still speak on an earlier head after main was merged into it.
+    // Asked of every round that holds the decision, because the owner or a reviewer can still speak on an earlier head after main was merged into it, and their word on one merge is about the next merge of the same head too.
     /**
      * @throws RecordedIdentityMalformed
      */
@@ -31,23 +31,41 @@ final readonly class SettledHeads
     {
         $newestFirst = $this->rounds->ofEverySpelling($round->project(), $round->change());
 
-        for ($decided = $round; $decided instanceof ReviewRound; $decided = $this->keptBy($decided, $newestFirst)) {
-            if ($this->isSentBack($decided) || $this->escalated->hold($decided, $newestFirst) || $this->isReviewedAgain($decided, $newestFirst)) {
-                return false;
-            }
+        return array_all(
+            $this->holdersOfTheDecisionOf($round, $newestFirst),
+            fn (ReviewRound $holder): bool => !$holder->hasStaleVerdicts() && !$this->isSentBack($holder) && !$this->escalated->hold($holder, $newestFirst) && !$this->isReviewedAgain($holder, $newestFirst),
+        );
+    }
+
+    // The round itself, and every round whose decision was first given where this one's was, because two merges of one head kept it side by side and neither names the other.
+    /**
+     * @param list<ReviewRound> $ofChange
+     *
+     * @return list<ReviewRound>
+     */
+    private function holdersOfTheDecisionOf(ReviewRound $round, array $ofChange): array
+    {
+        $keptFrom = [];
+        foreach ($ofChange as $other) {
+            $id = $other->id()->toRfc4122();
+            $keptFrom[$id] = $this->ledger->judgeDoneOf($id)?->keptFrom;
         }
 
-        return true;
+        $first = self::firstOf($round->id()->toRfc4122(), $keptFrom);
+
+        return [$round, ...array_values(array_filter($ofChange, static fn (ReviewRound $other): bool => !$other->id()->equals($round->id()) && $first === self::firstOf($other->id()->toRfc4122(), $keptFrom)))];
     }
 
     /**
-     * @param list<ReviewRound> $ofChange
+     * @param array<string, ?string> $keptFrom
      */
-    private function keptBy(ReviewRound $round, array $ofChange): ?ReviewRound
+    private static function firstOf(string $round, array $keptFrom): string
     {
-        $kept = $this->ledger->judgeDoneOf($round->id()->toRfc4122())?->keptFrom;
+        while (null !== $before = $keptFrom[$round] ?? null) {
+            $round = $before;
+        }
 
-        return array_find($ofChange, static fn (ReviewRound $other): bool => $other->id()->toRfc4122() === $kept);
+        return $round;
     }
 
     /**
