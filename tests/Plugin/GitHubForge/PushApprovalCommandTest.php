@@ -912,7 +912,9 @@ final class PushApprovalCommandTest extends TestCase
         self::assertCount(3, $this->issue->posted());
 
         $this->issue->byPerson('approve '.$revised);
-        self::assertStringEndsWith(sprintf("push: approved by the owner for %s\n", $revised), $this->execute()->getDisplay());
+        $approved = $this->execute();
+        self::assertSame(Command::SUCCESS, $approved->getStatusCode());
+        self::assertStringEndsWith(sprintf("push: approved by the owner for %s\n", $revised), $approved->getDisplay());
     }
 
     /**

@@ -28,11 +28,8 @@ interface WorkSource
     // The update time of the listed revision while the task is still eligible by the rule the pick uses: listed ready or held, and its author and last editor still have write access. So a build queued for a task that lost its label or its trust starts nothing, and the build reads no later revision than this one. False when it is not eligible, null when the listing or the write-access check came back short.
     public function stillLists(string $project, int $number): DateTimeImmutable|false|null;
 
-    // As an account with write access set it, because a triage account can set labels too. Null for a task the listing does not hold and for a listing that came back short.
-    public function priorityOf(string $project, int $number): ?TaskPriority;
-
-    // Closed or failed for good, so nobody works on it again. False when the listing came back short, because nothing then says that it ended.
-    public function hasEnded(string $project, int $number): bool;
+    // A fresh view per decision. Read each project only on its first lookup, because a listing taken before the waits could call a new push's task closed.
+    public function forOwnerQueue(): OwnerQueueTasks;
 
     // Holds the tasks that wait on this one with the reason, because building on a missing base wastes the build.
     public function failedForGood(string $project, int $number, string $reason): void;

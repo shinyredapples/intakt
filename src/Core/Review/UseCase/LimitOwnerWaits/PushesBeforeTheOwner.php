@@ -10,7 +10,7 @@ use Intakt\Core\Review\Contract\HeldPush;
 use Intakt\Core\Review\Contract\HeldPushNotRecorded;
 use Intakt\Core\Review\Contract\HeldPushWaits;
 use Intakt\Core\Watcher\Contract\WatcherServices;
-use Intakt\Plugin\WorkSource\Contract\WorkSource;
+use Intakt\Plugin\WorkSource\Contract\OwnerQueueTasks;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 // Which held CI changes are real waits for the push approval, from Intakt's own records as for the merge approval (HeadsBeforeTheOwner). A held change has no pull request, so no CI or review of one can take it out of the count, and whatever these records cannot tell counts.
@@ -22,7 +22,6 @@ final readonly class PushesBeforeTheOwner
     public function __construct(
         private HeldPushWaits $waits,
         private ParkedQuestions $questions,
-        private WorkSource $work,
         #[Autowire(param: WatcherServices::PROJECTS)]
         private array $projects,
     ) {
@@ -32,17 +31,17 @@ final readonly class PushesBeforeTheOwner
     /**
      * @throws HeldPushNotRecorded
      */
-    public function endThoseOfEndedTasks(): void
+    public function endThoseOfEndedTasks(OwnerQueueTasks $tasks): void
     {
-        foreach (array_filter($this->waits->standing(), $this->isOfAnEndedTask(...)) as $push) {
+        foreach (array_filter($this->waits->standing(), fn (HeldPush $push): bool => $this->isOfAnEndedTask($push, $tasks)) as $push) {
             $this->waits->end($push);
         }
     }
 
     // Can reach the forge, so never under the lock.
-    public function isOfAnEndedTask(HeldPush $push): bool
+    public function isOfAnEndedTask(HeldPush $push, OwnerQueueTasks $tasks): bool
     {
-        return $this->isWaiting($push) && $this->work->hasEnded($push->project, $push->issue);
+        return $this->isWaiting($push) && $tasks->hasEnded($push->project, $push->issue);
     }
 
     // The one line that both reserves the place and counts the wait, so no crash between two lines can leave one without the other.

@@ -83,7 +83,7 @@ A question from a rework of a sent-back pull request is stored with that pull re
 
 ## Approving
 
-The dashboard's "Waiting on you" column says what needs you. You are asked once, about a version that passed review and CI and merges cleanly (three at most); a sent-back one returns once fixed.
+See "Waiting on you" on the dashboard. Intakt asks once per version that passes review and CI and merges cleanly. A sent-back version returns after fixes.
 
 A decision only you can make, such as a new outside package, is asked when first shown. Answer on that version or newer. Your answer, or its withdrawal, counts for newer versions keeping it. Looser rules a reviewer finds, or cannot rule out, are asked per version. Approvals:
 
@@ -92,7 +92,7 @@ A decision only you can make, such as a new outside package, is asked when first
 | merge a protected change | on the pull request, at any time: an approving review, or a comment `approve <sha>` naming that exact version (planned: the merge itself) |
 | an owner finding | the same approval of that version |
 | a plan, when plan approval is on | approve the plan comment on the issue |
-| a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
+| a risky CI change | Builds do not yet call `intakt:forge:push-approval`. Once Intakt asks you, the held push counts toward the default limit of three open requests across all projects. Comment `approve <sha>` or `changes <sha>` on the issue with the full commit ID. Leave the comment unedited. PNG, JPEG and GIF diffs show sizes and version IDs. |
 
 An approval names one exact version. After a new push, Intakt asks again, except about an unchanged part already asked about, looser rules aside (planned: after a merge you approved past a limit such as secrets, a fix hitting the same limits in those files asks nothing).
 

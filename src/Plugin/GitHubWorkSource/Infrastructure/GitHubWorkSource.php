@@ -23,6 +23,7 @@ use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\OwnerQueueTasks;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
@@ -165,14 +166,9 @@ final readonly class GitHubWorkSource implements WorkSource
         };
     }
 
-    public function priorityOf(string $project, int $number): ?TaskPriority
+    public function forOwnerQueue(): OwnerQueueTasks
     {
-        return $this->listing->planOf($project)?->listed($number)?->priority()->asTaskPriority();
-    }
-
-    public function hasEnded(string $project, int $number): bool
-    {
-        return $this->listing->planOf($project)?->hasEnded($number) ?? false;
+        return new OwnerQueueListing($this->listing);
     }
 
     public function failedForGood(string $project, int $number, string $reason): void

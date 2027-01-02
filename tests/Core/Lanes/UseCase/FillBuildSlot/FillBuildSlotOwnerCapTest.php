@@ -82,7 +82,7 @@ final class FillBuildSlotOwnerCapTest extends KernelTestCase
         $fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
         $tasks = new PrioritizedTasks();
         $waits = new HeldPushWaits($fixture->ledger());
-        $places = new OwnerPlaces($fixture->ledger(), new LockFactory(new InMemoryStore()), $fixture->headsBeforeTheOwner(), $fixture->pushesBeforeTheOwner($tasks), $tasks, $tasks, 1);
+        $places = new OwnerPlaces($fixture->ledger(), new LockFactory(new InMemoryStore()), $fixture->headsBeforeTheOwner(), $fixture->pushesBeforeTheOwner(), $tasks, $tasks, 1);
         $this->recordedCap = new BuildsBeforeTheOwner($fixture->ledger(), new TaskOfChange($fixture->ledger(), self::createStub(IssueReads::class)), $places);
         $elsewhere = new HeldPush('beta', 90, str_repeat('f', 40));
         $waits->begin($elsewhere);

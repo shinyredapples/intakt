@@ -758,9 +758,9 @@ final readonly class RoundFixture
     }
 
     // Of a second project too, because the cap counts the held pushes of the whole install.
-    public function pushesBeforeTheOwner(PrioritizedTasks $tasks = new PrioritizedTasks(), ?Ledger $ledger = null): PushesBeforeTheOwner
+    public function pushesBeforeTheOwner(?Ledger $ledger = null): PushesBeforeTheOwner
     {
-        return new PushesBeforeTheOwner(new HeldPushWaits($ledger ?? $this->ledger), new StoredParkedQuestions($this->entities->getConnection()), $tasks, ['alpha' => [], 'beta' => []]);
+        return new PushesBeforeTheOwner(new HeldPushWaits($ledger ?? $this->ledger), new StoredParkedQuestions($this->entities->getConnection()), ['alpha' => [], 'beta' => []]);
     }
 
     // Of the project every round of the fixture belongs to, because a head of a project nobody watches never waits.
