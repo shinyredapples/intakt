@@ -105,8 +105,9 @@ It also keeps nothing while something newer stands against the round (`SettledHe
 - **The owner sent the head back.** Its newest owner decision is a send-back.
 - **A recurring P1 of the head was escalated.** A `recurring_p1_found` names one of its rounds, answered or not, and no hand-over covers the head. Under a hand-over the decision is kept and the hand-over stands.
 - **The head has a later round.** An open, failed or withdrawn one can hold an objection no judged round shows.
+- **The round's own verdict was withdrawn.**
 
-Each is asked of every earlier head the decision was kept from as well.
+Each is asked of every round that holds the same decision: the one that gave it and every clean merge that kept it. So a send-back of one merge, or a later review of it, also counts when a newer main is merged into the head under it.
 
 `ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result. It also holds the vote of a reviewer without a verdict, and `publishedFromRows()` gives the [task report](task-report.md#the-other-loops-tasks) a round's published verdict from its rows.
 
@@ -1446,6 +1447,8 @@ The head's newest such line that is not void stands. An approval given before CI
 A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 
 Heads that show the same owner decision share its answer, so a void on one of them, or on a head Intakt never read, also ends every approval of that decision up to that time on the others; an approval given later counts.
+
+Across a [clean merge of main](handed-to-intakt.md#intakts-review-counts) an approval goes one way only, from the approved head to the merge. A send-back or a void goes both ways.
 
 <a id="answers-on-earlier-heads"></a>**Answers on earlier heads** (issue #6294). After the question step, `OwnerApprovedHeads::recordEarlierFor()` reads the other heads that ever showed a decision of the listed head the owner was asked about (`WatchedHeads::otherHeadsSharingItsDecisions()`). It records each answer on the head it was given on, under the same lock and rules, so the listed head follows in that pass.
 
